@@ -48,6 +48,7 @@ export const en: Record<keyof typeof vi, string> = {
 
   // ── Status tags ──
   'status.NEW': 'New',
+  'status.IN_PROGRESS': 'In Progress',
   'status.CONSULTED': 'Consulted',
   'status.DRAFT': 'Draft',
   'status.PENDING_REVIEW': 'Pending Review',

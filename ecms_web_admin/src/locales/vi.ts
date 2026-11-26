@@ -46,6 +46,7 @@ export const vi = {
 
   // ── Status tags ──
   'status.NEW': 'Chưa tư vấn',
+  'status.IN_PROGRESS': 'Đang tư vấn',
   'status.CONSULTED': 'Đã tư vấn',
   'status.DRAFT': 'Nháp',
   'status.PENDING_REVIEW': 'Chờ duyệt',

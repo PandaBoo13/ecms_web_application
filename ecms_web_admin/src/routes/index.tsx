@@ -80,10 +80,7 @@ export default function AppRouter() {
             <Route path="/admin/users" element={<UserListPage />} />
             <Route path="/admin/users/create" element={<UserCreatePage />} />
             <Route path="/admin/users/:id" element={<UserDetailPage />} />
-            <Route path="/admin/tuition" element={<TuitionPage />} />
-            <Route path="/admin/refunds" element={<RefundPage />} />
             <Route path="/admin/enrollments" element={<EnrollmentPage />} />
-            <Route path="/admin/tuition-enrollment" element={<Navigate to="/admin/tuition" replace />} />
             {/* ⚠️ /admin/courses/create dành cho Admin, phải đứng TRƯỚC /:id */}
             <Route path="/admin/courses/create" element={<AdminCourseCreatePage />} />
             {/* 🆕 Request Management */}
@@ -96,8 +93,27 @@ export default function AppRouter() {
             <Route path="/admin/settings" element={<SettingsPage />} />
           </Route>
 
+          {/* ── Dành cho ADMIN, KẾ TOÁN và TƯ VẤN VIÊN (Học phí / Hóa đơn) ── */}
+          <Route
+            element={
+              <ProtectedRoute
+                allowedRoles={[
+                  ROLE.ADMIN,
+                  ROLE.LEAD,
+                  ROLE.CONSULTANT,
+                  ROLE.CONSULTANT_MANAGER,
+                  ROLE.ACCOUNTANT,
+                ]}
+              />
+            }
+          >
+            <Route path="/admin/tuition" element={<TuitionPage />} />
+            <Route path="/admin/refunds" element={<RefundPage />} />
+            <Route path="/admin/tuition-enrollment" element={<Navigate to="/admin/tuition" replace />} />
+          </Route>
+
           {/* ── Dành cho ADMIN và TƯ VẤN VIÊN (LEAD / CONSULTANT) ── */}
-          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT]} />}>
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER]} />}>
             <Route path="/admin/leads" element={<LeadListPage />} />
             <Route path="/admin/leads/statistics" element={<ConsultantStatisticsPage />} />
             <Route path="/admin/students" element={<StudentListPage />} />

@@ -98,6 +98,31 @@ const NotificationDropdown = () => {
           setUnreadCount(0);
           return;
         }
+        if (payload?.action === 'DISMISS_LEAD' || payload?.type === 'LEAD_CLAIMED') {
+          const leadId = Number(payload.leadId);
+          setNotifications((prev) => {
+            const target = prev.find(
+              (n) =>
+                (n.referenceType?.toUpperCase() === 'LEAD' && Number(n.referenceId) === leadId) ||
+                (n.extraData &&
+                  typeof n.extraData === 'object' &&
+                  Number((n.extraData as any).leadId) === leadId)
+            );
+            if (target && !target.isRead) {
+              setUnreadCount((c) => Math.max(0, c - 1));
+            }
+            return prev.filter(
+              (n) =>
+                !(
+                  (n.referenceType?.toUpperCase() === 'LEAD' && Number(n.referenceId) === leadId) ||
+                  (n.extraData &&
+                    typeof n.extraData === 'object' &&
+                    Number((n.extraData as any).leadId) === leadId)
+                )
+            );
+          });
+          return;
+        }
 
         // Notification mới
         const newNotif: NotificationResponse = {
@@ -126,16 +151,14 @@ const NotificationDropdown = () => {
   }, [subscribe, user?.accountId]);
 
   useEffect(() => {
-    // Lắng nghe sự kiện khách hàng đã được TVV nhận -> lập tức biến mất khỏi chuông của các TVV khác
+    // Lắng nghe sự kiện khách hàng đã được TVV nhận -> lập tức biến mất khỏi chuông của các tài khoản khác
     const unsub = subscribe('/topic/leads/fast-claim', (payload: any) => {
       if (!payload || payload.type !== 'LEAD_CLAIMED') return;
 
       const claimedLeadId = Number(payload.leadId);
-      const isOtherConsultant =
-        user?.accountId !== payload.claimedById &&
-        (user?.roleCode === 'LEAD' || user?.roleCode === 'CONSULTANT');
+      const isOtherUser = Number(user?.accountId) !== Number(payload.claimedById);
 
-      if (isOtherConsultant) {
+      if (isOtherUser) {
         setNotifications((prev) => {
           const target = prev.find(
             (n) =>
@@ -161,7 +184,7 @@ const NotificationDropdown = () => {
     });
 
     return () => unsub();
-  }, [subscribe, user?.accountId, user?.roleCode]);
+  }, [subscribe, user?.accountId]);
 
   // ═══ Actions ═══
   const handleMarkRead = async (n: NotificationResponse) => {
@@ -263,7 +286,19 @@ const NotificationDropdown = () => {
       navigate(`/admin/leads?leadId=${leadId}`);
     } catch (err) {
       const e2 = err as { message?: string };
-      toast.error(e2?.message || 'Khách hàng này đã được nhân viên khác tiếp nhận');
+      // Khách hàng đã được người khác tiếp nhận:
+      // 1. Biến mất lập tức khỏi danh sách chuông thông báo
+      setNotifications((prev) => prev.filter((x) => x.notificationId !== n.notificationId));
+      if (!n.isRead) {
+        setUnreadCount((c) => Math.max(0, c - 1));
+      }
+      // 2. Dọn dẹp bản ghi thông báo này ở backend để không bao giờ hiện lại
+      try {
+        await notificationApi.delete(n.notificationId);
+      } catch {
+        /* ignore */
+      }
+      toast.error(e2?.message || 'Khách hàng này đã được một tư vấn viên khác tiếp nhận!');
     }
   };
 

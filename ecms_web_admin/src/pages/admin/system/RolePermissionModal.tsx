@@ -73,15 +73,7 @@ const RolePermissionModal = ({ roleId, roleCode, open, onClose, onSaved }: Props
     if (!roleId) return;
     setSaving(true);
     try {
-      try {
-        await adminRolePermissionApi.sync(roleId, selectedIds);
-      } catch {
-        // Fallback sang removeAll + assignBatch nếu backend chưa reload API sync
-        await adminRolePermissionApi.removeAll(roleId);
-        if (selectedIds.length > 0) {
-          await adminRolePermissionApi.assignBatch(roleId, selectedIds);
-        }
-      }
+      await adminRolePermissionApi.sync(roleId, selectedIds);
       toast.success(`Đã lưu ${selectedIds.length} quyền cho role ${roleCode || '#' + roleId}`);
       onSaved?.();
       onClose();
