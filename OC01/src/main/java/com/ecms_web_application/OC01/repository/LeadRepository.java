@@ -91,6 +91,14 @@ public interface LeadRepository extends IRepository<Lead, Long> {
 
     long countByAssignedConsultantIdIsNull();
 
+    @Query("""
+        SELECT l FROM Lead l
+        WHERE l.assignedConsultantId IS NULL
+          AND l.status = 'NEW'
+          AND l.createdAt <= :threshold
+    """)
+    List<Lead> findUnassignedLeadsOlderThan(@Param("threshold") java.time.LocalDateTime threshold);
+
     /** Lead đủ điều kiện tạo hóa đơn khi không có tìm kiếm: đã tư vấn, chưa chuyển thành học viên và chưa có hóa đơn đang mở. */
     @Query(value = """
         SELECT l FROM Lead l

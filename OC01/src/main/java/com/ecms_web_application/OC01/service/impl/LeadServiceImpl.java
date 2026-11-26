@@ -39,6 +39,7 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
 import org.springframework.http.HttpStatus;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -319,6 +320,10 @@ public class LeadServiceImpl implements LeadService {
         }
 
         lead.setAssignedConsultantId(newConsultantId);
+        // Khi hủy phân công về null -> đưa lại hàng đợi NEW
+        if (newConsultantId == null && !"CONSULTED".equalsIgnoreCase(lead.getStatus())) {
+            lead.setStatus("NEW");
+        }
         Lead saved = leadRepository.save(lead);
 
         Long currentUserId = SecurityUtils.getCurrentAccountId();
@@ -326,6 +331,26 @@ public class LeadServiceImpl implements LeadService {
                 ? request.getReason()
                 : "Chuyển phân công tư vấn viên";
         recordAssignmentLog(saved.getId(), oldConsultantId, newConsultantId, reason, currentUserId);
+
+        if (newConsultantId != null) {
+            try {
+                notificationRecipientRepository.dismissLeadNotificationForOtherConsultants(saved.getId(), newConsultantId);
+                Account assignedAcc = accountRepository.findById(newConsultantId).orElse(null);
+                String assignedName = assignedAcc != null && assignedAcc.getUserProfile() != null && assignedAcc.getUserProfile().getFullName() != null
+                        ? assignedAcc.getUserProfile().getFullName()
+                        : (assignedAcc != null ? assignedAcc.getEmail() : "Tư vấn viên");
+                Map<String, Object> broadcastPayload = Map.of(
+                        "type", "LEAD_CLAIMED",
+                        "leadId", saved.getId(),
+                        "claimedById", newConsultantId,
+                        "claimedBy", assignedName,
+                        "timestamp", System.currentTimeMillis()
+                );
+                messagingTemplate.convertAndSend("/topic/leads/fast-claim", broadcastPayload);
+            } catch (Exception ex) {
+                log.warn("[AssignConsultant] Lỗi dọn thông báo/broadcast cho các TVV khác: {}", ex.getMessage());
+            }
+        }
 
         log.info("Phân công Lead id={} từ consultant={} sang consultant={}", id, oldConsultantId, newConsultantId);
         return toResponse(saved);
@@ -362,11 +387,19 @@ public class LeadServiceImpl implements LeadService {
 
         lead.getInteractions().add(interaction);
 
-        // Bất biến: Nếu Lead đang ở trạng thái NEW -> tự động chuyển sang CONSULTED
-        if ("NEW".equalsIgnoreCase(lead.getStatus())) {
+        // Xử lý chuyển đổi trạng thái khi ghi nhận tương tác:
+        // - Nếu chốt nhu cầu (INTERESTED) hoặc Từ chối (REJECTED): đã hoàn tất buổi tư vấn -> chuyển sang CONSULTED
+        // - Nếu đang suy nghĩ thêm (CONSIDERING) hoặc Chưa liên lạc được (CANNOT_CONTACT): chuyển sang IN_PROGRESS (Đang tư vấn)
+        if ("INTERESTED".equalsIgnoreCase(result) || "REJECTED".equalsIgnoreCase(result)) {
             lead.setStatus("CONSULTED");
             lead.setConsultedAt(LocalDateTime.now());
-            log.info("Tự động chuyển trạng thái Lead id={} từ NEW sang CONSULTED", id);
+            log.info("Chuyển trạng thái Lead id={} sang CONSULTED (kết quả {})", id, result);
+        } else {
+            if (!"CONSULTED".equalsIgnoreCase(lead.getStatus())) {
+                lead.setStatus("IN_PROGRESS");
+                lead.setConsultedAt(null);
+                log.info("Chuyển trạng thái Lead id={} sang IN_PROGRESS (kết quả {})", id, result);
+            }
         }
 
         leadRepository.save(lead);
@@ -632,17 +665,11 @@ public class LeadServiceImpl implements LeadService {
                     ));
 
             if (lead.getAssignedConsultantId() != null) {
-                // Đã gán TVV cụ thể -> gửi cho ADMINs và chính TVV đó
-                List<Account> admins = accountRepository.findByRoleCode("ADMIN");
-                Set<Long> receivers = admins.stream()
-                        .filter(a -> Boolean.TRUE.equals(a.getIsActive()) && a.getDeletedAt() == null)
-                        .map(Account::getId)
-                        .collect(Collectors.toCollection(LinkedHashSet::new));
-                receivers.add(lead.getAssignedConsultantId());
-                notiBuilder.receiverAccountIds(new ArrayList<>(receivers));
+                // Đã gán TVV cụ thể -> chỉ gửi cho chính TVV đó (Admin & Manager chỉ quản lý, không nhận chuông nhận khách)
+                notiBuilder.receiverAccountIds(List.of(lead.getAssignedConsultantId()));
             } else {
-                // Nằm trong hàng đợi (Queue) -> Gửi cho toàn bộ ADMIN và LEAD (Tư vấn viên)
-                notiBuilder.receiverRole("ADMIN_AND_CONSULTANT");
+                // Nằm trong hàng đợi (Queue) -> CHỈ GỬI CHO CÁC TƯ VẤN VIÊN (CONSULTANT_ONLY)
+                notiBuilder.receiverRole("CONSULTANT_ONLY");
 
                 // Phát sự kiện Fast-Claim tới WebSocket topic để tư vấn viên nhận ngay
                 Map<String, Object> fastClaimPayload = Map.of(
@@ -675,6 +702,9 @@ public class LeadServiceImpl implements LeadService {
         Lead lead = findLeadById(leadId);
 
         if (lead.getAssignedConsultantId() != null) {
+            try {
+                notificationRecipientRepository.dismissLeadNotificationForOtherConsultants(lead.getId(), lead.getAssignedConsultantId());
+            } catch (Exception ignored) {}
             throw new ErrorHandler(HttpStatus.CONFLICT, "Khách hàng này đã được một tư vấn viên khác tiếp nhận!");
         }
 
@@ -686,9 +716,7 @@ public class LeadServiceImpl implements LeadService {
         }
 
         lead.setAssignedConsultantId(currentConsultantId);
-        if ("NEW".equals(lead.getStatus())) {
-            lead.setStatus("IN_PROGRESS");
-        }
+        // Lưu ý: TVV mới nhận khách về danh sách, giữ nguyên trạng thái NEW (Chưa tư vấn) cho tới khi TVV bắt đầu gọi/tương tác
         Lead saved = leadRepository.save(lead);
 
         // Chuyển ca trực của tư vấn viên thành BUSY
@@ -919,5 +947,68 @@ public class LeadServiceImpl implements LeadService {
 
     private String emptyToNull(String str) {
         return (str == null || str.trim().isEmpty()) ? null : str.trim();
+    }
+
+    /**
+     * Tự động quét kiểm tra định kỳ: Chỉ khi Lead nằm trong hàng đợi quá 24h chưa có TVV nhận,
+     * mới gửi thông báo cho Manager Consultant (hoặc Admin) để can thiệp điều phối/phân công.
+     */
+    @Scheduled(fixedRate = 300_000)
+    @Transactional
+    public void alertOverdueUnassignedLeadsToManager() {
+        LocalDateTime threshold = LocalDateTime.now().minusHours(24);
+        List<Lead> overdueLeads = leadRepository.findUnassignedLeadsOlderThan(threshold);
+        if (overdueLeads == null || overdueLeads.isEmpty()) return;
+
+        // Ưu tiên gửi cho CONSULTANT_MANAGER, nếu chưa có role này thì gửi cho ADMIN
+        List<Account> managers = accountRepository.findByRoleCode("CONSULTANT_MANAGER");
+        if (managers.isEmpty()) {
+            managers = accountRepository.findByRoleCode("ADMIN");
+        }
+        List<Long> receiverIds = managers.stream()
+                .filter(a -> Boolean.TRUE.equals(a.getIsActive()) && a.getDeletedAt() == null)
+                .map(Account::getId)
+                .toList();
+
+        if (receiverIds.isEmpty()) return;
+
+        for (Lead lead : overdueLeads) {
+            boolean alreadyAlerted = notificationRecipientRepository.existsOverdueNotificationForLead(lead.getId());
+            if (alreadyAlerted) continue;
+
+            String courseTitle = "Khóa học #" + lead.getCourseId();
+            if (lead.getCourseId() != null) {
+                var cOpt = courseRepository.findById(lead.getCourseId());
+                if (cOpt.isPresent() && cOpt.get().getTitle() != null) {
+                    courseTitle = cOpt.get().getTitle();
+                }
+            }
+
+            String content = String.format("Khách hàng %s (SĐT: %s) quan tâm %s đã đăng ký quá 24h nhưng chưa có tư vấn viên tiếp nhận. Vui lòng can thiệp phân công!",
+                    lead.getFullName(), lead.getPhone() != null ? lead.getPhone() : "", courseTitle);
+
+            NotificationRequest notiRequest = NotificationRequest.builder()
+                    .notificationType("LEAD_OVERDUE")
+                    .title("⚠️ Khách hàng chờ quá 24h chưa được nhận")
+                    .content(content)
+                    .referenceType("LEAD")
+                    .referenceId(lead.getId())
+                    .priority("URGENT")
+                    .receiverAccountIds(receiverIds)
+                    .extraData(Map.of(
+                            "leadId", lead.getId(),
+                            "fullName", lead.getFullName(),
+                            "phone", lead.getPhone() != null ? lead.getPhone() : "",
+                            "url", "/admin/leads?leadId=" + lead.getId()
+                    ))
+                    .build();
+
+            try {
+                notificationService.sendNotification(notiRequest);
+                log.info("[LeadOverdueAlert] Đã gửi thông báo quá 24h cho leadId={} tới {} tài khoản quản lý", lead.getId(), receiverIds.size());
+            } catch (Exception ex) {
+                log.warn("[LeadOverdueAlert] Lỗi gửi thông báo cho leadId={}: {}", lead.getId(), ex.getMessage());
+            }
+        }
     }
 }
