@@ -168,8 +168,8 @@ spring:
   # ══════════════════════════════════════════════════════════════
   servlet:
     multipart:
-      max-file-size: 10MB
-      max-request-size: 10MB
+      max-file-size: 200MB
+      max-request-size: 200MB
       # 🆕 Ghi file trực tiếp ra disk (không buffer RAM)
       file-size-threshold: 512KB
 
@@ -258,10 +258,8 @@ app:
   # ĐIỂM DANH KHÓA OFFLINE
   # ══════════════════════════════════════════════════════════════
   attendance:
-    # Giảng viên chỉ được sửa điểm danh trong N ngày sau khi buổi học kết thúc.
-    edit-window-days: ${ATTENDANCE_EDIT_WINDOW_DAYS:7}
     # Tỉ lệ vắng tối đa (%) để được xét hoàn thành khóa OFFLINE.
-    max-absence-percent: ${ATTENDANCE_MAX_ABSENCE_PERCENT:20}
+    max-absence-percent: ${ATTENDANCE_MAX_ABSENCE_PERCENT:25}
 
   mail:
     # Địa chỉ hiển thị ở người gửi. Sandbox (Mailtrap/Ethereal) chấp nhận mọi địa chỉ,
