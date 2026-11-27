@@ -84,7 +84,6 @@ const { Text, Title } = Typography;
 interface LeadStats {
   total: number;
   newCount: number;
-  inProgressCount: number;
   queueCount: number;
   consultedCount: number;
 }
@@ -145,7 +144,6 @@ const LeadListPage = () => {
   const [stats, setStats] = useState<LeadStats>({
     total: 0,
     newCount: 0,
-    inProgressCount: 0,
     queueCount: 0,
     consultedCount: 0,
   });
@@ -180,17 +178,15 @@ const LeadListPage = () => {
   const fetchStats = useCallback(async () => {
     try {
       const baseParams = isTvv && user?.accountId ? { consultantId: user.accountId } : {};
-      const [allRes, newRes, inProgRes, queueRes, consultedRes] = await Promise.all([
+      const [allRes, newRes, queueRes, consultedRes] = await Promise.all([
         leadApi.search({ page: 0, size: 1, ...baseParams }),
         leadApi.search({ page: 0, size: 1, status: 'NEW', ...baseParams }),
-        leadApi.search({ page: 0, size: 1, status: 'IN_PROGRESS', ...baseParams }),
         leadApi.search({ page: 0, size: 1, inQueue: true }),
         leadApi.search({ page: 0, size: 1, status: 'CONSULTED', ...baseParams }),
       ]);
       setStats({
         total: allRes.totalElements,
         newCount: newRes.totalElements,
-        inProgressCount: inProgRes.totalElements,
         queueCount: queueRes.totalElements,
         consultedCount: consultedRes.totalElements,
       });
@@ -422,32 +418,6 @@ const LeadListPage = () => {
     }
   };
 
-  const handleUpdateStatus = async (lead: Lead, newStatus: 'IN_PROGRESS' | 'CONSULTED') => {
-    try {
-      await leadApi.update(lead.id, {
-        fullName: lead.fullName,
-        email: lead.email,
-        phone: lead.phone,
-        courseId: lead.courseId,
-        assignedConsultantId: lead.assignedConsultantId,
-        status: newStatus,
-      });
-      toast.success(
-        newStatus === 'CONSULTED'
-          ? `Đã hoàn tất tư vấn Lead #${lead.id} (ĐÃ TƯ VẤN)`
-          : `Đã chuyển Lead #${lead.id} sang trạng thái ĐANG TƯ VẤN`
-      );
-      fetchData();
-      fetchStats();
-      if (detailDrawerVisible && selectedLead?.id === lead.id) {
-        loadLeadDetail(lead.id);
-      }
-    } catch (err) {
-      const e = err as { message?: string };
-      toast.error(e?.message || 'Cập nhật trạng thái thất bại');
-    }
-  };
-
   // Helper helper icons for interaction types
   const renderInteractionIcon = (type: InteractionType) => {
     switch (type) {
@@ -472,10 +442,10 @@ const LeadListPage = () => {
     return data.filter((item) => {
       const isBuyNow = item.sourceName?.includes('Mua ngay') || item.note?.toLowerCase().includes('mua');
       if (demandFilter === 'BUY_NOW_PENDING') {
-        return isBuyNow && !item.studentId;
+        return isBuyNow && !item.hasPaidInvoice;
       }
       if (demandFilter === 'BUY_NOW_PAID') {
-        return isBuyNow && !!item.studentId;
+        return isBuyNow && !!item.hasPaidInvoice;
       }
       if (demandFilter === 'CONSULTATION') {
         return !isBuyNow;
@@ -544,10 +514,12 @@ const LeadListPage = () => {
                   </a>
                 )}
               </div>
-              {(record.sourceName?.includes('Mua ngay') || record.note?.toLowerCase().includes('mua')) && (
-                <div className="mt-1 flex items-center gap-1.5 flex-wrap">
-                  {record.studentId ? (
-                    <Tooltip title="Khách tự mua khóa học online & đã thanh toán thành công. Đã tự động tạo học viên & ghi danh, không cần gọi tư vấn.">
+              <div className="mt-1 flex items-center gap-1.5 flex-wrap">
+                {record.sourceName?.includes('Mua ngay') || record.note?.toLowerCase().includes('mua') ? (
+                  record.hasPaidInvoice ? (
+                    <Tooltip title={record.hasEnrollment
+                      ? 'Khách đã thanh toán và ghi danh thành công.'
+                      : 'Đã nhận thanh toán; hệ thống đang hoàn tất ghi danh.'}>
                       <Tag color="success" style={{ margin: 0, fontSize: 11, borderRadius: 4, fontWeight: 600 }}>
                         ⚡ Mua ngay · Đã thanh toán
                       </Tag>
@@ -558,9 +530,15 @@ const LeadListPage = () => {
                         ⚠️ Mua ngay · Chờ thanh toán
                       </Tag>
                     </Tooltip>
-                  )}
-                </div>
-              )}
+                  )
+                ) : (
+                  <Tooltip title="Khách hàng đăng ký để lại thông tin cần tư vấn khóa học.">
+                    <Tag color="blue" style={{ margin: 0, fontSize: 11, borderRadius: 4, fontWeight: 500 }}>
+                      📞 Đăng ký tư vấn
+                    </Tag>
+                  </Tooltip>
+                )}
+              </div>
             </div>
           </div>
         ),
@@ -623,7 +601,7 @@ const LeadListPage = () => {
             );
           }
           const isBuyNow = record.sourceName?.includes('Mua ngay') || record.note?.toLowerCase().includes('mua');
-          if (isBuyNow && record.studentId) {
+          if (isBuyNow && record.hasEnrollment) {
             return (
               <Tooltip title="Khách tự mua online & thanh toán thành công, hệ thống đã tự động kích hoạt. Không cần phân công TVV.">
                 <Tag
@@ -641,6 +619,9 @@ const LeadListPage = () => {
                 </Tag>
               </Tooltip>
             );
+          }
+          if (isBuyNow && record.hasPaidInvoice) {
+            return <Tag color="processing">Đã thanh toán · Đang ghi danh</Tag>;
           }
           return (
             <Tag
@@ -665,7 +646,7 @@ const LeadListPage = () => {
         width: 130,
         render: (status: LeadStatus, record: Lead) => {
           const isBuyNow = record.sourceName?.includes('Mua ngay') || record.note?.toLowerCase().includes('mua');
-          if (isBuyNow && record.studentId) {
+          if (isBuyNow && record.hasEnrollment) {
             return (
               <Tooltip title="Khách tự mua online & thanh toán thành công. Đã tự động tạo học viên và ghi danh, không cần tư vấn.">
                 <Tag color="success" style={{ borderRadius: 12, fontWeight: 600, padding: '2px 10px' }}>
@@ -674,6 +655,9 @@ const LeadListPage = () => {
               </Tooltip>
             );
           }
+          if (isBuyNow && record.hasPaidInvoice) {
+            return <Tag color="processing" style={{ borderRadius: 12 }}>Đang ghi danh</Tag>;
+          }
           return <StatusTag status={status} />;
         },
       },
@@ -681,15 +665,21 @@ const LeadListPage = () => {
         title: t('lead.converted'),
         dataIndex: 'studentId',
         width: 160,
-        render: (studentId?: number) =>
-          studentId ? (
+        render: (_studentId: number | undefined, record: Lead) =>
+          record.studentId ? (
             <Tag
               color="cyan"
               icon={<CheckCircleOutlined />}
               style={{ borderRadius: 12, fontWeight: 600, padding: '2px 10px' }}
             >
-              Học viên #{studentId}
+              Học viên #{record.studentId}
             </Tag>
+          ) : record.matchedStudentId ? (
+            <Tooltip title="Thông tin liên hệ khớp hồ sơ học viên; lead chưa được liên kết với hồ sơ này.">
+              <Tag color="gold" style={{ borderRadius: 12, fontWeight: 600, padding: '2px 10px' }}>
+                Khớp hồ sơ #{record.matchedStudentId}
+              </Tag>
+            </Tooltip>
           ) : (
             <span
               style={{
@@ -720,12 +710,12 @@ const LeadListPage = () => {
           const invoiceCourse = record.courseId
             ? courses.find((c) => c.id === record.courseId)
             : undefined;
-          const invoiceDisabledReason = record.studentId
-            ? t('lead.invoiceReasonEnrolled')
-            : record.hasOpenInvoice
+          const invoiceDisabledReason = record.hasOpenInvoice
               ? t('lead.invoiceReasonHasInvoice')
               : record.status !== 'CONSULTED'
                 ? t('lead.invoiceReasonNotConsulted')
+                : record.latestInteractionResult !== 'INTERESTED'
+                  ? t('lead.invoiceReasonNotInterested')
                 : !invoiceCourse
                   ? t('lead.invoiceReasonNoCourse')
                   : invoiceCourse.courseType !== 'OFFLINE'
@@ -760,67 +750,30 @@ const LeadListPage = () => {
               />
             </Tooltip>
 
-            {record.status !== 'CONSULTED' && (
-              <Tooltip title="Hoàn tất tư vấn (Chuyển sang ĐÃ TƯ VẤN)">
+            <Tooltip title={invoiceDisabledReason ?? t('lead.tooltip.createInvoice')}>
+              <span style={{ display: 'inline-block' }}>
                 <Button
                   type="text"
                   shape="circle"
                   className="action-btn-circle"
-                  icon={<CheckCircleOutlined style={{ color: '#10b981', fontSize: 15 }} />}
-                  onClick={() => handleUpdateStatus(record, 'CONSULTED')}
+                  disabled={!!invoiceDisabledReason}
+                  icon={
+                    <DollarOutlined
+                      style={{
+                        color: invoiceDisabledReason ? '#bfbfbf' : '#059669',
+                        fontSize: 15,
+                      }}
+                    />
+                  }
+                  onClick={() => handleOpenInvoice(record)}
                 />
-              </Tooltip>
-            )}
-
-            {!record.studentId && (
-              <Tooltip title={invoiceDisabledReason ?? t('lead.tooltip.createInvoice')}>
-                <span style={{ display: 'inline-block' }}>
-                  <Button
-                    type="text"
-                    shape="circle"
-                    className="action-btn-circle"
-                    disabled={!!invoiceDisabledReason}
-                    icon={
-                      <DollarOutlined
-                        style={{
-                          color: invoiceDisabledReason ? '#bfbfbf' : '#059669',
-                          fontSize: 15,
-                        }}
-                      />
-                    }
-                    onClick={() => handleOpenInvoice(record)}
-                  />
-                </span>
-              </Tooltip>
-            )}
+              </span>
+            </Tooltip>
 
             <Dropdown
               trigger={['click']}
               menu={{
                 items: [
-                  ...(record.status !== 'CONSULTED'
-                    ? [
-                        ...(record.status === 'NEW'
-                          ? [
-                              {
-                                key: 'start-consulting',
-                                icon: <PhoneOutlined style={{ color: '#1677ff' }} />,
-                                label: 'Bắt đầu tư vấn (ĐANG TƯ VẤN)',
-                                onClick: () => handleUpdateStatus(record, 'IN_PROGRESS'),
-                              },
-                            ]
-                          : []),
-                        {
-                          key: 'mark-consulted',
-                          icon: <CheckCircleOutlined style={{ color: '#10b981' }} />,
-                          label: 'Hoàn tất tư vấn (ĐÃ TƯ VẤN)',
-                          onClick: () => handleUpdateStatus(record, 'CONSULTED'),
-                        },
-                        {
-                          type: 'divider' as const,
-                        },
-                      ]
-                    : []),
                   ...(!record.studentId
                     ? [
                         {
@@ -833,15 +786,15 @@ const LeadListPage = () => {
                             setConvertModalVisible(true);
                           },
                         },
-                        {
-                          key: 'invoice',
-                          icon: <DollarOutlined style={{ color: '#059669' }} />,
-                          label: 'Tạo hóa đơn học phí',
-                          disabled: !!invoiceDisabledReason,
-                          onClick: () => handleOpenInvoice(record),
-                        },
                       ]
                     : []),
+                  {
+                    key: 'invoice',
+                    icon: <DollarOutlined style={{ color: invoiceDisabledReason ? '#bfbfbf' : '#059669' }} />,
+                    label: 'Tạo hóa đơn học phí',
+                    disabled: !!invoiceDisabledReason,
+                    onClick: () => handleOpenInvoice(record),
+                  },
                   {
                     key: 'assign',
                     icon: <UserSwitchOutlined style={{ color: '#722ed1' }} />,
@@ -1011,20 +964,20 @@ const LeadListPage = () => {
         </Col>
         <Col xs={24} sm={12} lg={6}>
           <StatsCard
-            title={isTvv ? 'Đang tư vấn' : 'Đang tư vấn (IN_PROGRESS)'}
-            value={stats.inProgressCount}
+            title={isTvv ? 'Khách mới cần tư vấn' : t('lead.new')}
+            value={stats.newCount}
             icon={<ClockCircleOutlined />}
             color="#f59e0b"
             bgColor="#fffbeb"
-            active={statusFilter === 'IN_PROGRESS'}
+            active={statusFilter === 'NEW'}
             onClick={() => {
-              setStatusFilter(statusFilter === 'IN_PROGRESS' ? undefined : 'IN_PROGRESS');
+              setStatusFilter(statusFilter === 'NEW' ? undefined : 'NEW');
               setInQueueFilter(undefined);
               setPage(0);
             }}
-            tagText="Đang chăm sóc"
+            tagText="Cần liên hệ"
             tagColor="warning"
-            tooltip={isTvv ? 'Lọc khách hàng đang trong quá trình bạn tư vấn' : 'Nhấn để lọc Lead đang tư vấn'}
+            tooltip={isTvv ? 'Lọc khách hàng mới chưa bắt đầu tư vấn' : 'Nhấn để lọc Lead chưa tư vấn'}
           />
         </Col>
         <Col xs={24} sm={12} lg={6}>
@@ -1125,10 +1078,7 @@ const LeadListPage = () => {
                 onChange={handleStatusChange}
               >
                 <Option value="NEW">
-                  <Badge status="default" text={t('status.NEW')} />
-                </Option>
-                <Option value="IN_PROGRESS">
-                  <Badge status="processing" text={t('status.IN_PROGRESS')} />
+                  <Badge status="processing" text={t('status.NEW')} />
                 </Option>
                 <Option value="CONSULTED">
                   <Badge status="success" text={t('status.CONSULTED')} />
@@ -1730,25 +1680,6 @@ const LeadListPage = () => {
         onClose={() => setDetailDrawerVisible(false)}
         extra={
           <Space>
-            {selectedLead && selectedLead.status === 'NEW' && (
-              <Button
-                icon={<PhoneOutlined style={{ color: '#1677ff' }} />}
-                style={{ borderRadius: 8 }}
-                onClick={() => handleUpdateStatus(selectedLead, 'IN_PROGRESS')}
-              >
-                Bắt đầu tư vấn
-              </Button>
-            )}
-            {selectedLead && selectedLead.status !== 'CONSULTED' && (
-              <Button
-                type="primary"
-                icon={<CheckCircleOutlined />}
-                style={{ background: '#10b981', borderColor: '#10b981', borderRadius: 8 }}
-                onClick={() => handleUpdateStatus(selectedLead, 'CONSULTED')}
-              >
-                Hoàn tất tư vấn
-              </Button>
-            )}
             <Button
               icon={<CommentOutlined />}
               onClick={() => {
@@ -1817,7 +1748,7 @@ const LeadListPage = () => {
                     {(() => {
                       const isBuyNow = leadDetail.sourceName?.includes('Mua ngay') || leadDetail.note?.toLowerCase().includes('mua');
                       if (isBuyNow) {
-                        if (leadDetail.studentId) {
+                        if (leadDetail.hasEnrollment) {
                           return (
                             <Alert
                               type="success"
@@ -1828,6 +1759,17 @@ const LeadListPage = () => {
                             />
                           );
                         } else {
+                          if (leadDetail.hasPaidInvoice) {
+                            return (
+                              <Alert
+                                type="info"
+                                showIcon
+                                message="Đã thanh toán, đang hoàn tất ghi danh"
+                                description="Hệ thống đã nhận thanh toán và đang xử lý hồ sơ ghi danh. Trạng thái sẽ cập nhật khi hoàn tất."
+                                style={{ borderRadius: 8 }}
+                              />
+                            );
+                          }
                           return (
                             <Alert
                               type="warning"
@@ -1937,6 +1879,12 @@ const LeadListPage = () => {
                             <Tag color="cyan" style={{ fontWeight: 600 }}>
                               Học viên #{leadDetail.studentId}
                             </Tag>
+                          ) : leadDetail.matchedStudentId ? (
+                            <Tooltip title="Thông tin liên hệ khớp hồ sơ học viên; lead chưa được liên kết với hồ sơ này.">
+                              <Tag color="gold" style={{ fontWeight: 600 }}>
+                                Khớp hồ sơ #{leadDetail.matchedStudentId}
+                              </Tag>
+                            </Tooltip>
                           ) : (
                             <Tag color="default">{t('lead.notConverted')}</Tag>
                           )}
