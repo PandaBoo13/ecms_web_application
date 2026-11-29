@@ -357,4 +357,13 @@ public class EmailServiceImpl implements EmailService {
         doSend(to, "[ECMS] Xác nhận ghi danh thành công khóa học " + courseName,
                 buildHtml("Xác Nhận Ghi Danh Khóa Học", body), false);
     }
+
+    @Override
+    public void sendGuardianReportEmail(String to, String guardianName, String studentName,
+                                        String studentCode, String subject, String bodyHtml) {
+        String greeting = "<p>Kính gửi Quý phụ huynh <strong>" + esc(guardianName) + "</strong>,</p>"
+                + "<p>Trung tâm ECMS xin gửi thông báo cập nhật tình hình của học viên <strong>"
+                + esc(studentName) + "</strong> (Mã HV: <b>" + esc(studentCode) + "</b>):</p>";
+        doSend(to, subject, buildHtml(subject, greeting + bodyHtml), false);
+    }
 }

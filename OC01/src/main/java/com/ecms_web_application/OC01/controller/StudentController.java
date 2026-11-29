@@ -12,6 +12,7 @@ import com.ecms_web_application.OC01.dto.response.RequestResponse;
 import com.ecms_web_application.OC01.dto.response.StudentDetailResponse;
 import com.ecms_web_application.OC01.dto.response.StudentResponse;
 import com.ecms_web_application.OC01.service.StudentService;
+import com.ecms_web_application.OC01.repository.EnrollmentRepository;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -33,12 +34,22 @@ import java.util.List;
 public class StudentController {
 
     private final StudentService studentService;
+    private final EnrollmentRepository enrollmentRepository;
+
+    /**
+     * GET /api/students/enrolled-course-ids — Danh sách courseId có ít nhất 1 học viên ACTIVE
+     * Dùng cho bộ lọc khóa học trên trang danh sách học viên (loại bỏ khóa trống)
+     */
+    @GetMapping("/enrolled-course-ids")
+    public ResponseEntity<RequestResponse> getEnrolledCourseIds() {
+        java.util.List<Long> ids = enrollmentRepository.findDistinctCourseIdByStatusActive();
+        return ResponseEntity.ok(new RequestResponse(ids, "Lấy danh sách courseId có học viên thành công"));
+    }
 
     /**
      * POST /api/students — Tạo mới học viên thủ công
      */
     @PostMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> create(@Valid @RequestBody StudentCreateRequest request) {
         StudentResponse data = studentService.create(request);
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -49,7 +60,6 @@ public class StudentController {
      * POST /api/students/convert-lead — Chuyển đổi Lead thành Student (Idempotent)
      */
     @PostMapping("/convert-lead")
-    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> convertFromLead(@Valid @RequestBody StudentConvertFromLeadRequest request) {
         StudentResponse data = studentService.convertFromLead(request);
         return ResponseEntity.ok(new RequestResponse(data, "Chuyển đổi Lead sang Student thành công"));
@@ -59,7 +69,6 @@ public class StudentController {
      * GET /api/students — Lấy danh sách học viên (phân trang + lọc theo status + tìm kiếm)
      */
     @GetMapping
-    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> getAll(
             @RequestParam(required = false) String search,
             @RequestParam(required = false) String status,
@@ -82,7 +91,6 @@ public class StudentController {
      * GET /api/students/{id} — Lấy thông tin cơ bản học viên theo ID
      */
     @GetMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> getById(@PathVariable Long id) {
         StudentResponse data = studentService.getById(id);
         return ResponseEntity.ok(new RequestResponse(data, "Lấy thông tin học viên thành công"));
@@ -92,7 +100,6 @@ public class StudentController {
      * GET /api/students/{id}/detail — Lấy thông tin chi tiết học viên kèm người giám hộ và lịch sử học
      */
     @GetMapping("/{id}/detail")
-    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> getDetailById(@PathVariable Long id) {
         StudentDetailResponse data = studentService.getDetailById(id);
         return ResponseEntity.ok(new RequestResponse(data, "Lấy chi tiết học viên thành công"));
@@ -102,7 +109,6 @@ public class StudentController {
      * GET /api/students/code/{studentCode} — Lấy thông tin học viên theo mã
      */
     @GetMapping("/code/{studentCode}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> getByStudentCode(@PathVariable String studentCode) {
         StudentResponse data = studentService.getByStudentCode(studentCode);
         return ResponseEntity.ok(new RequestResponse(data, "Lấy thông tin học viên thành công"));
@@ -112,7 +118,6 @@ public class StudentController {
      * PUT /api/students/{id} — Cập nhật thông tin học viên (Mã học viên bất biến không được sửa)
      */
     @PutMapping("/{id}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> update(
             @PathVariable Long id,
             @Valid @RequestBody StudentUpdateRequest request
@@ -125,7 +130,6 @@ public class StudentController {
      * PATCH /api/students/{id}/status — Đổi trạng thái học viên (kèm lý do)
      */
     @PatchMapping("/{id}/status")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> updateStatus(
             @PathVariable Long id,
             @Valid @RequestBody StudentStatusChangeRequest request
@@ -138,7 +142,6 @@ public class StudentController {
      * PATCH /api/students/{id}/lock-account — Khóa / Mở khóa tài khoản đăng nhập của học viên
      */
     @PatchMapping("/{id}/lock-account")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> lockAccount(
             @PathVariable Long id,
             @Valid @RequestBody StudentAccountLockRequest request
@@ -154,7 +157,6 @@ public class StudentController {
      * POST /api/students/{id}/guardians — Thêm người giám hộ cho học viên
      */
     @PostMapping("/{id}/guardians")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> addGuardian(
             @PathVariable Long id,
             @Valid @RequestBody GuardianRequest request
@@ -168,7 +170,6 @@ public class StudentController {
      * GET /api/students/{id}/guardians — Danh sách người giám hộ của học viên
      */
     @GetMapping("/{id}/guardians")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> getGuardians(@PathVariable Long id) {
         List<GuardianResponse> data = studentService.getGuardians(id);
         return ResponseEntity.ok(new RequestResponse(data, "Lấy danh sách người giám hộ thành công"));
@@ -178,7 +179,6 @@ public class StudentController {
      * DELETE /api/students/{id}/guardians/{guardianId} — Xóa người giám hộ
      */
     @DeleteMapping("/{id}/guardians/{guardianId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> deleteGuardian(
             @PathVariable Long id,
             @PathVariable Long guardianId
@@ -191,17 +191,52 @@ public class StudentController {
      * GET /api/students/{id}/academic-histories — Lấy lịch sử học tập của học viên
      */
     @GetMapping("/{id}/academic-histories")
-    @PreAuthorize("hasAnyRole('ADMIN', 'INSTRUCTOR')")
     public ResponseEntity<RequestResponse> getAcademicHistories(@PathVariable Long id) {
         List<AcademicHistoryResponse> data = studentService.getAcademicHistories(id);
         return ResponseEntity.ok(new RequestResponse(data, "Lấy lịch sử học tập thành công"));
     }
 
     /**
+     * POST /api/students/{id}/notify-guardians — Gửi báo cáo học tập / điểm danh / học phí cho phụ huynh
+     */
+    @PostMapping("/{id}/notify-guardians")
+    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'CONSULTANT', 'CONSULTANT_MANAGER', 'INSTRUCTOR')")
+    public ResponseEntity<RequestResponse> notifyGuardians(
+            @PathVariable Long id,
+            @RequestBody(required = false) java.util.Map<String, String> body
+    ) {
+        String reportType = body != null ? body.getOrDefault("reportType", "FULL_REPORT") : "FULL_REPORT";
+        String customSubject = body != null ? body.get("customSubject") : null;
+        String customNote = body != null ? body.get("customNote") : null;
+        var data = studentService.notifyGuardians(id, reportType, customSubject, customNote);
+        return ResponseEntity.ok(new RequestResponse(data, "Đã gửi thông báo tới email phụ huynh"));
+    }
+
+    /**
+     * POST /api/students/notify-bulk — Gửi email hàng loạt cho toàn bộ học viên theo khóa học
+     */
+    @PostMapping("/notify-bulk")
+    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'CONSULTANT', 'CONSULTANT_MANAGER', 'INSTRUCTOR')")
+    public ResponseEntity<RequestResponse> notifyBulk(
+            @RequestBody java.util.Map<String, Object> body
+    ) {
+        Long courseId = body.get("courseId") != null
+                ? Long.valueOf(body.get("courseId").toString()) : null;
+        if (courseId == null) {
+            return ResponseEntity.badRequest()
+                    .body(new RequestResponse("courseId là bắt buộc"));
+        }
+        String reportType = body.getOrDefault("reportType", "CUSTOM").toString();
+        String customSubject = body.get("customSubject") != null ? body.get("customSubject").toString() : null;
+        String customNote = body.get("customNote") != null ? body.get("customNote").toString() : null;
+        var data = studentService.notifyBulkByCourse(courseId, reportType, customSubject, customNote);
+        return ResponseEntity.ok(new RequestResponse(data, "Đã gửi email hàng loạt thành công"));
+    }
+
+    /**
      * DELETE /api/students/{id} — Xóa mềm học viên (chuyển status thành INACTIVE)
      */
     @DeleteMapping("/{id}")
-    @PreAuthorize("hasRole('ADMIN')")
     public ResponseEntity<RequestResponse> delete(@PathVariable Long id) {
         studentService.delete(id);
         return ResponseEntity.ok(new RequestResponse("Xóa học viên thành công"));

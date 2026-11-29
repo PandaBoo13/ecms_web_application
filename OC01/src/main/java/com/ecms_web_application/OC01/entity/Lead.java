@@ -59,6 +59,21 @@ public class Lead {
     @Column(name = "assigned_consultant_id")
     private Long assignedConsultantId;
 
+    @Column(name = "claimed_at")
+    private LocalDateTime claimedAt;
+
+    @Column(name = "next_follow_up_at")
+    private LocalDateTime nextFollowUpAt;
+
+    @Column(name = "follow_up_notified_at")
+    private LocalDateTime followUpNotifiedAt;
+
+    @Column(name = "lost_reason", length = 100)
+    private String lostReason;
+
+    @Column(name = "registration_count")
+    private Integer registrationCount = 1;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 

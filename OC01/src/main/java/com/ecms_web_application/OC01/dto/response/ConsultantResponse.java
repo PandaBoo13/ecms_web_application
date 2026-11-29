@@ -13,5 +13,12 @@ public class ConsultantResponse {
     private Long id;
     private String name;
     private String email;
+    private String workStatus;
+
+    public ConsultantResponse(Long id, String name, String email) {
+        this.id = id;
+        this.name = name;
+        this.email = email;
+    }
 }
 

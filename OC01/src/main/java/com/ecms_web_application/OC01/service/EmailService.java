@@ -33,4 +33,5 @@ public interface EmailService {
 
     void sendStudentAccountCredentialsEmail(String to, String fullName, String studentCode, String password, String courseName, String loginUrl);
     void sendEnrollmentNotificationEmail(String to, String fullName, String studentCode, String courseName, String loginUrl);
+    void sendGuardianReportEmail(String to, String guardianName, String studentName, String studentCode, String subject, String bodyHtml);
 }

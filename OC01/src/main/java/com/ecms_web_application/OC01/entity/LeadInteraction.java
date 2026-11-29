@@ -55,4 +55,10 @@ public class LeadInteraction implements Serializable {
     @JsonDeserialize(using = FlexibleLocalDateTimeDeserializer.class)
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
     private LocalDateTime createdAt;
+
+    @JsonProperty("nextFollowUpAt")
+    @JsonAlias({"next_follow_up_at"})
+    @JsonDeserialize(using = FlexibleLocalDateTimeDeserializer.class)
+    @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss")
+    private LocalDateTime nextFollowUpAt;
 }

@@ -35,6 +35,17 @@ import com.ecms_web_application.OC01.service.LeadService;
 import com.ecms_web_application.OC01.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.ss.usermodel.Cell;
+import org.apache.poi.ss.usermodel.CellStyle;
+import org.apache.poi.ss.usermodel.DataFormatter;
+import org.apache.poi.ss.usermodel.FillPatternType;
+import org.apache.poi.ss.usermodel.Font;
+import org.apache.poi.ss.usermodel.IndexedColors;
+import org.apache.poi.ss.usermodel.Row;
+import org.apache.poi.ss.usermodel.Sheet;
+import org.apache.poi.ss.usermodel.Workbook;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageRequest;
@@ -44,8 +55,14 @@ import org.springframework.http.HttpStatus;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.LocalTime;
+import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
@@ -56,6 +73,7 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Optional;
 import java.util.Set;
 import java.util.stream.Collectors;
 
@@ -77,10 +95,13 @@ public class LeadServiceImpl implements LeadService {
     private final StudentRepository studentRepository;
     private final SimpMessagingTemplate messagingTemplate;
 
+    @Value("${app.lead.sla-reclaim-hours:4}")
+    private int slaReclaimHours;
+
     @Override
     @Transactional(readOnly = true)
     public Page<LeadResponse> search(String search, String status, Long courseId, Long sourceId, Long consultantId,
-            Boolean inQueue, Boolean hasOpenInvoice, Pageable pageable) {
+            Boolean inQueue, Boolean hasOpenInvoice, String followUpFilter, Pageable pageable) {
         if (pageable.getSort().isUnsorted()) {
             pageable = PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(),
                     Sort.by("createdAt").descending());
@@ -92,10 +113,29 @@ public class LeadServiceImpl implements LeadService {
             inQueue = false;
         }
 
+        Boolean hasFollowUp = null;
+        LocalDateTime followUpFrom = LocalDateTime.of(1970, 1, 1, 0, 0);
+        LocalDateTime followUpTo = LocalDateTime.of(2999, 12, 31, 23, 59);
+        if (followUpFilter != null && !followUpFilter.isBlank()) {
+            switch (followUpFilter.trim().toUpperCase(Locale.ROOT)) {
+                case "TODAY" -> {
+                    hasFollowUp = true;
+                    followUpFrom = LocalDate.now().atStartOfDay();
+                    followUpTo = LocalDate.now().atTime(LocalTime.MAX);
+                }
+                case "OVERDUE" -> {
+                    hasFollowUp = true;
+                    followUpTo = LocalDateTime.now();
+                }
+                case "HAS_SCHEDULE" -> hasFollowUp = true;
+                default -> {}
+            }
+        }
+
         Map<Long, ConsultantResponse> consultantMap = getConsultantMap();
         Page<Lead> leads = leadRepository.searchLeads(
-                emptyToNull(status), courseId, consultantId, inQueue, hasOpenInvoice,
-                InvoiceType.TUITION_PAYMENT, ACTIVE_INVOICE_STATUSES, emptyToNull(search), pageable);
+                emptyToNull(status), courseId, consultantId, inQueue, hasFollowUp, followUpFrom, followUpTo,
+                hasOpenInvoice, InvoiceType.TUITION_PAYMENT, ACTIVE_INVOICE_STATUSES, emptyToNull(search), pageable);
 
         Set<Long> leadIds = new HashSet<>();
         leads.getContent().forEach(lead -> leadIds.add(lead.getId()));
@@ -184,6 +224,7 @@ public class LeadServiceImpl implements LeadService {
 
         if (request.getAssignedConsultantId() != null) {
             validateConsultant(request.getAssignedConsultantId());
+            lead.setClaimedAt(LocalDateTime.now());
         }
         lead.setAssignedConsultantId(request.getAssignedConsultantId());
         lead.setNote(emptyToNull(request.getNote()));
@@ -241,8 +282,69 @@ public class LeadServiceImpl implements LeadService {
                     "Khóa học không tồn tại hoặc đã bị gỡ");
         }
 
+        String fullName = request.getFullName().trim();
+
+        // 1. Trùng SĐT hoặc Email + cùng khóa + Lead cũ còn mở (NEW / IN_PROGRESS) -> gộp vào Lead cũ, tăng số lần liên hệ
+        List<String> openStatuses = List.of("NEW", "IN_PROGRESS");
+        Optional<Lead> existingOpen = Optional.empty();
+        if (!phone.isEmpty()) {
+            existingOpen = leadRepository.findFirstByPhoneAndCourseIdAndStatusInOrderByCreatedAtDesc(
+                    phone, course.getId(), openStatuses);
+        }
+        if (existingOpen.isEmpty() && !email.isEmpty()) {
+            existingOpen = leadRepository.findFirstByEmailIgnoreCaseAndCourseIdAndStatusInOrderByCreatedAtDesc(
+                    email, course.getId(), openStatuses);
+        }
+        if (existingOpen.isPresent()) {
+            Lead existing = existingOpen.get();
+            if (existing.getInteractions() == null) {
+                existing.setInteractions(new ArrayList<>());
+            }
+            String extraNote = emptyToNull(request.getNote());
+            String nowStr = LocalDateTime.now().format(DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm"));
+            LeadInteraction dupNote = new LeadInteraction();
+            dupNote.setId((long) (existing.getInteractions().size() + 1));
+            dupNote.setLeadId(existing.getId());
+            dupNote.setInteractionType("OTHER");
+            dupNote.setResult("CONSIDERING");
+            dupNote.setNotes("Khách đăng ký lại ngày " + nowStr + (extraNote != null ? (": " + extraNote) : ""));
+            dupNote.setCreatedAt(LocalDateTime.now());
+            existing.getInteractions().add(dupNote);
+            existing.setRegistrationCount((existing.getRegistrationCount() != null ? existing.getRegistrationCount() : 1) + 1);
+            leadRepository.save(existing);
+
+            if (existing.getAssignedConsultantId() != null) {
+                try {
+                    notificationService.sendNotification(NotificationRequest.builder()
+                            .notificationType("LEAD_DUPLICATE_INQUIRY")
+                            .title("🔄 Khách hàng của bạn vừa đăng ký lại")
+                            .content(String.format("Khách %s (%s) vừa đăng ký lại khóa '%s' (lần thứ %d). Vui lòng ưu tiên liên hệ!",
+                                    existing.getFullName(), !phone.isEmpty() ? phone : email, course.getTitle(), existing.getRegistrationCount()))
+                            .referenceType("LEAD")
+                            .referenceId(existing.getId())
+                            .priority("HIGH")
+                            .receiverAccountIds(List.of(existing.getAssignedConsultantId()))
+                            .extraData(Map.of("leadId", existing.getId(), "url", "/admin/leads?leadId=" + existing.getId()))
+                            .build());
+                } catch (Exception ignored) {}
+            }
+            log.info("Gộp đăng ký lại vào Lead đang mở id={}, courseId={}, lần={}",
+                    existing.getId(), course.getId(), existing.getRegistrationCount());
+            return existing.getId();
+        }
+
+        // 2. Chặn gửi liên tục trong vòng 24 giờ cho cùng SĐT hoặc Email
+        LocalDateTime cutoff24h = LocalDateTime.now().minusHours(24);
+        boolean recentByPhone = !phone.isEmpty() && leadRepository.existsByPhoneAndCreatedAtAfter(phone, cutoff24h);
+        boolean recentByEmail = !email.isEmpty() && leadRepository.existsByEmailIgnoreCaseAndCreatedAtAfter(email, cutoff24h);
+        if (recentByPhone || recentByEmail) {
+            throw new ErrorHandler(HttpStatus.TOO_MANY_REQUESTS,
+                    "Bạn vừa gửi yêu cầu tư vấn trong vòng 24 giờ qua. Bộ phận tư vấn đang xử lý và sẽ liên hệ với bạn sớm nhất!");
+        }
+
         Lead lead = new Lead();
-        lead.setFullName(request.getFullName().trim());
+        lead.setFullName(fullName);
+        lead.setRegistrationCount(1);
         lead.setEmail(email);
         lead.setPhone(phone);
         lead.setCourseId(course.getId());
@@ -290,12 +392,20 @@ public class LeadServiceImpl implements LeadService {
         if (request.getNote() != null) {
             lead.setNote(emptyToNull(request.getNote()));
         }
+        if (request.getNextFollowUpAt() != null) {
+            lead.setNextFollowUpAt(request.getNextFollowUpAt());
+            lead.setFollowUpNotifiedAt(null);
+        }
+        if (request.getLostReason() != null) {
+            lead.setLostReason(emptyToNull(request.getLostReason()));
+        }
 
         // Xử lý thay đổi phân công
         if (request.getAssignedConsultantId() != null
                 && !Objects.equals(request.getAssignedConsultantId(), lead.getAssignedConsultantId())) {
             Long oldConsultantId = lead.getAssignedConsultantId();
             lead.setAssignedConsultantId(request.getAssignedConsultantId());
+            lead.setClaimedAt(LocalDateTime.now());
             recordAssignmentLog(lead.getId(), oldConsultantId, request.getAssignedConsultantId(),
                     "Cập nhật người phụ trách", currentUserId);
         }
@@ -332,9 +442,16 @@ public class LeadServiceImpl implements LeadService {
 
         if (newConsultantId != null) {
             validateConsultant(newConsultantId);
+            Account targetConsultant = accountRepository.findById(newConsultantId).orElse(null);
+            if (targetConsultant != null && targetConsultant.getWorkStatus() != null
+                    && !"AVAILABLE".equalsIgnoreCase(targetConsultant.getWorkStatus())) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                        "Chỉ được phân công cho tư vấn viên đang ở trạng thái Sẵn sàng nhận khách (AVAILABLE)");
+            }
         }
 
         lead.setAssignedConsultantId(newConsultantId);
+        lead.setClaimedAt(newConsultantId != null ? LocalDateTime.now() : null);
         // Khi hủy phân công về null -> đưa lại hàng đợi NEW
         if (newConsultantId == null && !"CONSULTED".equalsIgnoreCase(lead.getStatus())) {
             lead.setStatus("NEW");
@@ -399,8 +516,14 @@ public class LeadServiceImpl implements LeadService {
         interaction.setRejectReason(emptyToNull(request.getRejectReason()));
         interaction.setPerformedBy(currentUserId);
         interaction.setCreatedAt(LocalDateTime.now());
+        interaction.setNextFollowUpAt(request.getNextFollowUpAt());
 
         lead.getInteractions().add(interaction);
+
+        if (request.getNextFollowUpAt() != null) {
+            lead.setNextFollowUpAt(request.getNextFollowUpAt());
+            lead.setFollowUpNotifiedAt(null);
+        }
 
         // Xử lý chuyển đổi trạng thái khi ghi nhận tương tác:
         // - Nếu chốt nhu cầu (INTERESTED) hoặc Từ chối (REJECTED): đã hoàn tất buổi tư vấn -> chuyển sang CONSULTED
@@ -408,6 +531,15 @@ public class LeadServiceImpl implements LeadService {
         if ("INTERESTED".equalsIgnoreCase(result) || "REJECTED".equalsIgnoreCase(result)) {
             lead.setStatus("CONSULTED");
             lead.setConsultedAt(LocalDateTime.now());
+            if ("REJECTED".equalsIgnoreCase(result)) {
+                lead.setLostReason(emptyToNull(request.getRejectReason()));
+                lead.setNextFollowUpAt(null);
+            } else {
+                lead.setLostReason(null);
+                if (request.getNextFollowUpAt() == null) {
+                    lead.setNextFollowUpAt(null);
+                }
+            }
             log.info("Chuyển trạng thái Lead id={} sang CONSULTED (kết quả {})", id, result);
         } else {
             if (!"CONSULTED".equalsIgnoreCase(lead.getStatus())) {
@@ -501,7 +633,8 @@ public class LeadServiceImpl implements LeadService {
                                 && !a.getUserProfile().getFullName().isBlank()
                                         ? a.getUserProfile().getFullName()
                                         : a.getEmail(),
-                        a.getEmail()))
+                        a.getEmail(),
+                        a.getWorkStatus() != null ? a.getWorkStatus() : "AVAILABLE"))
                 .toList();
     }
 
@@ -564,16 +697,20 @@ public class LeadServiceImpl implements LeadService {
         response.setCourseId(lead.getCourseId());
         response.setStudentId(lead.getStudentId());
         Long matchedStudentId = null;
-        if (lead.getStudentId() == null && lead.getEmail() != null && !lead.getEmail().isBlank()) {
-            matchedStudentId = studentRepository.findByEmailIgnoreCase(lead.getEmail().trim())
-                    .map(Student::getId).orElse(null);
-        }
-        if (matchedStudentId == null && lead.getStudentId() == null
-                && lead.getPhone() != null && !lead.getPhone().isBlank()) {
-            matchedStudentId = studentRepository.findByPhone(lead.getPhone().trim())
-                    .map(Student::getId).orElse(null);
+        if (lead.getStudentId() == null) {
+            Student candidate = null;
+            if (lead.getPhone() != null && !lead.getPhone().isBlank()) {
+                candidate = studentRepository.findByPhone(lead.getPhone().trim()).orElse(null);
+            }
+            if (candidate == null && lead.getEmail() != null && !lead.getEmail().isBlank()) {
+                candidate = studentRepository.findByEmailIgnoreCase(lead.getEmail().trim()).orElse(null);
+            }
+            if (candidate != null) {
+                matchedStudentId = candidate.getId();
+            }
         }
         response.setMatchedStudentId(matchedStudentId);
+        response.setSharedContactWarning(null);
         response.setStatus(lead.getStatus());
         response.setConsultedAt(lead.getConsultedAt());
         response.setLatestInteractionResult(latestInteractionResult(lead));
@@ -605,6 +742,29 @@ public class LeadServiceImpl implements LeadService {
         response.setPlacementTestNotes(lead.getPlacementTestNotes());
         response.setPlacementEvaluatedAt(lead.getPlacementEvaluatedAt());
         response.setPlacementTestCreatedAt(lead.getPlacementTestCreatedAt());
+        response.setClaimedAt(lead.getClaimedAt());
+        response.setNextFollowUpAt(lead.getNextFollowUpAt());
+        response.setLostReason(lead.getLostReason());
+        response.setRegistrationCount(lead.getRegistrationCount() != null ? lead.getRegistrationCount() : 1);
+        long dupCount = 1L;
+        String dupType = null;
+        if (!"CONSULTED".equalsIgnoreCase(lead.getStatus()) && lead.getStudentId() == null) {
+            List<String> openStatuses = List.of("NEW", "IN_PROGRESS");
+            long phoneDup = (lead.getPhone() != null && !lead.getPhone().isBlank())
+                    ? leadRepository.countByPhoneAndStatusIn(lead.getPhone().trim(), openStatuses) : 0L;
+            long emailDup = (lead.getEmail() != null && !lead.getEmail().isBlank())
+                    ? leadRepository.countByEmailIgnoreCaseAndStatusIn(lead.getEmail().trim(), openStatuses) : 0L;
+            if (phoneDup > 1 && emailDup > 1) {
+                dupType = "BOTH";
+            } else if (phoneDup > 1) {
+                dupType = "PHONE";
+            } else if (emailDup > 1) {
+                dupType = "EMAIL";
+            }
+            dupCount = Math.max(1L, Math.max(phoneDup, emailDup));
+        }
+        response.setDuplicateCount(dupCount);
+        response.setDuplicateType(dupType);
         response.setCreatedAt(lead.getCreatedAt());
         response.setUpdatedAt(lead.getUpdatedAt());
     }
@@ -661,6 +821,7 @@ public class LeadServiceImpl implements LeadService {
         response.setRejectReason(interaction.getRejectReason());
         response.setPerformedBy(interaction.getPerformedBy());
         response.setCreatedAt(interaction.getCreatedAt());
+        response.setNextFollowUpAt(interaction.getNextFollowUpAt());
         return response;
     }
 
@@ -718,16 +879,29 @@ public class LeadServiceImpl implements LeadService {
                 // Nằm trong hàng đợi (Queue) -> CHỈ GỬI CHO CÁC TƯ VẤN VIÊN (CONSULTANT_ONLY)
                 notiBuilder.receiverRole("CONSULTANT_ONLY");
 
-                // Phát sự kiện Fast-Claim tới WebSocket topic để tư vấn viên nhận ngay
-                Map<String, Object> fastClaimPayload = Map.of(
-                        "type", "FAST_CLAIM_NEW_LEAD",
-                        "leadId", lead.getId(),
-                        "fullName", lead.getFullName(),
-                        "phone", lead.getPhone() != null ? lead.getPhone() : "",
-                        "courseName", courseTitle,
-                        "source", source,
-                        "note", lead.getNote() != null ? lead.getNote() : "",
-                        "timestamp", System.currentTimeMillis()
+                // Phát sự kiện Fast-Claim tới WebSocket topic để tư vấn viên đang AVAILABLE nhận ngay
+                List<Account> eligibleAccounts = new ArrayList<>(accountRepository.findByRoleCode("LEAD"));
+                eligibleAccounts.addAll(accountRepository.findByRoleCode("CONSULTANT"));
+                List<Long> eligibleConsultantIds = eligibleAccounts.stream()
+                        .filter(a -> Boolean.TRUE.equals(a.getIsActive()) && a.getDeletedAt() == null)
+                        .filter(a -> a.getWorkStatus() == null || "AVAILABLE".equalsIgnoreCase(a.getWorkStatus()))
+                        .map(Account::getId)
+                        .distinct()
+                        .toList();
+
+                String demandType = source.contains("Mua ngay") ? "BUY_NOW_PENDING" : "CONSULTATION";
+                Map<String, Object> fastClaimPayload = Map.ofEntries(
+                        Map.entry("type", "FAST_CLAIM_NEW_LEAD"),
+                        Map.entry("leadId", lead.getId()),
+                        Map.entry("fullName", lead.getFullName()),
+                        Map.entry("phone", lead.getPhone() != null ? lead.getPhone() : ""),
+                        Map.entry("courseTitle", courseTitle),
+                        Map.entry("courseName", courseTitle),
+                        Map.entry("demandType", demandType),
+                        Map.entry("source", source),
+                        Map.entry("note", lead.getNote() != null ? lead.getNote() : ""),
+                        Map.entry("eligibleConsultantIds", eligibleConsultantIds),
+                        Map.entry("timestamp", System.currentTimeMillis())
                 );
                 try {
                     messagingTemplate.convertAndSend("/topic/leads/fast-claim", fastClaimPayload);
@@ -763,6 +937,7 @@ public class LeadServiceImpl implements LeadService {
         }
 
         lead.setAssignedConsultantId(currentConsultantId);
+        lead.setClaimedAt(LocalDateTime.now());
         // Lưu ý: TVV mới nhận khách về danh sách, giữ nguyên trạng thái NEW (Chưa tư vấn) cho tới khi TVV bắt đầu gọi/tương tác
         Lead saved = leadRepository.save(lead);
 
@@ -841,7 +1016,7 @@ public class LeadServiceImpl implements LeadService {
             long consulted = myLeads.stream().filter(l -> "CONSULTED".equalsIgnoreCase(l.getStatus())).count();
             long converted = myLeads.stream().filter(l -> "CONVERTED".equalsIgnoreCase(l.getStatus())).count();
             double rate = total > 0 ? ((double) converted / total) * 100 : 0.0;
-            String tier = rate >= 30.0 ? "EXCELLENT" : (rate >= 15.0 ? "STANDARD" : "NEEDS_IMPROVEMENT");
+            String tier = rate > 80.0 ? "EXCELLENT" : (rate >= 50.0 ? "STANDARD" : "NEEDS_IMPROVEMENT");
 
             String name = c.getUserProfile() != null && c.getUserProfile().getFullName() != null
                     ? c.getUserProfile().getFullName() : c.getEmail();
@@ -935,7 +1110,7 @@ public class LeadServiceImpl implements LeadService {
         );
 
         List<ConsultantPerformanceResponse> consultantStats = new ArrayList<>();
-        if (targetConsultantId == null || SecurityUtils.hasRole("ADMIN")) {
+        if (targetConsultantId == null || SecurityUtils.hasRole("ADMIN") || SecurityUtils.hasRole("CONSULTANT_MANAGER")) {
             List<Account> consultants = new ArrayList<>(accountRepository.findByRoleCode("LEAD"));
             consultants.addAll(accountRepository.findByRoleCode("CONSULTANT"));
             Map<Long, Account> uniqueMap = consultants.stream()
@@ -956,7 +1131,7 @@ public class LeadServiceImpl implements LeadService {
                 long cConsulted = cLeads.stream().filter(l -> "CONSULTED".equalsIgnoreCase(l.getStatus())).count();
                 long cConv = cLeads.stream().filter(l -> "CONVERTED".equalsIgnoreCase(l.getStatus()) || l.getStudentId() != null || l.getConvertedAt() != null).count();
                 double cRate = cTotal > 0 ? Math.round(((double) cConv / cTotal) * 1000.0) / 10.0 : 0.0;
-                String cTier = cRate >= 30.0 ? "EXCELLENT" : (cRate >= 15.0 ? "STANDARD" : "NEEDS_IMPROVEMENT");
+                String cTier = cRate > 80.0 ? "EXCELLENT" : (cRate >= 50.0 ? "STANDARD" : "NEEDS_IMPROVEMENT");
 
                 String name = c.getUserProfile() != null && c.getUserProfile().getFullName() != null
                         ? c.getUserProfile().getFullName() : c.getEmail();
@@ -979,6 +1154,32 @@ public class LeadServiceImpl implements LeadService {
             }).sorted((a, b) -> Double.compare(b.getConversionRate(), a.getConversionRate())).toList();
         }
 
+        Map<String, Long> lostReasonCounts = new LinkedHashMap<>();
+        for (Lead l : filtered) {
+            String lr = emptyToNull(l.getLostReason());
+            if (lr == null && l.getInteractions() != null && !l.getInteractions().isEmpty()) {
+                lr = l.getInteractions().stream()
+                        .filter(Objects::nonNull)
+                        .filter(i -> "REJECTED".equalsIgnoreCase(i.getResult()) && i.getRejectReason() != null && !i.getRejectReason().isBlank())
+                        .max(Comparator.comparing(LeadInteraction::getCreatedAt, Comparator.nullsFirst(Comparator.naturalOrder())))
+                        .map(LeadInteraction::getRejectReason)
+                        .orElse(null);
+            }
+            if (lr != null) {
+                lostReasonCounts.merge(lr.trim().toUpperCase(Locale.ROOT), 1L, Long::sum);
+            }
+        }
+        long totalLost = lostReasonCounts.values().stream().mapToLong(Long::longValue).sum();
+        List<LeadStatisticsResponse.LostReasonPoint> lostReasons = lostReasonCounts.entrySet().stream()
+                .sorted((a, b) -> Long.compare(b.getValue(), a.getValue()))
+                .map(e -> LeadStatisticsResponse.LostReasonPoint.builder()
+                        .reason(e.getKey())
+                        .label(mapLostReasonLabel(e.getKey()))
+                        .count(e.getValue())
+                        .percentage(totalLost > 0 ? Math.round(((double) e.getValue() / totalLost) * 1000.0) / 10.0 : 0.0)
+                        .build())
+                .toList();
+
         return LeadStatisticsResponse.builder()
                 .totalLeads(total)
                 .newLeads(newL)
@@ -989,6 +1190,7 @@ public class LeadServiceImpl implements LeadService {
                 .timeline(timeline)
                 .distribution(distribution)
                 .consultants(consultantStats)
+                .lostReasons(lostReasons)
                 .build();
     }
 
@@ -1057,5 +1259,381 @@ public class LeadServiceImpl implements LeadService {
                 log.warn("[LeadOverdueAlert] Lỗi gửi thông báo cho leadId={}: {}", lead.getId(), ex.getMessage());
             }
         }
+    }
+
+    @Override
+    @Transactional
+    public LeadResponse reopenLead(Long id, String reason) {
+        Lead lead = findLeadById(id);
+        if (lead.getStudentId() != null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                    "Khách hàng đã chuyển đổi thành học viên, không thể mở lại chăm sóc Lead");
+        }
+        lead.setStatus("IN_PROGRESS");
+        lead.setConsultedAt(null);
+        lead.setLostReason(null);
+        lead.setFollowUpNotifiedAt(null);
+        if (lead.getInteractions() == null) {
+            lead.setInteractions(new ArrayList<>());
+        }
+        LeadInteraction reopenNote = new LeadInteraction();
+        reopenNote.setId((long) (lead.getInteractions().size() + 1));
+        reopenNote.setLeadId(id);
+        reopenNote.setInteractionType("OTHER");
+        reopenNote.setResult("CONSIDERING");
+        reopenNote.setNotes(emptyToNull(reason) != null ? reason.trim() : "Mở lại chăm sóc khách hàng (Re-nurture)");
+        reopenNote.setPerformedBy(SecurityUtils.getCurrentAccountId());
+        reopenNote.setCreatedAt(LocalDateTime.now());
+        lead.getInteractions().add(reopenNote);
+
+        Lead saved = leadRepository.save(lead);
+        log.info("Đã mở lại chăm sóc Lead id={}", id);
+        return toResponse(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<LeadResponse> getDuplicateLeads(Long id) {
+        Lead primary = findLeadById(id);
+        Map<Long, Lead> unique = new LinkedHashMap<>();
+        if (primary.getPhone() != null && !primary.getPhone().isBlank()) {
+            leadRepository.findByPhoneAndIdNotOrderByCreatedAtDesc(primary.getPhone().trim(), id)
+                    .forEach(l -> unique.put(l.getId(), l));
+        }
+        if (primary.getEmail() != null && !primary.getEmail().isBlank()) {
+            leadRepository.findByEmailIgnoreCaseAndIdNotOrderByCreatedAtDesc(primary.getEmail().trim(), id)
+                    .forEach(l -> unique.put(l.getId(), l));
+        }
+        Map<Long, ConsultantResponse> consultantMap = getConsultantMap();
+        return unique.values().stream()
+                .map(l -> toResponse(l, consultantMap))
+                .toList();
+    }
+
+    @Override
+    @Transactional
+    public LeadResponse mergeLeads(Long primaryLeadId, List<Long> duplicateLeadIds) {
+        if (duplicateLeadIds == null || duplicateLeadIds.isEmpty()) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng chọn ít nhất 1 Lead trùng để gộp");
+        }
+        Lead primary = findLeadById(primaryLeadId);
+        if (primary.getInteractions() == null) {
+            primary.setInteractions(new ArrayList<>());
+        }
+        int totalRegCount = primary.getRegistrationCount() != null ? primary.getRegistrationCount() : 1;
+
+        for (Long dupId : duplicateLeadIds) {
+            if (dupId == null || dupId.equals(primaryLeadId)) continue;
+            Lead dup = findLeadById(dupId);
+            if (dup.getStudentId() != null) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                        "Không thể gộp Lead #" + dupId + " vì đã chuyển đổi thành học viên");
+            }
+            if (dup.getInteractions() != null) {
+                for (LeadInteraction inter : dup.getInteractions()) {
+                    LeadInteraction copied = new LeadInteraction();
+                    copied.setId((long) (primary.getInteractions().size() + 1));
+                    copied.setLeadId(primaryLeadId);
+                    copied.setInteractionType(inter.getInteractionType());
+                    copied.setResult(inter.getResult());
+                    copied.setRejectReason(inter.getRejectReason());
+                    copied.setPerformedBy(inter.getPerformedBy());
+                    copied.setCreatedAt(inter.getCreatedAt());
+                    copied.setNextFollowUpAt(inter.getNextFollowUpAt());
+                    copied.setNotes("[Gộp từ Lead #" + dupId + "] " + (inter.getNotes() != null ? inter.getNotes() : ""));
+                    primary.getInteractions().add(copied);
+                }
+            }
+            LeadInteraction mergeLog = new LeadInteraction();
+            mergeLog.setId((long) (primary.getInteractions().size() + 1));
+            mergeLog.setLeadId(primaryLeadId);
+            mergeLog.setInteractionType("OTHER");
+            mergeLog.setResult("CONSIDERING");
+            mergeLog.setNotes("Đã gộp Lead #" + dupId + " (" + dup.getFullName() + ") vào hồ sơ chính");
+            mergeLog.setPerformedBy(SecurityUtils.getCurrentAccountId());
+            mergeLog.setCreatedAt(LocalDateTime.now());
+            primary.getInteractions().add(mergeLog);
+
+            totalRegCount += (dup.getRegistrationCount() != null ? dup.getRegistrationCount() : 1);
+
+            List<LeadAssignmentLog> logs = assignmentLogRepository.findByLeadIdOrderByChangedAtDesc(dupId);
+            if (!logs.isEmpty()) {
+                assignmentLogRepository.deleteAll(logs);
+            }
+            leadRepository.delete(dup);
+        }
+
+        primary.setRegistrationCount(totalRegCount);
+        Lead saved = leadRepository.save(primary);
+        log.info("Đã gộp {} Lead vào Lead chính id={}", duplicateLeadIds.size(), primaryLeadId);
+        return toResponse(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] exportLeadsToExcel(String search, String status, Long courseId, Long consultantId,
+            Boolean inQueue, Boolean hasOpenInvoice, String followUpFilter) {
+        Page<LeadResponse> page = search(search, status, courseId, null, consultantId,
+                inQueue, hasOpenInvoice, followUpFilter, PageRequest.of(0, 5000, Sort.by("createdAt").descending()));
+        Map<Long, String> courseTitleMap = courseRepository.findAll().stream()
+                .collect(Collectors.toMap(Course::getId, c -> c.getTitle() != null ? c.getTitle() : ("Khóa #" + c.getId()), (a, b) -> a));
+
+        DateTimeFormatter fmt = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Danh sach Lead");
+            CellStyle headerStyle = workbook.createCellStyle();
+            Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerStyle.setFont(headerFont);
+            headerStyle.setFillForegroundColor(IndexedColors.PALE_BLUE.getIndex());
+            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+
+            String[] headers = {"Mã Lead", "Họ và tên", "SĐT", "Email", "Khóa học quan tâm", "Tư vấn viên", "Trạng thái", "Hẹn gọi lại", "Lý do từ chối", "Nguồn", "Ngày tạo", "Ghi chú"};
+            Row headerRow = sheet.createRow(0);
+            for (int i = 0; i < headers.length; i++) {
+                Cell cell = headerRow.createCell(i);
+                cell.setCellValue(headers[i]);
+                cell.setCellStyle(headerStyle);
+            }
+
+            int rowIdx = 1;
+            for (LeadResponse l : page.getContent()) {
+                Row row = sheet.createRow(rowIdx++);
+                row.createCell(0).setCellValue("#" + l.getId());
+                row.createCell(1).setCellValue(l.getFullName() != null ? l.getFullName() : "");
+                row.createCell(2).setCellValue(l.getPhone() != null ? l.getPhone() : "");
+                row.createCell(3).setCellValue(l.getEmail() != null ? l.getEmail() : "");
+                row.createCell(4).setCellValue(l.getCourseId() != null ? courseTitleMap.getOrDefault(l.getCourseId(), "Khóa #" + l.getCourseId()) : "");
+                row.createCell(5).setCellValue(l.getAssignedConsultantName() != null ? l.getAssignedConsultantName() : "Chờ phân công");
+                row.createCell(6).setCellValue(l.getStatus() != null ? l.getStatus() : "");
+                row.createCell(7).setCellValue(l.getNextFollowUpAt() != null ? l.getNextFollowUpAt().format(fmt) : "");
+                row.createCell(8).setCellValue(l.getLostReason() != null ? mapLostReasonLabel(l.getLostReason()) : "");
+                row.createCell(9).setCellValue(l.getSourceName() != null ? l.getSourceName() : "");
+                row.createCell(10).setCellValue(l.getCreatedAt() != null ? l.getCreatedAt().format(fmt) : "");
+                row.createCell(11).setCellValue(l.getNote() != null ? l.getNote() : "");
+            }
+
+            for (int i = 0; i < headers.length; i++) {
+                safeAutoSizeColumn(sheet, i);
+            }
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (Exception e) {
+            throw new ErrorHandler(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể xuất file Excel Lead: " + e.getMessage());
+        }
+    }
+
+    private void safeAutoSizeColumn(Sheet sheet, int columnIndex) {
+        try {
+            sheet.autoSizeColumn(columnIndex);
+        } catch (Throwable ignored) {
+            sheet.setColumnWidth(columnIndex, 22 * 256);
+        }
+    }
+
+    @Override
+    public byte[] getImportTemplateExcel() {
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("Mau Import Lead");
+            CellStyle headerStyle = workbook.createCellStyle();
+            Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerStyle.setFont(headerFont);
+            headerStyle.setFillForegroundColor(IndexedColors.LIGHT_YELLOW.getIndex());
+            headerStyle.setFillPattern(FillPatternType.SOLID_FOREGROUND);
+
+            String[] headers = {"Họ và tên (*)", "Email (*)", "Số điện thoại (*)", "ID Khóa học (*)", "Nguồn (VD: Facebook Ads)", "Kênh (ONLINE/OFFLINE)", "Ghi chú"};
+            Row headerRow = sheet.createRow(0);
+            for (int i = 0; i < headers.length; i++) {
+                Cell cell = headerRow.createCell(i);
+                cell.setCellValue(headers[i]);
+                cell.setCellStyle(headerStyle);
+            }
+
+            Row sample = sheet.createRow(1);
+            sample.createCell(0).setCellValue("Nguyễn Văn A");
+            sample.createCell(1).setCellValue("nguyenvana@example.com");
+            sample.createCell(2).setCellValue("0912345678");
+            sample.createCell(3).setCellValue(1);
+            sample.createCell(4).setCellValue("Facebook Ads");
+            sample.createCell(5).setCellValue("ONLINE");
+            sample.createCell(6).setCellValue("Quan tâm lớp buổi tối");
+
+            for (int i = 0; i < headers.length; i++) {
+                safeAutoSizeColumn(sheet, i);
+            }
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (Exception e) {
+            throw new ErrorHandler(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo file mẫu: " + e.getMessage());
+        }
+    }
+
+    @Override
+    @Transactional
+    public Map<String, Object> importLeadsFromExcel(MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng chọn file Excel (.xlsx)");
+        }
+        int total = 0;
+        int created = 0;
+        int skippedDuplicates = 0;
+        List<String> errors = new ArrayList<>();
+        DataFormatter formatter = new DataFormatter();
+        List<String> openStatuses = List.of("NEW", "IN_PROGRESS");
+
+        try (InputStream is = file.getInputStream(); Workbook workbook = new XSSFWorkbook(is)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+                Row row = sheet.getRow(i);
+                if (row == null) continue;
+                String fullName = formatter.formatCellValue(row.getCell(0)).trim();
+                String email = formatter.formatCellValue(row.getCell(1)).trim().toLowerCase();
+                String phone = formatter.formatCellValue(row.getCell(2)).trim();
+                String courseIdStr = formatter.formatCellValue(row.getCell(3)).trim();
+                String sourceName = formatter.formatCellValue(row.getCell(4)).trim();
+                String channelType = formatter.formatCellValue(row.getCell(5)).trim().toUpperCase();
+                String note = formatter.formatCellValue(row.getCell(6)).trim();
+
+                if (fullName.isEmpty() && email.isEmpty() && phone.isEmpty()) continue;
+                total++;
+
+                if (fullName.isEmpty() || email.isEmpty() || phone.isEmpty() || courseIdStr.isEmpty()) {
+                    errors.add("Dòng " + (i + 1) + ": Thiếu thông tin bắt buộc (Họ tên, Email, SĐT hoặc ID Khóa học)");
+                    continue;
+                }
+                Long courseId;
+                try {
+                    courseId = Long.parseLong(courseIdStr);
+                } catch (NumberFormatException ex) {
+                    errors.add("Dòng " + (i + 1) + ": ID Khóa học không hợp lệ (" + courseIdStr + ")");
+                    continue;
+                }
+                if (!courseRepository.existsById(courseId)) {
+                    errors.add("Dòng " + (i + 1) + ": Không tìm thấy khóa học ID=" + courseId);
+                    continue;
+                }
+
+                boolean dupPhone = leadRepository.findFirstByPhoneAndCourseIdAndStatusInOrderByCreatedAtDesc(phone, courseId, openStatuses).isPresent();
+                boolean dupEmail = leadRepository.findFirstByEmailIgnoreCaseAndCourseIdAndStatusInOrderByCreatedAtDesc(email, courseId, openStatuses).isPresent();
+                if (dupPhone || dupEmail) {
+                    skippedDuplicates++;
+                    continue;
+                }
+
+                Lead lead = new Lead();
+                lead.setFullName(fullName);
+                lead.setEmail(email);
+                lead.setPhone(phone);
+                lead.setCourseId(courseId);
+                lead.setSourceName(sourceName.isEmpty() ? "Import Excel" : sourceName);
+                lead.setChannelType("OFFLINE".equals(channelType) ? "OFFLINE" : "ONLINE");
+                lead.setStatus("NEW");
+                lead.setNote(emptyToNull(note));
+                lead.setInteractions(new ArrayList<>());
+                Lead saved = leadRepository.save(lead);
+                notifyNewLead(saved);
+                created++;
+            }
+        } catch (ErrorHandler eh) {
+            throw eh;
+        } catch (Exception e) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Không thể đọc file Excel: " + e.getMessage());
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        result.put("total", total);
+        result.put("created", created);
+        result.put("skippedDuplicates", skippedDuplicates);
+        result.put("errors", errors);
+        return result;
+    }
+
+    /**
+     * Nhắc lịch hẹn gọi lại: Quét định kỳ mỗi 5 phút, gửi thông báo cho TVV trước giờ hẹn 30 phút.
+     */
+    @Scheduled(fixedRate = 300_000)
+    @Transactional
+    public void remindUpcomingFollowUps() {
+        LocalDateTime now = LocalDateTime.now();
+        List<Lead> dueLeads = leadRepository.findLeadsDueForFollowUpReminder(now.plusMinutes(30));
+        if (dueLeads == null || dueLeads.isEmpty()) return;
+
+        for (Lead lead : dueLeads) {
+            try {
+                String timeText = lead.getNextFollowUpAt().format(DateTimeFormatter.ofPattern("HH:mm dd/MM"));
+                notificationService.sendNotification(NotificationRequest.builder()
+                        .notificationType("LEAD_FOLLOW_UP")
+                        .title("⏰ Nhắc lịch hẹn gọi lại khách hàng")
+                        .content(String.format("Đến lịch gọi lại cho %s (SĐT: %s) lúc %s.",
+                                lead.getFullName(), lead.getPhone() != null ? lead.getPhone() : "", timeText))
+                        .referenceType("LEAD")
+                        .referenceId(lead.getId())
+                        .priority("HIGH")
+                        .receiverAccountIds(List.of(lead.getAssignedConsultantId()))
+                        .extraData(Map.of("leadId", lead.getId(), "url", "/admin/leads?leadId=" + lead.getId()))
+                        .build());
+                lead.setFollowUpNotifiedAt(now);
+                leadRepository.save(lead);
+            } catch (Exception ex) {
+                log.warn("[FollowUpReminder] Lỗi nhắc hẹn leadId={}: {}", lead.getId(), ex.getMessage());
+            }
+        }
+    }
+
+    /**
+     * Tự động thu hồi Lead nếu TVV nhận khách quá SLA (mặc định 4 giờ) mà chưa có tương tác nào.
+     */
+    @Scheduled(fixedRate = 300_000)
+    @Transactional
+    public void reclaimNeglectedLeads() {
+        LocalDateTime threshold = LocalDateTime.now().minusHours(Math.max(1, slaReclaimHours));
+        List<Lead> candidates = leadRepository.findNeglectedAssignedLeads(threshold);
+        if (candidates == null || candidates.isEmpty()) return;
+
+        for (Lead lead : candidates) {
+            if (lead.getInteractions() != null && !lead.getInteractions().isEmpty()) {
+                continue;
+            }
+            Long oldConsultantId = lead.getAssignedConsultantId();
+            lead.setAssignedConsultantId(null);
+            lead.setClaimedAt(null);
+            lead.setStatus("NEW");
+            lead.setConsultedAt(null);
+            Lead saved = leadRepository.save(lead);
+
+            recordAssignmentLog(saved.getId(), oldConsultantId, null,
+                    "Tự động thu hồi về hàng đợi do quá " + slaReclaimHours + "h chưa tương tác", null);
+
+            if (oldConsultantId != null) {
+                try {
+                    notificationService.sendNotification(NotificationRequest.builder()
+                            .notificationType("LEAD_RECLAIMED")
+                            .title("↩️ Lead đã bị thu hồi do quá hạn chăm sóc")
+                            .content(String.format("Khách hàng %s (#%d) đã được đưa lại hàng đợi chung vì quá %dh chưa có ghi nhận tương tác.",
+                                    saved.getFullName(), saved.getId(), slaReclaimHours))
+                            .referenceType("LEAD")
+                            .referenceId(saved.getId())
+                            .priority("MEDIUM")
+                            .receiverAccountIds(List.of(oldConsultantId))
+                            .extraData(Map.of("leadId", saved.getId(), "url", "/admin/leads"))
+                            .build());
+                } catch (Exception ignored) {}
+            }
+            notifyNewLead(saved);
+            log.info("[AutoReclaimSLA] Đã thu hồi Lead id={} từ consultant={}", saved.getId(), oldConsultantId);
+        }
+    }
+
+    private String mapLostReasonLabel(String code) {
+        if (code == null) return "Khác";
+        return switch (code.trim().toUpperCase(Locale.ROOT)) {
+            case "TUITION_HIGH" -> "Học phí cao";
+            case "SCHEDULE_MISMATCH" -> "Không hợp lịch học";
+            case "CHOSE_ANOTHER_CENTER" -> "Chọn trung tâm khác";
+            case "UNREACHABLE" -> "Không liên lạc được";
+            case "OTHER" -> "Lý do khác";
+            default -> code;
+        };
     }
 }

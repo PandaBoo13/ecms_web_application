@@ -38,6 +38,13 @@ public class LeadResponse {
     private String placementTestNotes;
     private LocalDateTime placementEvaluatedAt;
     private LocalDateTime placementTestCreatedAt;
+    private LocalDateTime claimedAt;
+    private LocalDateTime nextFollowUpAt;
+    private String lostReason;
+    private Integer registrationCount;
+    private Long duplicateCount;
+    private String duplicateType; // PHONE | EMAIL | BOTH
+    private String sharedContactWarning;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

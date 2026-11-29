@@ -294,6 +294,42 @@
         "description": "Xem thống kê tuyển sinh và hiệu suất tư vấn"
     },
     {
+        "method": "POST",
+        "path": "/api/leads/{id}/reopen",
+        "module": "lead",
+        "description": "Mở lại chăm sóc Lead"
+    },
+    {
+        "method": "GET",
+        "path": "/api/leads/{id}/duplicates",
+        "module": "lead",
+        "description": "Tìm các Lead trùng lặp"
+    },
+    {
+        "method": "POST",
+        "path": "/api/leads/{id}/merge",
+        "module": "lead",
+        "description": "Gộp các Lead trùng lặp"
+    },
+    {
+        "method": "GET",
+        "path": "/api/leads/export",
+        "module": "lead",
+        "description": "Xuất danh sách Lead ra Excel"
+    },
+    {
+        "method": "GET",
+        "path": "/api/leads/import-template",
+        "module": "lead",
+        "description": "Tải file mẫu Import Lead Excel"
+    },
+    {
+        "method": "POST",
+        "path": "/api/leads/import",
+        "module": "lead",
+        "description": "Import danh sách Lead từ Excel"
+    },
+    {
         "method": "GET",
         "path": "/api/students",
         "module": "student",

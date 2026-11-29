@@ -26,7 +26,20 @@ public interface LeadService {
     Long registerPublicLead(PublicLeadRegisterRequest request);
 
     Page<LeadResponse> search(String search, String status, Long courseId, Long sourceId, Long consultantId,
-            Boolean inQueue, Boolean hasOpenInvoice, Pageable pageable);
+            Boolean inQueue, Boolean hasOpenInvoice, String followUpFilter, Pageable pageable);
+
+    LeadResponse reopenLead(Long id, String reason);
+
+    List<LeadResponse> getDuplicateLeads(Long id);
+
+    LeadResponse mergeLeads(Long primaryLeadId, List<Long> duplicateLeadIds);
+
+    byte[] exportLeadsToExcel(String search, String status, Long courseId, Long consultantId,
+            Boolean inQueue, Boolean hasOpenInvoice, String followUpFilter);
+
+    byte[] getImportTemplateExcel();
+
+    java.util.Map<String, Object> importLeadsFromExcel(org.springframework.web.multipart.MultipartFile file);
 
     LeadResponse getById(Long id);
 

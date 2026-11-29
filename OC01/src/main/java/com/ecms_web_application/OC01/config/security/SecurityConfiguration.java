@@ -130,7 +130,7 @@ public class SecurityConfiguration {
         ));
         corsConfiguration.setAllowedHeaders(List.of("*"));
         corsConfiguration.setExposedHeaders(List.of(
-                "Authorization", "Set-Cookie", "Content-Type"
+                "Authorization", "Set-Cookie", "Content-Type", "Content-Disposition"
         ));
         corsConfiguration.setAllowCredentials(true);
         corsConfiguration.setMaxAge(3600L);

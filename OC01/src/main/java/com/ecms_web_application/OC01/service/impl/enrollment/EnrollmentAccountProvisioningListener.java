@@ -57,10 +57,6 @@ public class EnrollmentAccountProvisioningListener {
         try {
             Enrollment enrollment = enrollmentRepository.findById(event.enrollmentId()).orElse(null);
             if (enrollment == null) return;
-            Invoice invoice = invoiceRepository.findById(enrollment.getInvoiceId()).orElse(null);
-            boolean paymentEmailIncludesEnrollment = invoice != null
-                    && invoice.getType() == InvoiceType.TUITION_PAYMENT
-                    && invoice.getStatus() == InvoiceStatus.PAID;
 
             Course course = courseRepository.findById(enrollment.getCourseId()).orElse(null);
             String courseTitle = course != null ? course.getTitle() : "Khóa học #" + enrollment.getCourseId();
@@ -118,30 +114,26 @@ public class EnrollmentAccountProvisioningListener {
                 studentRepository.save(student);
 
                 // GỬI EMAIL CHỨA THÔNG TIN TÀI KHOẢN (Mã học viên, Email, Mật khẩu, Link)
-                if (!paymentEmailIncludesEnrollment) {
-                    emailService.sendStudentAccountCredentialsEmail(
-                            studentEmail,
-                            student.getFullName(),
-                            student.getStudentCode(),
-                            rawPassword,
-                            courseTitle,
-                            loginUrl
-                    );
-                }
-                log.info("[EnrollmentListener] Đã cấp tài khoản cho học viên mới: email={}, studentCode={}",
+                emailService.sendStudentAccountCredentialsEmail(
+                        studentEmail,
+                        student.getFullName(),
+                        student.getStudentCode(),
+                        rawPassword,
+                        courseTitle,
+                        loginUrl
+                );
+                log.info("[EnrollmentListener] Đã cấp tài khoản & gửi email cho học viên mới: email={}, studentCode={}",
                         studentEmail, student.getStudentCode());
             } else {
                 // HỌC VIÊN ĐÃ CÓ TÀI KHOẢN -> GỬI EMAIL THÔNG BÁO GHI DANH KHÓA HỌC MỚI
-                if (!paymentEmailIncludesEnrollment) {
-                    emailService.sendEnrollmentNotificationEmail(
-                            studentEmail,
-                            student.getFullName(),
-                            student.getStudentCode(),
-                            courseTitle,
-                            loginUrl
-                    );
-                }
-                log.info("[EnrollmentListener] Đã xử lý ghi danh cho học viên có tài khoản: email={}", studentEmail);
+                emailService.sendEnrollmentNotificationEmail(
+                        studentEmail,
+                        student.getFullName(),
+                        student.getStudentCode(),
+                        courseTitle,
+                        loginUrl
+                );
+                log.info("[EnrollmentListener] Đã xử lý ghi danh & gửi email cho học viên có tài khoản: email={}", studentEmail);
             }
         } catch (Exception ex) {
             log.error("[EnrollmentListener] Lỗi khi xử lý tạo tài khoản hoặc gửi email sau ghi danh: {}", ex.getMessage(), ex);

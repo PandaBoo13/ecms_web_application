@@ -102,8 +102,17 @@ public class APIURL {
                         // Lead self-service (nhận khách và trạng thái ca trực tư vấn viên)
                         "/api/leads/*/claim",
                         "/api/leads/**/claim",
+                        "/api/leads/*/reopen",
+                        "/api/leads/*/duplicates",
+                        "/api/leads/*/merge",
+                        "/api/leads/export",
+                        "/api/leads/import",
+                        "/api/leads/import-template",
                         "/api/leads/consultants/**",
                         "/api/leads/statistics/**",
+                        "/api/students/*/notify-guardians",
+                        "/api/students/notify-bulk",
+                        "/api/students/enrolled-course-ids",
         };
 
         // ============================================================

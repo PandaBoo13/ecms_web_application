@@ -25,6 +25,7 @@ public class LeadStatisticsResponse {
     private List<TimePoint> timeline;
     private List<DistributionPoint> distribution;
     private List<ConsultantPerformanceResponse> consultants;
+    private List<LostReasonPoint> lostReasons;
 
     @Getter
     @Setter
@@ -50,5 +51,17 @@ public class LeadStatisticsResponse {
         private long count;
         private double percentage;
         private String color;
+    }
+
+    @Getter
+    @Setter
+    @NoArgsConstructor
+    @AllArgsConstructor
+    @Builder
+    public static class LostReasonPoint {
+        private String reason;
+        private String label;
+        private long count;
+        private double percentage;
     }
 }
