@@ -1,10 +1,12 @@
 package com.ecms_web_application.OC01.service.impl.course;
 
 import com.ecms_web_application.OC01.entity.course.Course;
+import com.ecms_web_application.OC01.entity.enums.CourseType;
 import com.ecms_web_application.OC01.entity.enums.EnrollmentStatus;
 import com.ecms_web_application.OC01.entity.enums.CourseStatus;
 import com.ecms_web_application.OC01.repository.CourseRepository;
 import com.ecms_web_application.OC01.repository.EnrollmentRepository;
+import com.ecms_web_application.OC01.service.impl.enrollment.EnrollmentActivationScheduler;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -12,6 +14,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.List;
 
 /**
@@ -28,14 +31,16 @@ import java.util.List;
 @Component
 @RequiredArgsConstructor
 public class CourseActivationScheduler {
+    private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
 
     private final CourseRepository courseRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final EnrollmentActivationScheduler enrollmentActivationScheduler;
 
     @Scheduled(cron = "0 5 0 * * *", zone = "Asia/Ho_Chi_Minh")
     @Transactional
     public void activateStartedCourses() {
-        LocalDate today = LocalDate.now();
+        LocalDate today = LocalDate.now(VIETNAM);
         int activated = 0;
 
         for (Course c : courseRepository.findByStatus(CourseStatus.PUBLISHED)) {
@@ -49,8 +54,11 @@ public class CourseActivationScheduler {
                 c.setStatus(CourseStatus.ONGOING);
                 courseRepository.save(c);
                 activated++;
-                log.info("[CourseActivation] PUBLISHED → ONGOING: courseId={}, current={}, min={}",
-                        c.getId(), current, min);
+                int activatedEnrollments = c.getCourseType() == CourseType.OFFLINE
+                        ? enrollmentActivationScheduler.activatePendingEnrollmentsForCourse(c.getId())
+                        : 0;
+                log.info("[CourseActivation] PUBLISHED → ONGOING: courseId={}, current={}, min={}, activatedEnrollments={}",
+                        c.getId(), current, min, activatedEnrollments);
             } else {
                 // Không đủ min → log cảnh báo (manual CANCELLED nếu cần)
                 log.warn("[CourseActivation] Course {} tới ngày khai giảng nhưng chưa đủ min (current={}, min={})",

@@ -104,6 +104,16 @@ public class TuitionController {
                 "Lấy thống kê hóa đơn thành công"));
     }
 
+    @GetMapping("/reconciliation")
+    public ResponseEntity<RequestResponse> reconciliation(
+            @RequestParam(required = false) com.ecms_web_application.OC01.entity.enums.WebhookProcessingStatus status,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(1, Math.min(size, 100)));
+        return ResponseEntity.ok(new RequestResponse(tuitionService.getPaymentReconciliation(status, pageable),
+                "Lấy lịch sử đối soát thanh toán thành công"));
+    }
+
     @GetMapping("/{invoiceId}")
     public ResponseEntity<RequestResponse> getById(@PathVariable Long invoiceId) {
         return ResponseEntity.ok(new RequestResponse(tuitionService.getById(invoiceId),

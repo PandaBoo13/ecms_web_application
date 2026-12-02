@@ -84,10 +84,10 @@ class LeadServiceImplRegisterPublicLeadTest {
         assertEquals("", saved.getPhone());
         assertEquals(34L, saved.getCourseId());
         assertEquals("NEW", saved.getStatus());
-        assertEquals("Website", saved.getSourceName());
+        assertEquals("Website - Tư vấn", saved.getSourceName());
         assertEquals("ONLINE", saved.getChannelType());
         assertNull(saved.getAssignedConsultantId());
-        assertNull(saved.getNote());
+        assertEquals("Khách đăng ký nhận tư vấn khóa học '" + course.getTitle() + "'", saved.getNote());
     }
 
     @Test

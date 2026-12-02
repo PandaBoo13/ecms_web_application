@@ -14,6 +14,7 @@ import com.ecms_web_application.OC01.entity.course.Session;
 import com.ecms_web_application.OC01.entity.enums.RequestStatus;
 import com.ecms_web_application.OC01.entity.enums.RequestType;
 import com.ecms_web_application.OC01.entity.request.Request;
+import com.ecms_web_application.OC01.event.RequestCreatedEvent;
 import com.ecms_web_application.OC01.event.RequestReviewedEvent;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.generic.mapper.RequestMapper;
@@ -141,6 +142,9 @@ public class RequestServiceImpl implements RequestService {
 
         // 6. onCreate hook — side-effect sau save (vd DRAFT → PENDING_REVIEW)
         handler.onCreate(saved, req);
+
+        // Notification chuông chạy sau commit, không ảnh hưởng transaction tạo request.
+        eventPublisher.publishEvent(new RequestCreatedEvent(saved.getId()));
 
         log.info("[Request] CREATED code={}, type={}, target={}#{}, requesterId={}",
                 saved.getRequestCode(), type.getCode(),
@@ -281,6 +285,17 @@ public class RequestServiceImpl implements RequestService {
 
         RequestHandler handler = handlerRegistry.get(r.getRequestType());
 
+        /*
+         * ⚠️ Phải set resolved_at/resolved_by TRƯỚC khi đổi status.
+         * Handler có thể chạy JPQL (vd findByIdForUpdate của session/attendance)
+         * → Hibernate auto-flush ngay tại thời điểm đó. Nếu lúc ấy status đã là
+         * APPROVED/REJECTED nhưng resolved_at còn null, DB sẽ chặn bởi
+         * chk_request_resolved và trả "Dữ liệu không hợp lệ." (409).
+         */
+        LocalDateTime now = LocalDateTime.now();
+        r.setResolvedAt(now);
+        r.setResolvedBy(reviewerId);
+
         if (Boolean.TRUE.equals(req.getApproved())) {
             r.setStatus(RequestStatus.APPROVED);
             handler.onApprove(r, req);
@@ -289,10 +304,6 @@ public class RequestServiceImpl implements RequestService {
             r.setRejectReason(req.getNote().trim());
             handler.onReject(r, req);
         }
-
-        LocalDateTime now = LocalDateTime.now();
-        r.setResolvedAt(now);
-        r.setResolvedBy(reviewerId);
 
         Map<String, Object> merged = new HashMap<>();
         if (r.getResponseData() != null) merged.putAll(r.getResponseData());

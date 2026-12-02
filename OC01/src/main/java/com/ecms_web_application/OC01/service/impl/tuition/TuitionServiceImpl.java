@@ -16,6 +16,7 @@ import com.ecms_web_application.OC01.dto.response.tuition.InvoiceResponse;
 import com.ecms_web_application.OC01.dto.response.tuition.PaymentLinkResponse;
 import com.ecms_web_application.OC01.dto.response.tuition.PublicCheckoutResponse;
 import com.ecms_web_application.OC01.dto.response.tuition.TuitionInvoiceStatsResponse;
+import com.ecms_web_application.OC01.dto.response.tuition.PaymentReconciliationResponse;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.Invoice;
 import com.ecms_web_application.OC01.entity.Lead;
@@ -32,9 +33,11 @@ import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.entity.enums.RequestStatus;
 import com.ecms_web_application.OC01.entity.enums.RequestType;
 import com.ecms_web_application.OC01.entity.request.Request;
+import com.ecms_web_application.OC01.event.InvoiceCreatedFromLeadEvent;
 import com.ecms_web_application.OC01.event.InvoicePaidEvent;
 import com.ecms_web_application.OC01.event.InvoiceExtendedEvent;
 import com.ecms_web_application.OC01.event.InvoiceRefundedEvent;
+import com.ecms_web_application.OC01.event.RefundApprovalRequestedEvent;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.repository.CourseRepository;
@@ -42,6 +45,7 @@ import com.ecms_web_application.OC01.repository.EnrollmentRepository;
 import com.ecms_web_application.OC01.repository.InvoiceRepository;
 import com.ecms_web_application.OC01.repository.LeadRepository;
 import com.ecms_web_application.OC01.repository.RequestRepository;
+import com.ecms_web_application.OC01.repository.PaymentWebhookLogRepository;
 import com.ecms_web_application.OC01.repository.StudentRepository;
 import com.ecms_web_application.OC01.service.AuditLogService;
 import com.ecms_web_application.OC01.service.EnrollmentService;
@@ -62,7 +66,9 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -81,6 +87,9 @@ import java.util.stream.Collectors;
 @RequiredArgsConstructor
 @Slf4j
 public class TuitionServiceImpl implements TuitionService {
+    private static final List<EnrollmentStatus> SEAT_HOLDING_STATUSES =
+            List.of(EnrollmentStatus.PENDING, EnrollmentStatus.ACTIVE);
+
     private final InvoiceRepository invoiceRepository;
     private final CourseRepository courseRepository;
     private final StudentRepository studentRepository;
@@ -95,6 +104,7 @@ public class TuitionServiceImpl implements TuitionService {
     private final SimpMessagingTemplate messagingTemplate;
     private final RequestService requestService;
     private final RequestRepository requestRepository;
+    private final PaymentWebhookLogRepository paymentWebhookLogRepository;
 
     @Override
     @Transactional
@@ -124,6 +134,9 @@ public class TuitionServiceImpl implements TuitionService {
 
     private Invoice createOrReuseOnlineCheckoutInvoice(Long courseId, OnlineCheckoutRequest request, Long accountId) {
         Course course = getCourse(courseId);
+        if (course.getCourseType() == CourseType.OFFLINE) {
+            course = lockOfflineCourse(courseId);
+        }
         if (course.getStatus() != CourseStatus.PUBLISHED) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Khóa học hiện chưa được mở bán");
         }
@@ -135,9 +148,10 @@ public class TuitionServiceImpl implements TuitionService {
         CheckoutOwner owner = resolveCheckoutOwner(accountId, request.getPayerEmail());
         Lead lead = null;
         if (owner.student() == null) {
-            lead = resolveOrCreateCheckoutLead(request, courseId);
+            // Chỉ đọc ở đây: không tạo lead/notification khi checkout bị chặn vì ưu tiên lead invoice.
+            lead = findCheckoutLead(request);
             // A consulted lead may already have been converted into a student.
-            if (lead.getStudentId() != null) {
+            if (lead != null && lead.getStudentId() != null) {
                 Student existing = studentRepository.findById(lead.getStudentId()).orElse(null);
                 if (existing != null) {
                     owner = new CheckoutOwner(existing);
@@ -153,6 +167,10 @@ public class TuitionServiceImpl implements TuitionService {
 
         Invoice pending = findCheckoutInvoice(courseId, owner, lead, InvoiceStatus.PENDING);
         if (pending != null) {
+            if (course.getCourseType() == CourseType.OFFLINE
+                    && isEffectivelyOverdue(pending, LocalDateTime.now())) {
+                ensureOfflineInvoiceCapacity(course, pending.getId());
+            }
             applyCheckoutContact(pending, request);
             syncInvoiceOwner(pending, owner, lead);
             pending.setStatus(InvoiceStatus.PENDING);
@@ -163,6 +181,9 @@ public class TuitionServiceImpl implements TuitionService {
         // Compatibility for online invoices created before online checkouts became non-expiring.
         Invoice overdue = findCheckoutInvoice(courseId, owner, lead, InvoiceStatus.OVERDUE);
         if (overdue != null) {
+            if (course.getCourseType() == CourseType.OFFLINE) {
+                ensureOfflineInvoiceCapacity(course, overdue.getId());
+            }
             applyCheckoutContact(overdue, request);
             syncInvoiceOwner(overdue, owner, lead);
             overdue.setStatus(InvoiceStatus.PENDING);
@@ -170,6 +191,13 @@ public class TuitionServiceImpl implements TuitionService {
             return invoiceRepository.save(overdue);
         }
 
+        if (course.getCourseType() == CourseType.OFFLINE) {
+            ensureLeadInvoicePriorityForCheckout(course);
+            ensureOfflineInvoiceCapacity(course, null);
+        }
+        if (owner.student() == null && lead == null) {
+            lead = createCheckoutLead(request, courseId);
+        }
         Invoice invoice = new Invoice();
         invoice.setInvoiceCode(generateInvoiceCode());
         invoice.setType(InvoiceType.TUITION_PAYMENT);
@@ -206,13 +234,14 @@ public class TuitionServiceImpl implements TuitionService {
         return new CheckoutOwner(null);
     }
 
-    private Lead resolveOrCreateCheckoutLead(OnlineCheckoutRequest request, Long courseId) {
-        String normalizedEmail = request.getPayerEmail().trim().toLowerCase();
-        Lead lead = leadRepository.findFirstByEmailOrderByCreatedAtDesc(normalizedEmail).orElse(null);
-        if (lead != null) {
-            return lead;
-        }
-        lead = new Lead();
+    private Lead findCheckoutLead(OnlineCheckoutRequest request) {
+        String normalizedEmail = request.getPayerEmail().trim().toLowerCase(Locale.ROOT);
+        return leadRepository.findFirstByEmailOrderByCreatedAtDesc(normalizedEmail).orElse(null);
+    }
+
+    private Lead createCheckoutLead(OnlineCheckoutRequest request, Long courseId) {
+        String normalizedEmail = request.getPayerEmail().trim().toLowerCase(Locale.ROOT);
+        Lead lead = new Lead();
         lead.setFullName(request.getPayerName().trim());
         lead.setEmail(normalizedEmail);
         lead.setPhone(request.getPayerPhone().trim());
@@ -399,7 +428,10 @@ public class TuitionServiceImpl implements TuitionService {
             invoice.setConfirmedBy(actorId);
             invoice.setPaymentProofUrl(request.getProofUrl().trim());
             Invoice saved = invoiceRepository.save(invoice);
-            eventPublisher.publishEvent(new InvoicePaidEvent(saved.getId()));
+            // Vẫn phát InvoicePaidEvent để tạo ghi danh/email, nhưng tắt notification mặc định
+            // vì luồng này có thông báo riêng cho kế toán/học viên.
+            eventPublisher.publishEvent(new InvoicePaidEvent(saved.getId(), false));
+            eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId()));
             return new CreateInvoiceFromLeadResponse(toResponse(saved), null);
         }
 
@@ -407,7 +439,10 @@ public class TuitionServiceImpl implements TuitionService {
         invoice.setStatus(InvoiceStatus.PENDING);
         invoice.setDueAt(LocalDateTime.now().plusHours(24));
         Invoice saved = invoiceRepository.save(invoice);
-        PaymentLinkResponse link = paymentLinkService.queuePaymentLinkFromLead(saved.getId(), request.getEmail());
+        PaymentLinkResponse link = matchedStudent == null
+                ? paymentLinkService.queuePaymentLinkFromLead(saved.getId(), request.getEmail())
+                : null;
+        eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId()));
         return new CreateInvoiceFromLeadResponse(toResponse(saved), link);
     }
 
@@ -457,7 +492,7 @@ public class TuitionServiceImpl implements TuitionService {
         Long ownerLeadId = null;
         String ownerEmail = null;
         String ownerPhone = null;
-        if (!SecurityUtils.hasRole("ADMIN")) {
+        if (!isFinanceStaff()) {
             Long currentAccountId = SecurityUtils.requireCurrentAccountId();
             Student ownerStudent = studentRepository.findByUserId(currentAccountId).orElse(null);
             ownerStudentId = ownerStudent != null ? ownerStudent.getId() : -1L;
@@ -465,7 +500,7 @@ public class TuitionServiceImpl implements TuitionService {
             ownerEmail = ownerStudent != null ? ownerStudent.getEmail() : null;
             ownerPhone = ownerStudent != null ? ownerStudent.getPhone() : null;
         }
-        boolean hideUnpaidCheckout = SecurityUtils.hasRole("ADMIN");
+        boolean hideUnpaidCheckout = isFinanceStaff();
         Page<Invoice> page = invoiceRepository.findAll(buildSearchSpecification(type, status, courseType, courseId,
                 studentId, leadId, ownerStudentId, ownerLeadId, ownerEmail, ownerPhone,
                 search, refundable, hideUnpaidCheckout), pageable);
@@ -477,12 +512,12 @@ public class TuitionServiceImpl implements TuitionService {
     @Transactional(readOnly = true)
     public TuitionInvoiceStatsResponse getStats() {
         Long ownerStudentId = null;
-        if (!SecurityUtils.hasRole("ADMIN")) {
+        if (!isFinanceStaff()) {
             Long currentAccountId = SecurityUtils.requireCurrentAccountId();
             ownerStudentId = studentRepository.findByUserId(currentAccountId).map(Student::getId).orElse(-1L);
         }
 
-        boolean hideUnpaidCheckout = SecurityUtils.hasRole("ADMIN");
+        boolean hideUnpaidCheckout = isFinanceStaff();
         Map<InvoiceStatus, Long> counts = new EnumMap<>(InvoiceStatus.class);
         for (Object[] row : invoiceRepository.countByTypeGroupedByStatus(
                 InvoiceType.TUITION_PAYMENT, ownerStudentId, hideUnpaidCheckout,
@@ -504,6 +539,18 @@ public class TuitionServiceImpl implements TuitionService {
 
     @Override
     @Transactional(readOnly = true)
+    public Page<PaymentReconciliationResponse> getPaymentReconciliation(
+            com.ecms_web_application.OC01.entity.enums.WebhookProcessingStatus status, Pageable pageable) {
+        requireAdmin();
+        Page<com.ecms_web_application.OC01.entity.PaymentWebhookLog> logs = status == null
+                ? paymentWebhookLogRepository.findAllByOrderByReceivedAtDesc(pageable)
+                : paymentWebhookLogRepository.findAllByProcessingStatusOrderByReceivedAtDesc(status, pageable);
+        return logs
+                .map(PaymentReconciliationResponse::from);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
     public InvoiceResponse getById(Long invoiceId) {
         Invoice invoice = getInvoice(invoiceId);
         requireCanView(invoice);
@@ -513,7 +560,7 @@ public class TuitionServiceImpl implements TuitionService {
     @Override
     @Transactional
     public InvoiceResponse confirmCashPayment(Long invoiceId, String proofUrl) {
-        requireAdmin();
+        requireFinanceStaff();
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
@@ -541,7 +588,7 @@ public class TuitionServiceImpl implements TuitionService {
     @Override
     @Transactional
     public InvoiceResponse confirmBankTransferPayment(Long invoiceId, String transactionReference, String proofUrl) {
-        requireAdmin();
+        requireFinanceStaff();
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
@@ -573,7 +620,7 @@ public class TuitionServiceImpl implements TuitionService {
     @Override
     @Transactional
     public InvoiceResponse extendDueDate(Long invoiceId, ExtendInvoiceDueDateRequest request) {
-        requireAdmin();
+        requireFinanceStaff();
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
@@ -593,16 +640,14 @@ public class TuitionServiceImpl implements TuitionService {
         invoice.setDueAt(request.getDueAt());
         invoice.setStatus(InvoiceStatus.PENDING);
         Invoice saved = invoiceRepository.save(invoice);
-        if (saved.getStudentId() == null) {
-            eventPublisher.publishEvent(new InvoiceExtendedEvent(saved.getId()));
-        }
+        eventPublisher.publishEvent(new InvoiceExtendedEvent(saved.getId()));
         return InvoiceResponse.from(saved);
     }
 
     @Override
     @Transactional
     public InvoiceResponse cancel(Long invoiceId, CancelInvoiceRequest request) {
-        requireAdmin();
+        requireFinanceStaff();
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
@@ -611,13 +656,15 @@ public class TuitionServiceImpl implements TuitionService {
         }
         invoice.setStatus(InvoiceStatus.CANCELLED);
         invoice.setReason(request.getReason().trim());
-        return InvoiceResponse.from(invoiceRepository.save(invoice));
+        Invoice saved = invoiceRepository.save(invoice);
+        eventPublisher.publishEvent(new com.ecms_web_application.OC01.event.InvoiceCancelledEvent(saved.getId()));
+        return InvoiceResponse.from(saved);
     }
 
     @Override
     @Transactional
     public RequestDetailResponse submitRefundApprovalRequest(Long invoiceId, SubmitRefundApprovalRequest request) {
-        requireAdmin();
+        requireFinanceStaff();
         validateRefundApprovalRequest(invoiceId, request);
 
         Invoice original = getInvoice(invoiceId);
@@ -633,6 +680,8 @@ public class TuitionServiceImpl implements TuitionService {
         req.setPayload(payload);
 
         RequestDetailResponse created = requestService.create(req);
+        eventPublisher.publishEvent(new RefundApprovalRequestedEvent(
+                created.getId(), invoiceId, SecurityUtils.requireCurrentAccountId()));
         auditLogService.log("REFUND_APPROVAL_REQUEST", "Invoice", invoiceId,
                 "Gửi yêu cầu duyệt hoàn tiền cho hóa đơn " + original.getInvoiceCode()
                         + " với số tiền dự kiến " + request.getAmount());
@@ -652,6 +701,7 @@ public class TuitionServiceImpl implements TuitionService {
         if (originalCourse.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ hoàn tiền cho hóa đơn khóa OFFLINE");
         }
+        ensureRefundBeforeCourseEnd(originalCourse, null);
         if (invoiceRepository.existsByOriginalInvoiceId(original.getId())) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Hóa đơn gốc đã có chứng từ hoàn tiền");
         }
@@ -668,7 +718,7 @@ public class TuitionServiceImpl implements TuitionService {
     @Override
     @Transactional(readOnly = true)
     public RefundApprovalStatusResponse getRefundApprovalStatus(Long invoiceId) {
-        requireAdmin();
+        requireFinanceStaff();
         Invoice original = getInvoice(invoiceId);
         requireTuitionInvoice(original);
         Request latest = requestRepository.findLatestByTargetAndType("INVOICE", invoiceId, RequestType.INVOICE_REFUND)
@@ -710,7 +760,7 @@ public class TuitionServiceImpl implements TuitionService {
     @Override
     @Transactional
     public InvoiceResponse recordApprovedRefund(Long invoiceId, RefundInvoiceRequest request) {
-        requireAdmin();
+        requireFinanceStaff();
         Request approved = requestRepository.findLatestByTargetAndTypeAndStatus(
                 "INVOICE", invoiceId, RequestType.INVOICE_REFUND, RequestStatus.APPROVED)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.CONFLICT,
@@ -773,6 +823,7 @@ public class TuitionServiceImpl implements TuitionService {
         if (originalCourse.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ hoàn tiền cho hóa đơn khóa OFFLINE");
         }
+        ensureRefundBeforeCourseEnd(originalCourse, request.getRefundedAt());
         if (request.getAmount() == null || request.getAmount().compareTo(BigDecimal.ZERO) <= 0
                 || request.getAmount().compareTo(original.getAmount()) > 0) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Số tiền hoàn phải lớn hơn 0 và không vượt số tiền đã thu");
@@ -805,14 +856,29 @@ public class TuitionServiceImpl implements TuitionService {
         auditLogService.log("REFUND", "Invoice", saved.getId(),
                 "Hoàn tiền cho hóa đơn " + original.getInvoiceCode() + " với số tiền " + saved.getAmount());
 
-        if (saved.getAmount().compareTo(original.getAmount()) == 0) {
-            enrollmentService.terminateForFullRefund(original.getId(), actorId,
-                    "Hoàn tiền toàn phần hóa đơn " + original.getInvoiceCode()
-                            + " - Lý do: " + saved.getReason());
-        }
+        enrollmentService.terminateForRefund(original.getId(), actorId,
+                "Hoàn tiền hóa đơn " + original.getInvoiceCode()
+                        + " - Lý do: " + saved.getReason());
 
         eventPublisher.publishEvent(new InvoiceRefundedEvent(saved.getId()));
         return toResponse(saved);
+    }
+
+    private void ensureRefundBeforeCourseEnd(Course course, LocalDateTime refundedAt) {
+        LocalDate endDate = course.getEndDate();
+        if (endDate == null) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Khóa học chưa có ngày kết thúc nên chưa thể xác định thời hạn hoàn tiền");
+        }
+        LocalDate todayInVietnam = LocalDate.now(ZoneId.of("Asia/Ho_Chi_Minh"));
+        if (!todayInVietnam.isBefore(endDate)) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Không thể hoàn tiền từ ngày kết thúc khóa học trở đi");
+        }
+        if (refundedAt != null && !refundedAt.toLocalDate().isBefore(endDate)) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                    "Ngày hoàn tiền thực tế phải trước ngày kết thúc khóa học");
+        }
     }
 
     private InvoiceResponse toResponse(Invoice invoice) {
@@ -1018,16 +1084,43 @@ public class TuitionServiceImpl implements TuitionService {
         return course;
     }
 
-    /** Capacity is based on effective tuition invoices, not only enrollments/currentStudents. */
+    /**
+     * Ưu tiên hóa đơn PENDING do tư vấn viên tạo từ lead: nếu số chỗ còn lại không đủ cho
+     * các hóa đơn lead đang chờ, checkout công khai không được tạo thêm hóa đơn cạnh tranh.
+     * Hóa đơn checkout có dueAt = null nên không bị tính vào đây; người dùng vẫn có thể
+     * mở lại chính hóa đơn lead của mình qua luồng reuse ở trên.
+     */
+    private void ensureLeadInvoicePriorityForCheckout(Course course) {
+        Integer maximum = course.getMaxStudents();
+        if (maximum == null || maximum <= 0) return;
+        long leadPending = invoiceRepository.countEffectiveLeadPendingInvoicesByCourse(
+                course.getId(), InvoiceType.TUITION_PAYMENT, InvoiceStatus.PENDING,
+                InvoiceType.REFUND, InvoiceStatus.PAID, LocalDateTime.now());
+        if (leadPending == 0) return;
+        long enrolled = enrollmentRepository.countByCourseIdAndStatusIn(
+                course.getId(), SEAT_HOLDING_STATUSES);
+        long current = course.getCurrentStudents() == null ? 0 : course.getCurrentStudents();
+        long freeSeats = Math.max(0, maximum - Math.max(enrolled, current));
+        if (leadPending >= freeSeats) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Khóa học đang có hóa đơn chờ thanh toán từ tư vấn; vui lòng ưu tiên thanh toán hóa đơn đó trước");
+        }
+    }
+
+    /** Use the same occupancy rule as the available-seats response for OFFLINE courses. */
     private void ensureOfflineInvoiceCapacity(Course course, Long excludedInvoiceId) {
         Integer maximum = course.getMaxStudents();
         if (maximum == null || maximum <= 0) return;
         long effectiveInvoices = invoiceRepository.countEffectiveTuitionInvoicesByCourse(
                 course.getId(), InvoiceType.TUITION_PAYMENT, InvoiceStatus.PENDING, InvoiceStatus.PAID,
                 InvoiceType.REFUND, LocalDateTime.now(), excludedInvoiceId);
-        if (effectiveInvoices >= maximum) {
+        long enrolledCount = enrollmentRepository.countByCourseIdAndStatusIn(
+                course.getId(), SEAT_HOLDING_STATUSES);
+        int currentStudents = course.getCurrentStudents() != null ? course.getCurrentStudents() : 0;
+        long occupiedSeats = Math.max(effectiveInvoices, Math.max(enrolledCount, currentStudents));
+        if (occupiedSeats >= maximum) {
             throw new ErrorHandler(HttpStatus.CONFLICT,
-                    "Khóa học đã đủ sĩ số theo số hóa đơn còn hiệu lực; không thể tạo hoặc kích hoạt hóa đơn mới");
+                    "Khóa học đã đủ sĩ số; không thể tạo hoặc kích hoạt hóa đơn mới");
         }
     }
 
@@ -1071,15 +1164,26 @@ public class TuitionServiceImpl implements TuitionService {
         }
     }
 
+    private boolean isFinanceStaff() {
+        return SecurityUtils.hasRole("ADMIN") || SecurityUtils.hasRole("ACCOUNTANT");
+    }
+
+    private void requireFinanceStaff() {
+        if (!isFinanceStaff()) {
+            throw new ErrorHandler(HttpStatus.FORBIDDEN, "Thao tác này chỉ dành cho nhân viên tài chính");
+        }
+    }
+
     private void requireAdminOrConsultant() {
-        if (!SecurityUtils.hasRole("ADMIN") && !SecurityUtils.hasRole("CONSULTANT")) {
+        if (!SecurityUtils.hasRole("ADMIN") && !SecurityUtils.hasRole("CONSULTANT")
+                && !SecurityUtils.hasRole("CONSULTANT_MANAGER") && !SecurityUtils.hasRole("ACCOUNTANT")) {
             throw new ErrorHandler(HttpStatus.FORBIDDEN,
-                    "Chỉ ADMIN hoặc CONSULTANT được tạo hóa đơn từ lead");
+                    "Chỉ ADMIN, ACCOUNTANT, CONSULTANT hoặc CONSULTANT_MANAGER được tạo hóa đơn từ lead");
         }
     }
 
     private void requireCanView(Invoice invoice) {
-        if (SecurityUtils.hasRole("ADMIN")) return;
+        if (isFinanceStaff()) return;
         Long accountId = SecurityUtils.requireCurrentAccountId();
         Student owner = studentRepository.findByUserId(accountId).orElse(null);
         boolean ownsAsStudent = owner != null && (owner.getId().equals(invoice.getStudentId())

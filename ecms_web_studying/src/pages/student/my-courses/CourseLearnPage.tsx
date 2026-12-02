@@ -5,6 +5,10 @@ import {
   Button,
   Card,
   Col,
+  Form,
+  Input,
+  Modal,
+  Popconfirm,
   Result,
   Row,
   Table,
@@ -34,6 +38,7 @@ import CourseResourceTree from '@/components/course/CourseResourceTree';
 
 import { enrollmentApi } from '@/services/api/enrollment';
 import { courseApi } from '@/services/api/course';
+import { requestApi } from '@/services/api/request';
 import type { CourseDetailResponse, CourseResourceResponse } from '@/services/types/course';
 import type {
   AttendanceRecordResponse,
@@ -51,6 +56,10 @@ const CourseLearnPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [terminated, setTerminated] = useState(false);
+  const [leaveTarget, setLeaveTarget] = useState<AttendanceRecordResponse | null>(null);
+  const [leaveSubmitting, setLeaveSubmitting] = useState(false);
+  const [cancellingLeaveId, setCancellingLeaveId] = useState<number | null>(null);
+  const [leaveForm] = Form.useForm();
 
   useEffect(() => {
     if (!courseId || Number.isNaN(courseId)) {
@@ -78,7 +87,7 @@ const CourseLearnPage = () => {
 
         if (matchedEnrollment && courseData?.courseType === 'OFFLINE') {
           const att = await enrollmentApi
-            .attendanceHistory(matchedEnrollment.id)
+            .attendanceHistory(matchedEnrollment.enrollmentId)
             .catch(() => []);
           setAttendance(att || []);
         }
@@ -96,6 +105,53 @@ const CourseLearnPage = () => {
     if (resource.resourceType === 'CHAPTER') return;
     // Chuyển sang trang Viewer
     navigate(`/student/courses/${courseId}/learn/${resource.id}`);
+  };
+
+  const submitLeaveRequest = async (values: { reason?: string }) => {
+    if (!leaveTarget) return;
+    const sessionLabel = leaveTarget.sessionTitle || `Buổi #${leaveTarget.sessionNumber ?? leaveTarget.sessionId}`;
+    const reason = values.reason?.trim();
+    setLeaveSubmitting(true);
+    try {
+      await requestApi.create({
+        requestType: 'LEAVE_FEEDBACK',
+        targetEntityId: leaveTarget.sessionId,
+        title: `Xin nghỉ phép - ${sessionLabel}`,
+        description: reason,
+        payload: {
+          sessionId: leaveTarget.sessionId,
+          enrollmentId: leaveTarget.enrollmentId,
+          sessionDate: leaveTarget.sessionDate,
+          reason,
+        },
+      });
+      toast.success('Đã gửi đơn xin nghỉ phép, chờ giảng viên phản hồi');
+      setAttendance(await enrollmentApi.attendanceHistory(leaveTarget.enrollmentId));
+      setLeaveTarget(null);
+      leaveForm.resetFields();
+    } catch (err) {
+      const message = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
+        || (err as { message?: string })?.message;
+      toast.error(message || 'Gửi đơn xin nghỉ phép không thành công');
+    } finally {
+      setLeaveSubmitting(false);
+    }
+  };
+
+  const cancelLeave = async (row: AttendanceRecordResponse) => {
+    if (row.leaveRequestId == null) return;
+    setCancellingLeaveId(row.leaveRequestId);
+    try {
+      await requestApi.cancel(row.leaveRequestId);
+      toast.success('Đã thu hồi đơn xin nghỉ phép');
+      setAttendance(await enrollmentApi.attendanceHistory(row.enrollmentId));
+    } catch (err) {
+      const message = (err as { response?: { data?: { message?: string } }; message?: string })?.response?.data?.message
+        || (err as { message?: string })?.message;
+      toast.error(message || 'Thu hồi đơn xin nghỉ không thành công');
+    } finally {
+      setCancellingLeaveId(null);
+    }
   };
 
   const isOffline = course?.courseType === 'OFFLINE';
@@ -296,6 +352,74 @@ const CourseLearnPage = () => {
                 return <Tag>Chưa điểm danh</Tag>;
               },
             },
+            {
+              title: 'Xin nghỉ phép',
+              key: 'leave',
+              width: 190,
+              render: (_, row) => {
+                const openForm = () => {
+                  setLeaveTarget(row);
+                  leaveForm.resetFields();
+                };
+                const reason = row.leaveRequestReason ?? undefined;
+                const sessionEnded = row.sessionEndTime
+                  ? dayjs(row.sessionEndTime).isBefore(dayjs())
+                  : false;
+                const leaveBlockedReason = enrollment?.status !== 'ACTIVE'
+                  ? 'Chỉ học viên đang học mới có thể tạo đơn xin nghỉ phép'
+                  : sessionEnded
+                    ? 'Buổi học đã kết thúc — không thể tạo đơn xin nghỉ'
+                    : null;
+
+                if (row.leaveRequestStatus === 'PENDING') {
+                  return (
+                    <span>
+                      <Tag color="orange" title={reason}>Chờ duyệt</Tag>
+                      <Popconfirm
+                        title="Thu hồi đơn xin nghỉ?"
+                        description="Đơn sẽ bị hủy và giảng viên sẽ không còn thấy đơn này để duyệt."
+                        okText="Thu hồi"
+                        cancelText="Không"
+                        okButtonProps={{ danger: true }}
+                        onConfirm={() => void cancelLeave(row)}
+                      >
+                        <Button
+                          size="small"
+                          type="link"
+                          danger
+                          loading={cancellingLeaveId === row.leaveRequestId}
+                        >Thu hồi</Button>
+                      </Popconfirm>
+                    </span>
+                  );
+                }
+                if (row.leaveRequestStatus === 'APPROVED') {
+                  return <Tag color="green" title={reason}>Đã duyệt</Tag>;
+                }
+                if (row.leaveRequestStatus === 'REJECTED') {
+                  return (
+                    <span>
+                      <Tag color="red" title={reason}>Bị từ chối</Tag>
+                      {leaveBlockedReason ? (
+                        <Tooltip title={leaveBlockedReason}>
+                          <Button size="small" type="link" disabled>Gửi lại</Button>
+                        </Tooltip>
+                      ) : (
+                        <Button size="small" type="link" onClick={openForm}>Gửi lại</Button>
+                      )}
+                    </span>
+                  );
+                }
+                if (leaveBlockedReason) {
+                  return (
+                    <Tooltip title={leaveBlockedReason}>
+                      <Button size="small" disabled>Tạo đơn</Button>
+                    </Tooltip>
+                  );
+                }
+                return <Button size="small" onClick={openForm}>Tạo đơn</Button>;
+              },
+            },
           ]}
         />
       ),
@@ -332,6 +456,35 @@ const CourseLearnPage = () => {
         backButton
         backTo="/student/courses"
       />
+
+      <Modal
+        title={`Xin nghỉ phép - ${leaveTarget?.sessionTitle || (leaveTarget ? `Buổi #${leaveTarget.sessionNumber ?? leaveTarget.sessionId}` : '')}`}
+        open={!!leaveTarget}
+        okText="Gửi đơn"
+        confirmLoading={leaveSubmitting}
+        onCancel={() => { setLeaveTarget(null); leaveForm.resetFields(); }}
+        onOk={() => leaveForm.submit()}
+        destroyOnHidden
+      >
+        <Form form={leaveForm} layout="vertical" onFinish={submitLeaveRequest}>
+          <div className="mb-3">
+            <span className="text-slate-500">
+              Buổi học: {leaveTarget?.sessionTitle || (leaveTarget ? `Buổi #${leaveTarget.sessionNumber ?? leaveTarget.sessionId}` : '—')}
+              {leaveTarget?.sessionDate ? ` · ${dayjs(leaveTarget.sessionDate).format('DD/MM/YYYY')}` : ''}
+            </span>
+          </div>
+          <Form.Item
+            name="reason"
+            label="Lý do xin nghỉ"
+            rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập lý do xin nghỉ' }]}
+          >
+            <Input.TextArea rows={4} placeholder="Nhập lý do xin nghỉ phép cho buổi học này..." />
+          </Form.Item>
+          <span className="text-xs text-slate-500">
+            Đơn sẽ được gửi đến giảng viên phụ trách buổi học để xem xét.
+          </span>
+        </Form>
+      </Modal>
 
       <Row gutter={[14, 14]} className="mb-4">
         {statItems.map((item) => (

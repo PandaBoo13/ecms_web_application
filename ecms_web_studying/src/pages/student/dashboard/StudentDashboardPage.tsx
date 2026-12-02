@@ -97,7 +97,7 @@ export default function StudentDashboardPage() {
       case 'COMPLETED': return <Tag color="success">Hoàn thành</Tag>;
       case 'PENDING': return <Tag color="warning">Chờ thanh toán</Tag>;
       case 'RESERVED': return <Tag color="default">Bảo lưu</Tag>;
-      case 'TERMINATED': return <Tag color="error">Đã nghỉ</Tag>;
+      case 'TERMINATED': return <Tag color="error">Nghỉ học</Tag>;
       default: return <Tag>{status}</Tag>;
     }
   };

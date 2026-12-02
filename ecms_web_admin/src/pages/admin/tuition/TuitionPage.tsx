@@ -19,6 +19,7 @@ import type {
   InvoiceResponse, InvoiceStatus,
 } from '@/services/types/tuition';
 import { printTuitionInvoice } from '@/utils/printTuitionInvoice';
+import { useAuth } from '@/hooks/useAuth';
 
 type InvoiceAction = 'update' | 'cash' | 'transfer' | 'extend' | 'cancel' | 'link' | null;
 const { Text } = Typography;
@@ -34,6 +35,8 @@ const dateText = (value?: string | null) => value ? dayjs(value).format('DD/MM/Y
 const moneyText = (value?: number | null) => value == null ? '—' : `${Number(value).toLocaleString('vi-VN')} ₫`;
 
 export default function TuitionPage() {
+  const { user } = useAuth();
+  const canCancelInvoice = user?.roleCode === 'ADMIN' || user?.roleCode === 'ACCOUNTANT';
   // ===== Hóa đơn =====
   const [invoiceRows, setInvoiceRows] = useState<InvoiceResponse[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
@@ -111,7 +114,7 @@ export default function TuitionPage() {
         await tuitionApi.confirmBankTransfer(selectedInvoice.invoiceId, String(values.transactionReference), values.proofUrl as string | undefined);
         successMessage = 'Đã xác nhận chuyển khoản thành công';
       } else if (selectedInvoice && effectiveAction === 'link') {
-        const result = await tuitionApi.sendPaymentLink(selectedInvoice.invoiceId, values.email as string | undefined);
+        const result = await tuitionApi.sendPaymentLink(selectedInvoice.invoiceId);
         successMessage = `Đã tạo link thanh toán và đang gửi email tới ${result.sentTo}`;
       } else if (selectedInvoice && effectiveAction === 'extend') {
         await tuitionApi.extendDueDate(selectedInvoice.invoiceId, dayjs(values.dueAt as dayjs.ConfigType).format('YYYY-MM-DDTHH:mm:ss'));
@@ -221,9 +224,10 @@ export default function TuitionPage() {
   const updateOptions = selectedInvoice ? [
     ...(selectedInvoice.type === 'TUITION_PAYMENT' && ['PENDING', 'OVERDUE'].includes(selectedInvoice.status) ? [
       { value: 'cash', label: 'Xác nhận đã thu tiền mặt' }, { value: 'transfer', label: 'Xác nhận đã chuyển khoản' },
-      { value: 'cancel', label: 'Hủy hóa đơn' },
+      ...(canCancelInvoice ? [{ value: 'cancel', label: 'Hủy hóa đơn' }] : []),
     ] : []),
     ...(selectedInvoice.status === 'PENDING' && selectedInvoice.type === 'TUITION_PAYMENT'
+      && selectedInvoice.studentId == null
       ? [{ value: 'link', label: 'Gửi lại link thanh toán' }] : []),
     ...(selectedInvoice.status === 'OVERDUE' ? [{ value: 'extend', label: 'Gia hạn thanh toán' }] : []),
   ] : [];
@@ -342,9 +346,9 @@ export default function TuitionPage() {
               <Form.Item name="proofUrl" label="Ảnh chứng từ (tuỳ chọn)"><ThumbnailUpload width={260} height={150} /></Form.Item>
             </>}
             {updateAction === 'link' && <>
-              <Alert type="info" showIcon className="mb-4" message="Gửi lại link thanh toán cho hóa đơn đang chờ thanh toán." />
-              <Form.Item name="email" label="Email nhận link (bỏ trống để dùng email trên hóa đơn)" rules={[{ type: 'email', message: 'Email không hợp lệ' }]}>
-                <Input placeholder={selectedInvoice?.ownerEmail || 'email@example.com'} />
+              <Alert type="info" showIcon className="mb-4" message="Gửi lại link thanh toán tới email mặc định trên hóa đơn." />
+              <Form.Item label="Email nhận link">
+                <Input value={selectedInvoice?.ownerEmail || ''} placeholder="Email trên hóa đơn" readOnly />
               </Form.Item>
             </>}
           </>}

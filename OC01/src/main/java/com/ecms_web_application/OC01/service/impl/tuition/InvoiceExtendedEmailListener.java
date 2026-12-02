@@ -30,26 +30,31 @@ public class InvoiceExtendedEmailListener {
     /** Send only after the extension commits, and keep SMTP off the request thread. */
     @Async("notificationExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
-    public void sendGuestInvoiceExtendedEmail(InvoiceExtendedEvent event) {
+    public void sendInvoiceExtendedEmail(InvoiceExtendedEvent event) {
         Invoice invoice = invoiceRepository.findById(event.invoiceId()).orElse(null);
         if (invoice == null || invoice.getType() != InvoiceType.TUITION_PAYMENT
-                || invoice.getStatus() != InvoiceStatus.PENDING
-                || invoice.getStudentId() != null) {
+                || invoice.getStatus() != InvoiceStatus.PENDING) {
             return;
         }
 
         Lead lead = invoice.getLeadId() == null
                 ? null : leadRepository.findById(invoice.getLeadId()).orElse(null);
-        String recipient = firstNonBlank(invoice.getPayerEmail(), lead == null ? null : lead.getEmail());
+        if (invoice.getStudentId() != null || (lead != null && lead.getStudentId() != null)) {
+            log.info("[InvoiceExtension] Không gửi email gia hạn cho hóa đơn học viên cũ {}",
+                    invoice.getInvoiceCode());
+            return;
+        }
+
+        String recipient = firstNonBlank(lead == null ? null : lead.getEmail(), invoice.getPayerEmail());
         if (recipient == null) {
-            log.warn("[InvoiceExtension] Không gửi email {}: hóa đơn guest không có email nhận",
+            log.warn("[InvoiceExtension] Không gửi email {}: không tìm thấy email người nộp",
                     invoice.getInvoiceCode());
             return;
         }
 
         Course course = courseRepository.findById(invoice.getCourseId()).orElse(null);
         String courseTitle = course == null ? "Khóa học #" + invoice.getCourseId() : course.getTitle();
-        String fullName = firstNonBlank(invoice.getPayerName(), lead == null ? null : lead.getFullName());
+        String fullName = firstNonBlank(lead == null ? null : lead.getFullName(), invoice.getPayerName());
         if (fullName == null) fullName = "bạn";
 
         try {

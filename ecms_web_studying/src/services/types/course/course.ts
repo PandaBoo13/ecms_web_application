@@ -172,5 +172,6 @@ export interface EnrolledCourseResponse {
   courseType?: CourseType;
   enrollmentStatus: 'PENDING' | 'ACTIVE' | 'RESERVED' | 'COMPLETED' | 'TERMINATED';
   enrolledAt: string;
+  holdEndDate?: string | null;
   progressPercentage?: number;
 }

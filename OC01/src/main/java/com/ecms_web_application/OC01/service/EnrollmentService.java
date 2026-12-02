@@ -14,13 +14,11 @@ import com.ecms_web_application.OC01.dto.response.enrollment.AttendanceRecordRes
 import com.ecms_web_application.OC01.dto.response.enrollment.EnrollmentResponse;
 import com.ecms_web_application.OC01.dto.response.enrollment.EnrollmentStatusLogResponse;
 import com.ecms_web_application.OC01.dto.response.enrollment.EnrollmentSummaryResponse;
-import com.ecms_web_application.OC01.dto.response.enrollment.EnrollmentBatchActionResponse;
 import com.ecms_web_application.OC01.dto.response.enrollment.FinalScoreImportResponse;
 import com.ecms_web_application.OC01.dto.response.enrollment.SessionAttendanceResponse;
 import com.ecms_web_application.OC01.entity.enums.CompletionResult;
 import com.ecms_web_application.OC01.entity.enums.EnrollmentStatus;
 import com.ecms_web_application.OC01.entity.enums.EnrollmentType;
-import com.ecms_web_application.OC01.entity.enums.CompletionResult;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.web.multipart.MultipartFile;
@@ -29,7 +27,6 @@ import java.util.List;
 
 public interface EnrollmentService {
     EnrollmentResponse createOfflineAfterPayment(Long invoiceId);
-    EnrollmentBatchActionResponse completeBatch(Long courseId, List<Long> enrollmentIds, CompletionResult result);
     byte[] exportCourseRoster(Long courseId);
     FinalScoreImportResponse importFinalScores(Long courseId, MultipartFile file);
     EnrollmentResponse createOnlineFromPaidInvoice(Long invoiceId);
@@ -39,13 +36,13 @@ public interface EnrollmentService {
     EnrollmentSummaryResponse getSummary();
     EnrollmentResponse getById(Long enrollmentId);
     EnrollmentResponse reserve(Long enrollmentId, ReserveEnrollmentRequest request);
-    EnrollmentResponse resume(Long enrollmentId);
     EnrollmentResponse terminate(Long enrollmentId, TerminateEnrollmentRequest request);
     /**
-     * Chấm dứt ghi danh gắn với hóa đơn khi hoàn tiền toàn phần đã hoàn tất.
-     * Không làm gì nếu chưa có ghi danh hoặc ghi danh đã TERMINATED/COMPLETED.
+     * Chấm dứt ghi danh gắn với hóa đơn khi giao dịch hoàn tiền đã được ghi nhận,
+     * bất kể hoàn tiền toàn phần hay một phần. Không làm gì nếu chưa có ghi danh
+     * hoặc ghi danh đã TERMINATED/COMPLETED.
      */
-    void terminateForFullRefund(Long invoiceId, Long actorId, String reason);
+    void terminateForRefund(Long invoiceId, Long actorId, String reason);
     EnrollmentResponse recordFinalScore(Long enrollmentId, RecordFinalScoreRequest request);
     EnrollmentResponse complete(Long enrollmentId, CompleteEnrollmentRequest request);
     /** Hoàn tác xét hoàn thành sai: đưa ghi danh COMPLETED về ACTIVE để xét lại. */

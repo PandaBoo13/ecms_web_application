@@ -13,6 +13,7 @@ import com.ecms_web_application.OC01.dto.response.tuition.EligibleLeadResponse;
 import com.ecms_web_application.OC01.dto.response.tuition.InvoiceResponse;
 import com.ecms_web_application.OC01.dto.response.tuition.PublicCheckoutResponse;
 import com.ecms_web_application.OC01.dto.response.tuition.TuitionInvoiceStatsResponse;
+import com.ecms_web_application.OC01.dto.response.tuition.PaymentReconciliationResponse;
 import com.ecms_web_application.OC01.entity.enums.CourseType;
 import com.ecms_web_application.OC01.entity.enums.InvoiceStatus;
 import com.ecms_web_application.OC01.entity.enums.InvoiceType;
@@ -30,6 +31,8 @@ public interface TuitionService {
 
     /** Thống kê số lượng hóa đơn học phí theo trạng thái (1 query, dùng cho các thẻ số liệu). */
     TuitionInvoiceStatsResponse getStats();
+    Page<PaymentReconciliationResponse> getPaymentReconciliation(
+            com.ecms_web_application.OC01.entity.enums.WebhookProcessingStatus status, Pageable pageable);
     InvoiceResponse confirmCashPayment(Long invoiceId, String proofUrl);
     InvoiceResponse confirmBankTransferPayment(Long invoiceId, String transactionReference, String proofUrl);
     InvoiceResponse extendDueDate(Long invoiceId, ExtendInvoiceDueDateRequest request);

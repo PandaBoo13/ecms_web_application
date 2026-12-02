@@ -1,13 +1,16 @@
 package com.ecms_web_application.OC01.service.impl.enrollment;
 
 import com.ecms_web_application.OC01.dto.request.NotificationRequest;
+import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.Invoice;
 import com.ecms_web_application.OC01.entity.Student;
 import com.ecms_web_application.OC01.entity.enums.CourseType;
 import com.ecms_web_application.OC01.entity.enums.InvoiceStatus;
 import com.ecms_web_application.OC01.entity.enums.InvoiceType;
+import com.ecms_web_application.OC01.entity.enums.PaymentMethod;
 import com.ecms_web_application.OC01.event.InvoicePaidEvent;
+import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.repository.CourseRepository;
 import com.ecms_web_application.OC01.repository.InvoiceRepository;
 import com.ecms_web_application.OC01.repository.LeadRepository;
@@ -22,6 +25,7 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.util.List;
+import java.util.Map;
 
 @Slf4j
 @Component
@@ -31,6 +35,7 @@ public class OnlineEnrollmentOnPaymentListener {
     private final InvoiceRepository invoiceRepository;
     private final CourseRepository courseRepository;
     private final StudentRepository studentRepository;
+    private final AccountRepository accountRepository;
     private final LeadRepository leadRepository;
     private final EnrollmentService enrollmentService;
     private final NotificationService notificationService;
@@ -74,9 +79,14 @@ public class OnlineEnrollmentOnPaymentListener {
             Invoice invoice = invoiceRepository.findById(event.invoiceId()).orElse(null);
             if (invoice == null || invoice.getType() != InvoiceType.TUITION_PAYMENT
                     || invoice.getStatus() != InvoiceStatus.PAID) return;
+            if (!event.sendDefaultNotification()) return;
             Course course = courseRepository.findById(invoice.getCourseId()).orElse(null);
             sendPaymentNotification(invoice, course);
-            sendAdminPaymentNotification(invoice, course);
+            if (invoice.getPaymentMethod() == PaymentMethod.BANK_TRANSFER) {
+                sendAccountantBankTransferNotification(invoice, course);
+            } else {
+                sendAdminPaymentNotification(invoice, course);
+            }
         } catch (Exception ex) {
             // Notification failures must not prevent the paid-invoice email listener from running.
             log.warn("Không thể phát notification cho sự kiện thanh toán hóa đơn {}: {}",
@@ -109,6 +119,37 @@ public class OnlineEnrollmentOnPaymentListener {
             log.info("[PaymentNotification] Đã phát thông báo thanh toán thành công tới Admin/TVV cho hóa đơn {}", invoice.getInvoiceCode());
         } catch (Exception ex) {
             log.warn("Không gửi được notification thanh toán cho Admin: {}", ex.getMessage());
+        }
+    }
+
+    /** Thanh toán chuyển khoản thành công → kế toán nhận chuông riêng. */
+    private void sendAccountantBankTransferNotification(Invoice invoice, Course course) {
+        try {
+            List<Long> accountantIds = accountRepository.findByRoleCode("ACCOUNTANT").stream()
+                    .filter(a -> Boolean.TRUE.equals(a.getIsActive()) && a.getDeletedAt() == null)
+                    .map(Account::getId)
+                    .distinct()
+                    .toList();
+            if (accountantIds.isEmpty()) return;
+
+            String courseName = course != null ? course.getTitle() : "Khóa học #" + invoice.getCourseId();
+            notificationService.sendNotification(NotificationRequest.builder()
+                    .notificationType("INVOICE")
+                    .title("Hóa đơn chuyển khoản đã được thanh toán")
+                    .content("Hóa đơn " + invoice.getInvoiceCode() + " cho khóa học '" + courseName + "' ("
+                            + String.format("%,.0f đ", invoice.getAmount()) + ") đã thanh toán bằng chuyển khoản.")
+                    .referenceType("INVOICE")
+                    .referenceId(invoice.getId())
+                    .receiverAccountIds(accountantIds)
+                    .priority("HIGH")
+                    .extraData(Map.of(
+                            "url", "/admin/tuition",
+                            "invoiceCode", invoice.getInvoiceCode()))
+                    .build());
+            log.info("[PaymentNotification] Đã báo kế toán thanh toán chuyển khoản cho hóa đơn {}",
+                    invoice.getInvoiceCode());
+        } catch (Exception ex) {
+            log.warn("Không gửi được notification thanh toán chuyển khoản cho kế toán: {}", ex.getMessage());
         }
     }
 
