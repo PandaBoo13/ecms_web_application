@@ -12,9 +12,18 @@ import type {
   RefundApprovalStatusResponse,
   SubmitRefundApprovalRequest,
   TuitionInvoiceStats,
+  PaymentReconciliationResponse,
+  RevenueReport,
+  FinancialDashboard,
 } from '../types/tuition';
 
 export const tuitionApi = {
+  getFinanceDashboard: async () =>
+    (await api.get<RequestResponse<FinancialDashboard>>(API_ENDPOINT.FINANCE_DASHBOARD)).data.data,
+  getRevenueReport: async (params: Record<string, unknown>) =>
+    (await api.get<RequestResponse<RevenueReport>>(API_ENDPOINT.REVENUE_REPORT, { params })).data.data,
+  exportRevenueReportExcel: async (params: Record<string, unknown>) =>
+    (await api.get<Blob>(API_ENDPOINT.REVENUE_REPORT_EXCEL, { params, responseType: 'blob' })).data,
   createFromLead: async (body: CreateInvoiceFromLeadRequest) =>
     (await api.post<RequestResponse<CreateInvoiceFromLeadResponse>>(API_ENDPOINT.TUITION_FROM_LEAD, body)).data.data,
   createVnpayPayment: async (invoiceId: number) =>
@@ -23,6 +32,8 @@ export const tuitionApi = {
     (await api.get<RequestResponse<PageResponse<InvoiceResponse>>>(API_ENDPOINT.TUITION_INVOICES, { params })).data.data,
   getInvoiceStats: async () =>
     (await api.get<RequestResponse<TuitionInvoiceStats>>(API_ENDPOINT.TUITION_INVOICE_STATS)).data.data,
+  getReconciliation: async (params: Record<string, unknown>) =>
+    (await api.get<RequestResponse<PageResponse<PaymentReconciliationResponse>>>(API_ENDPOINT.TUITION_RECONCILIATION, { params })).data.data,
   getInvoice: async (id: number) =>
     (await api.get<RequestResponse<InvoiceResponse>>(API_ENDPOINT.TUITION_INVOICE_DETAIL(id))).data.data,
   confirmCash: async (id: number, proofUrl?: string) =>

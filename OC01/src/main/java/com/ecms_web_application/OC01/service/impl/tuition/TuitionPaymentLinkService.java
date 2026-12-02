@@ -6,6 +6,7 @@ import com.ecms_web_application.OC01.dto.response.tuition.InvoiceResponse;
 import com.ecms_web_application.OC01.dto.response.tuition.PaymentLinkResponse;
 import com.ecms_web_application.OC01.dto.response.tuition.PublicInvoiceResponse;
 import com.ecms_web_application.OC01.entity.Invoice;
+import com.ecms_web_application.OC01.entity.Lead;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.enums.InvoiceStatus;
 import com.ecms_web_application.OC01.entity.enums.InvoiceType;
@@ -79,8 +80,9 @@ public class TuitionPaymentLinkService {
     }
 
     private PaymentLinkResponse queuePaymentLink(Long invoiceId, String emailOverride, boolean allowConsultant) {
-        if (!SecurityUtils.hasRole("ADMIN")
-                && !(allowConsultant && SecurityUtils.hasRole("CONSULTANT"))) {
+        if (!SecurityUtils.hasRole("ADMIN") && !SecurityUtils.hasRole("ACCOUNTANT")
+                && !(allowConsultant && (SecurityUtils.hasRole("CONSULTANT")
+                        || SecurityUtils.hasRole("CONSULTANT_MANAGER")))) {
             throw new ErrorHandler(HttpStatus.FORBIDDEN, "Thao tác này chỉ dành cho nhân viên quản lý học phí");
         }
         PreparedPaymentLink prepared = preparePaymentLink(invoiceId, emailOverride);
@@ -114,6 +116,10 @@ public class TuitionPaymentLinkService {
             throw new ErrorHandler(HttpStatus.CONFLICT,
                     "Chỉ gửi link cho hóa đơn học phí PENDING (hóa đơn quá hạn cần gia hạn trước)");
         }
+        if (belongsToExistingStudent(invoice)) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Học viên cũ thanh toán hóa đơn trong mục Hóa đơn; hệ thống không gửi link qua email");
+        }
 
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime expiresAt = invoice.getDueAt() != null ? invoice.getDueAt() : now.plus(DEFAULT_LINK_TTL);
@@ -143,6 +149,21 @@ public class TuitionPaymentLinkService {
         Course course = courseRepository.findById(invoice.getCourseId()).orElse(null);
         String courseTitle = course != null ? course.getTitle() : "Khóa học #" + invoice.getCourseId();
         return new PreparedPaymentLink(invoice, recipient, payer.name(), courseTitle, link, expiresAt);
+    }
+
+    private boolean belongsToExistingStudent(Invoice invoice) {
+        if (invoice.getStudentId() != null) return true;
+        if (invoice.getLeadId() == null) return false;
+
+        Lead lead = leadRepository.findById(invoice.getLeadId()).orElse(null);
+        if (lead == null) return false;
+        if (lead.getStudentId() != null) return true;
+        if (lead.getEmail() != null && !lead.getEmail().isBlank()
+                && studentRepository.findByEmailIgnoreCase(lead.getEmail().trim()).isPresent()) {
+            return true;
+        }
+        return lead.getPhone() != null && !lead.getPhone().isBlank()
+                && studentRepository.findByPhone(lead.getPhone().trim()).isPresent();
     }
 
     /** Tạo token thanh toán cho hóa đơn vừa được tạo từ checkout công khai. */

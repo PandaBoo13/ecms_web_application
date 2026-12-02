@@ -54,6 +54,10 @@ public class NotificationServiceImpl implements NotificationService {
                     "Không xác định được người nhận — cần ít nhất 1 trong: receiverAccountIds, receiverRole, courseId");
         }
 
+        // FE admin/studying dùng extraData.targetUrl để điều hướng khi click chuông.
+        // Giữ lại "url" để tương thích các listener cũ.
+        Map<String, Object> extraData = normalizeExtraData(request.getExtraData());
+
         // 1. Tạo Notification
         Notification notification = new Notification();
         notification.setSenderAccountId(request.getSenderAccountId());
@@ -62,7 +66,7 @@ public class NotificationServiceImpl implements NotificationService {
         notification.setContent(request.getContent());
         notification.setReferenceType(request.getReferenceType());
         notification.setReferenceId(request.getReferenceId());
-        notification.setExtraData(request.getExtraData());
+        notification.setExtraData(extraData);
         notification.setPriority(parsePriority(request.getPriority()));
         notification.setExpiresAt(request.getExpiresAt());
         notification = notificationRepo.save(notification);
@@ -90,12 +94,21 @@ public class NotificationServiceImpl implements NotificationService {
                     notification.getTitle(), notification.getContent(),
                     notification.getNotificationType(),
                     notification.getReferenceType(), notification.getReferenceId(),
-                    notification.getExtraData(), notification.getPriority().name());
+                    extraData, notification.getPriority().name());
         }
 
         log.info("[Notification] Sent #{} '{}' to {} receivers (email={}, push={})",
                 notification.getId(), notification.getTitle(),
                 recipients.size(), emailStatus, pushStatus);
+    }
+
+    private Map<String, Object> normalizeExtraData(Map<String, Object> source) {
+        Map<String, Object> extraData = source == null ? new HashMap<>() : new HashMap<>(source);
+        if (!extraData.containsKey("targetUrl") && extraData.get("url") instanceof String url
+                && !url.isBlank()) {
+            extraData.put("targetUrl", url);
+        }
+        return extraData;
     }
 
     private void broadcastWS(Long notificationId, Long accountId,

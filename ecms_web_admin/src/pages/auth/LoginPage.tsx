@@ -83,8 +83,10 @@ const LoginPage = () => {
         navigate('/admin/dashboard', { replace: true });
       } else if (isInstructor()) {
         navigate('/instructor/dashboard', { replace: true });
-      } else if (user.roleCode === ROLE.LEAD || user.roleCode === ROLE.CONSULTANT) {
+      } else if (user.roleCode === ROLE.LEAD || user.roleCode === ROLE.CONSULTANT || user.roleCode === ROLE.CONSULTANT_MANAGER) {
         navigate('/admin/leads', { replace: true });
+      } else if (user.roleCode === ROLE.ACCOUNTANT) {
+        navigate('/admin/finance-overview', { replace: true });
       } else {
         navigate('/', { replace: true });
       }

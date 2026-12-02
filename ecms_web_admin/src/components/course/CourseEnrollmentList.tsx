@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Button, DatePicker, Descriptions, Divider, Form, Input, InputNumber, Modal, Popconfirm,
+  Alert, Button, DatePicker, Descriptions, Divider, Dropdown, Form, Input, InputNumber, Modal,
   Select, Space, Table, Tag, Tooltip, Typography, Upload,
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
@@ -9,21 +9,20 @@ import { useSearchParams } from 'react-router-dom';
 import dayjs from 'dayjs';
 import toast from 'react-hot-toast';
 import { enrollmentApi } from '@/services/api/enrollment';
+import { courseApi } from '@/services/api/course/courseApi';
+import type { CourseResponse } from '@/services/types/course';
 import EnrollmentStatusTag from '@/components/enrollment/EnrollmentStatusTag';
-import { ENROLLMENT_STATUS_FILTER_OPTIONS, ENROLLMENT_STATUS_LABEL } from '@/constants/enrollment';
+import {
+  ENROLLMENT_STATUS_FILTER_OPTIONS,
+  ENROLLMENT_STATUS_LABEL,
+  TERMINATE_REASON_PRESETS,
+} from '@/constants/enrollment';
 import type { EnrollmentStatusFilter } from '@/constants/enrollment';
 import { showError } from '@/utils/errorHelper';
 import { requestApi } from '@/services/api/request/requestApi';
 import { useAuth } from '@/hooks/useAuth';
 import type { CourseStatus, CourseType } from '@/services/types/course/enums';
 import type { EnrollmentResponse, EnrollmentStatusLogResponse, GradeReviewStatusResponse } from '@/services/types/enrollment';
-import {
-  DEFAULT_MAX_ABSENCE_PERCENT,
-  classifyCompletionStudents,
-  resolveMaxAbsencePercent,
-} from '@/components/course/completion/autoCompletionClassification';
-import type { ClassifiedStudent } from '@/components/course/completion/autoCompletionClassification';
-import AutoCompletionModal from '@/components/course/enrollment/AutoCompletionModal';
 import GradeReviewActions from '@/components/course/enrollment/GradeReviewActions';
 import ReopenCompletionModal from '@/components/course/enrollment/ReopenCompletionModal';
 
@@ -40,10 +39,13 @@ interface CourseEnrollmentListProps {
 /** Tab học viên trong khóa học; thao tác vòng đời được thực hiện trong ngữ cảnh khóa này. */
 export default function CourseEnrollmentList({ courseId, courseType, courseStatus, maxScore = 100 }: CourseEnrollmentListProps) {
   const isOnline = courseType === 'ONLINE';
-  const { isAdmin, isInstructor } = useAuth();
+  const { isAdmin, isInstructor, hasRole } = useAuth();
   // ADMIN: full quyền. INSTRUCTOR: chỉ xem + thao tác trên khóa OFFLINE mình dạy.
   // Khóa ONLINE với INSTRUCTOR là read-only hoàn toàn.
-  const canEditEnrollment = isAdmin();
+  const canEditEnrollment = isAdmin() || hasRole('ACADEMIC_ADMIN');
+  const courseOngoing = courseStatus === 'ONGOING';
+  const isHoldOverdue = (row?: EnrollmentResponse | null) =>
+    Boolean(row && row.status === 'RESERVED' && row.holdEndDate && dayjs(row.holdEndDate).isBefore(dayjs(), 'day'));
   const canManageScores = isInstructor() && !isOnline;
   const canComplete = isInstructor() && !isOnline;
   // Khớp guard BE requireScoreEntryAllowed: chỉ nhập điểm khi khóa đang diễn ra hoặc đã kết thúc.
@@ -81,29 +83,37 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
   const [historyLoading, setHistoryLoading] = useState(false);
   const [editOpen, setEditOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [transferCourses, setTransferCourses] = useState<CourseResponse[]>([]);
+  const [loadingTransferCourses, setLoadingTransferCourses] = useState(false);
   const [scoreSaving, setScoreSaving] = useState(false);
   const [importingScores, setImportingScores] = useState(false);
   const [scoreOpen, setScoreOpen] = useState(false);
   const [reopenOpen, setReopenOpen] = useState(false);
   const [reopening, setReopening] = useState(false);
   const [importResult, setImportResult] = useState<Awaited<ReturnType<typeof enrollmentApi.importFinalScores>> | null>(null);
-  // Auto-completion state
-  const [completionModalOpen, setCompletionModalOpen] = useState(false);
-  const [analyzingCompletion, setAnalyzingCompletion] = useState(false);
-  const [minPassScore, setMinPassScore] = useState<number>(50);
-  const [maxAbsencePercent, setMaxAbsencePercent] = useState(DEFAULT_MAX_ABSENCE_PERCENT);
-  const [classifiedStudents, setClassifiedStudents] = useState<ClassifiedStudent[]>([]);
-  const [selectedPassIds, setSelectedPassIds] = useState<number[]>([]);
-  const [selectedFailIds, setSelectedFailIds] = useState<number[]>([]);
   // Grade review approval state
   const [gradeReviewStatus, setGradeReviewStatus] = useState<GradeReviewStatusResponse | null>(null);
   const [submittingGradeReview, setSubmittingGradeReview] = useState(false);
   const [recallingGradeReview, setRecallingGradeReview] = useState(false);
-  const [selectedCompleteIds, setSelectedCompleteIds] = useState<number[]>([]);
-  const [completing, setCompleting] = useState(false);
+  const [completingEnrollmentId, setCompletingEnrollmentId] = useState<number | null>(null);
   const [form] = Form.useForm();
   const [scoreForm] = Form.useForm();
   const editAction = Form.useWatch('editAction', form);
+  const terminationReasonCategory = Form.useWatch('terminationReasonCategory', form);
+
+  const loadTransferCourses = async () => {
+    setLoadingTransferCourses(true);
+    try {
+      const result = await courseApi.search({ type: 'OFFLINE', page: 0, size: 100 });
+      setTransferCourses((result.content ?? []).filter((course) =>
+        course.id !== courseId && ['PLANNED', 'PUBLISHED', 'ONGOING'].includes(course.status),
+      ));
+    } catch (err) {
+      showError(err, 'Không tải được danh sách khóa học nhận chuyển');
+    } finally {
+      setLoadingTransferCourses(false);
+    }
+  };
 
 
 
@@ -175,10 +185,6 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
   }, [loadEnrollments, loadGradeReviewStatus]);
 
   useEffect(() => {
-    setSelectedCompleteIds([]);
-  }, [courseId, courseStatus]);
-
-  useEffect(() => {
     if (!highlightId || rows.length === 0) return;
     const timer = setTimeout(() => {
       const el = document.querySelector(`[data-row-key="${highlightId}"]`);
@@ -208,7 +214,6 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
   const submitSearch = (value: string) => {
     setSearch(value.trim());
     setPageNumber(0);
-    setSelectedCompleteIds([]);
   };
 
   const openHistory = async () => {
@@ -229,9 +234,13 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
     setEditOpen(true);
     form.resetFields();
     form.setFieldsValue({
-      editAction: enrollment.status === 'RESERVED'
-        ? 'resume'
-        : enrollment.status === 'ACTIVE' && !isOnline ? 'reserve' : 'terminate',
+      editAction: enrollment.status === 'PENDING'
+        ? 'reserve'
+        : enrollment.status === 'RESERVED'
+          ? 'terminate'
+          : enrollment.status === 'ACTIVE' && !isOnline && courseOngoing
+            ? 'reserve'
+            : undefined,
       startDate: dayjs(),
       endDate: dayjs().add(1, 'month'),
     });
@@ -254,10 +263,18 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
           startDate: dayjs(values.startDate as dayjs.ConfigType).format('YYYY-MM-DD'),
           endDate: dayjs(values.endDate as dayjs.ConfigType).format('YYYY-MM-DD'),
         });
-      } else if (selectedAction === 'resume') {
-        await enrollmentApi.resume(selectedEnrollment.enrollmentId);
       } else {
-        await enrollmentApi.terminate(selectedEnrollment.enrollmentId, { reason: String(values.reason ?? '').trim() });
+        const reason = selectedEnrollment.status === 'RESERVED'
+          ? values.terminationReasonCategory === 'Lý do khác'
+            ? `Lý do khác: ${String(values.terminationReasonDetail ?? '').trim()}`
+            : String(values.terminationReasonCategory ?? '').trim()
+          : String(values.reason ?? '').trim();
+        await enrollmentApi.terminate(selectedEnrollment.enrollmentId, {
+          reason,
+          ...(selectedEnrollment.status === 'RESERVED' && values.terminationReasonCategory === 'Chuyển khóa'
+            ? { targetCourseId: Number(values.targetCourseId) }
+            : {}),
+        });
       }
       toast.success('Đã cập nhật ghi danh');
       setEditOpen(false);
@@ -342,103 +359,44 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
     }
   };
 
-  const openCompletionModal = async () => {
-    setCompletionModalOpen(true);
-    setAnalyzingCompletion(true);
+  const canCompleteEnrollment = (row: EnrollmentResponse) => {
+    const eligibleExceptAbsence = row.completionBlockedReason?.startsWith('Vượt ngưỡng vắng tối đa') ?? false;
+    return courseStatus === 'FINISHED'
+      && gradeReviewStatus?.status === 'APPROVED'
+      && row.status === 'ACTIVE'
+      && row.finalScore != null
+      && (row.completionEligible === true || eligibleExceptAbsence);
+  };
+
+  const canMarkEnrollmentPassed = (row: EnrollmentResponse) => {
+    const requiredScore = Number(gradeReviewStatus?.passScore ?? Math.round(maxScore / 2));
+    return row.completionEligible === true
+      && row.finalScore != null
+      && row.finalScore >= requiredScore;
+  };
+
+  const completeEnrollment = async (row: EnrollmentResponse, result: 'PASSED' | 'FAILED') => {
+    setCompletingEnrollmentId(row.enrollmentId);
     try {
-      const res = await enrollmentApi.search({
-        courseId,
-        status: 'ACTIVE',
-        size: 100,
-        includeCompletionEligibility: !isOnline,
-      });
-      let activeStudents = res.content ?? [];
-      if (selectedCompleteIds.length > 0) {
-        activeStudents = activeStudents.filter((s) => selectedCompleteIds.includes(s.enrollmentId));
-      }
-
-      let matrix: Awaited<ReturnType<typeof enrollmentApi.courseAttendanceMatrix>> | null = null;
-      if (!isOnline) {
-        try {
-          matrix = await enrollmentApi.courseAttendanceMatrix(courseId);
-        } catch {
-          matrix = null;
-        }
-        if (!matrix) {
-          setCompletionModalOpen(false);
-          toast.error('Không tải được dữ liệu điểm danh — chưa thể phân loại xét hoàn thành');
-          return;
-        }
-      }
-
-      const maxAbsencePct = resolveMaxAbsencePercent(matrix);
-      setMaxAbsencePercent(maxAbsencePct);
-
-      // Điểm chuẩn đã chốt trong bảng điểm Quản trị viên duyệt (50% thang điểm khóa).
-      const publishedPassScore = gradeReviewStatus?.passScore ?? Math.round(maxScore / 2);
-      setMinPassScore(Number(publishedPassScore));
-
-      const classified = classifyCompletionStudents({
-        students: activeStudents,
-        matrix,
-        isOnline,
-        defaultPassScore: Number(publishedPassScore),
-        maxAbsencePercent: maxAbsencePct,
-      });
-
-      setClassifiedStudents(classified);
-      setSelectedPassIds(classified.filter((c) => c.eligible && c.suggestedResult === 'PASSED').map((c) => c.enrollmentId));
-      setSelectedFailIds(classified.filter((c) => c.eligible && c.suggestedResult === 'FAILED').map((c) => c.enrollmentId));
+      await enrollmentApi.complete(row.enrollmentId, result);
+      toast.success(result === 'PASSED' ? 'Đã xét hoàn thành (Đạt)' : 'Đã xét hoàn thành (Không đạt)');
+      await loadEnrollments();
     } catch (err) {
-      showError(err, 'Không thể phân tích dữ liệu hoàn thành khóa học');
+      showError(err, 'Không thể xét hoàn thành học viên');
     } finally {
-      setAnalyzingCompletion(false);
+      setCompletingEnrollmentId(null);
     }
   };
 
-  const handleConfirmAutoCompletion = async () => {
-    const totalToComplete = selectedPassIds.length + selectedFailIds.length;
-    if (totalToComplete === 0) {
-      toast.error('Vui lòng chọn ít nhất 1 học viên để hoàn thành');
-      return;
-    }
-    setCompleting(true);
-    try {
-      let passedCount = 0;
-      let failedCount = 0;
-      const issues: string[] = [];
-
-      if (selectedPassIds.length > 0) {
-        const res = await enrollmentApi.completeBatch(courseId, selectedPassIds, 'PASSED');
-        passedCount = res.completed;
-        if (res.failed > 0) {
-          res.results.filter((r) => !r.success).forEach((r) => issues.push(r.message));
-        }
-      }
-
-      if (selectedFailIds.length > 0) {
-        const res = await enrollmentApi.completeBatch(courseId, selectedFailIds, 'FAILED');
-        failedCount = res.completed;
-        if (res.failed > 0) {
-          res.results.filter((r) => !r.success).forEach((r) => issues.push(r.message));
-        }
-      }
-
-      if (passedCount > 0 || failedCount > 0) {
-        toast.success(`Đã hoàn thành ${passedCount} học viên (Đạt) và ${failedCount} học viên (Không đạt)`);
-      }
-      if (issues.length > 0) {
-        toast.error(`Một số học viên chưa hoàn thành: ${issues[0]}`);
-      }
-
-      setCompletionModalOpen(false);
-      setSelectedCompleteIds([]);
-      await loadEnrollments();
-    } catch (err) {
-      showError(err, 'Lỗi khi thực hiện hoàn thành khóa học');
-    } finally {
-      setCompleting(false);
-    }
+  const confirmIndividualCompletion = (row: EnrollmentResponse, result: 'PASSED' | 'FAILED') => {
+    const resultLabel = result === 'PASSED' ? 'Đạt' : 'Không đạt';
+    Modal.confirm({
+      title: `Xét hoàn thành: ${resultLabel}`,
+      content: `Xác nhận xét học viên ${row.studentName || `#${row.enrollmentId}`} là ${resultLabel}?`,
+      okText: 'Xác nhận',
+      cancelText: 'Hủy',
+      onOk: () => completeEnrollment(row, result),
+    });
   };
 
   const columns: ColumnsType<EnrollmentResponse> = [
@@ -471,12 +429,19 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
     {
       title: 'Trạng thái',
       dataIndex: 'status',
-      width: 150,
+      width: 230,
       render: (status, row) => (
         <Space orientation="vertical" size={2}>
           {status === 'COMPLETED' && row.completionResult
             ? <Tag color="purple">Hoàn thành ({row.completionResult === 'PASSED' ? 'Đạt' : 'Không đạt'})</Tag>
             : <EnrollmentStatusTag status={status} />}
+          {isHoldOverdue(row) && (
+            <Tooltip title={`Hạn bảo lưu đến ${dayjs(row.holdEndDate).format('DD/MM/YYYY')}`}>
+              <Tag color="red" bordered={false} className="!mr-0 text-[11px]">
+                Quá hạn – chờ chọn khóa chuyển
+              </Tag>
+            </Tooltip>
+          )}
         </Space>
       ),
     },
@@ -508,7 +473,7 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
     columns.push({
       title: 'Thao tác',
       fixed: 'right',
-      width: 125,
+      width: 165,
       render: (_, row) => (
         <Space>
           <Tooltip title="Xem chi tiết">
@@ -543,6 +508,37 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
               />
             </Tooltip>
           )}
+          {canComplete && !isOnline && courseStatus === 'FINISHED' && row.status === 'ACTIVE' && (
+            <Tooltip title={canCompleteEnrollment(row)
+              ? 'Xét hoàn thành riêng học viên này'
+              : row.completionBlockedReason || 'Cần bảng điểm được duyệt và đủ điều kiện xét hoàn thành.'}
+            >
+              <Dropdown
+                trigger={['click']}
+                menu={{
+                  items: [
+                    {
+                      key: 'PASSED',
+                      label: 'Hoàn thành (Đạt)',
+                      disabled: !canMarkEnrollmentPassed(row),
+                    },
+                    { key: 'FAILED', label: 'Hoàn thành (Không đạt)' },
+                  ],
+                  onClick: ({ key }) => confirmIndividualCompletion(
+                    row, key === 'PASSED' ? 'PASSED' : 'FAILED',
+                  ),
+                }}
+              >
+                <Button
+                  size="small"
+                  aria-label="Xét hoàn thành học viên"
+                  icon={<CheckCircleOutlined />}
+                  disabled={!canCompleteEnrollment(row)}
+                  loading={completingEnrollmentId === row.enrollmentId}
+                />
+              </Dropdown>
+            </Tooltip>
+          )}
           {canEditEnrollment && !isOnline && !['TERMINATED', 'COMPLETED'].includes(row.status) && (
             <Tooltip title="Chỉnh sửa">
               <Button size="small" aria-label="Chỉnh sửa" icon={<EditOutlined />} onClick={() => openEdit(row)} />
@@ -556,14 +552,6 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
   return (
     <Space orientation="vertical" size="middle" className="w-full">
 
-      {canComplete && courseStatus === 'FINISHED' && !isOnline && (
-        <Alert
-          type="warning"
-          showIcon
-          message="Khóa học đã kết thúc"
-          description="Chọn các học viên đủ điều kiện trong bảng bên dưới để cập nhật hoàn thành hàng loạt. Học viên không đủ điều kiện sẽ bị khóa chọn; rê chuột lên ô chọn để xem lý do."
-        />
-      )}
       <div className="flex flex-wrap items-center justify-end gap-3">
         <Input.Search
           allowClear
@@ -583,7 +571,6 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
               const nextStatus = key ? key as EnrollmentStatusFilter : undefined;
               setActiveStatus(nextStatus);
               setPageNumber(0);
-              setSelectedCompleteIds([]);
               const nextParams = new URLSearchParams(searchParams);
               if (nextStatus) nextParams.set('status', nextStatus);
               else nextParams.delete('status');
@@ -609,26 +596,6 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
               onRecall={() => void handleRecallGradeReview()}
             />
           </div>
-        )}
-        {canComplete && !isOnline && (
-          <Tooltip
-            title={
-              courseStatus !== 'FINISHED'
-                ? 'Chỉ xét hoàn thành sau khi khóa học kết thúc.'
-                : gradeReviewStatus?.status !== 'APPROVED'
-                ? 'Cần bảng điểm được Quản trị viên phê duyệt trước khi xét hoàn thành.'
-                : undefined
-            }
-          >
-            <Button
-              type="primary"
-              icon={<CheckCircleOutlined />}
-              disabled={courseStatus !== 'FINISHED' || gradeReviewStatus?.status !== 'APPROVED'}
-              onClick={() => void openCompletionModal()}
-            >
-              {selectedCompleteIds.length > 0 ? `Xét hoàn thành (${selectedCompleteIds.length})` : 'Xét hoàn thành khóa học'}
-            </Button>
-          </Tooltip>
         )}
         {canExportRoster && (
           <Button icon={<DownloadOutlined />} loading={exportingRoster} onClick={() => void exportRoster()}>
@@ -665,16 +632,6 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
         columns={columns}
         dataSource={rows}
         loading={loading}
-        rowSelection={canComplete && !isOnline ? {
-          selectedRowKeys: selectedCompleteIds,
-          preserveSelectedRowKeys: true,
-          onChange: (keys) => setSelectedCompleteIds(keys as number[]),
-          getCheckboxProps: (row) => ({
-            disabled: !row.completionEligible || completing
-              || (selectedCompleteIds.length >= 100 && !selectedCompleteIds.includes(row.enrollmentId)),
-            title: row.completionBlockedReason || undefined,
-          }),
-        } : undefined}
         locale={{
           emptyText: (
             <Text type="secondary">
@@ -738,9 +695,16 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
               </Descriptions.Item>
               {selectedEnrollment.status === 'RESERVED' && (
                 <Descriptions.Item label="Thời gian bảo lưu" span={2}>
-                  {selectedEnrollment.holdStartDate ? dayjs(selectedEnrollment.holdStartDate).format('DD/MM/YYYY') : '—'}
-                  {' → '}
-                  {selectedEnrollment.holdEndDate ? dayjs(selectedEnrollment.holdEndDate).format('DD/MM/YYYY') : '—'}
+                  <Space size={8}>
+                    <span>
+                      {selectedEnrollment.holdStartDate ? dayjs(selectedEnrollment.holdStartDate).format('DD/MM/YYYY') : '—'}
+                      {' → '}
+                      {selectedEnrollment.holdEndDate ? dayjs(selectedEnrollment.holdEndDate).format('DD/MM/YYYY') : '—'}
+                    </span>
+                    {isHoldOverdue(selectedEnrollment) && (
+                      <Tag color="red" bordered={false}>Quá hạn – chờ chọn khóa chuyển</Tag>
+                    )}
+                  </Space>
                 </Descriptions.Item>
               )}
               {selectedEnrollment.holdReason && (
@@ -801,11 +765,23 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
         )}
         <Form form={form} layout="vertical" onFinish={(values) => void saveEdit(values)}>
           <Form.Item name="editAction" label="Cập nhật trạng thái" rules={[{ required: true }]}>
-            <Select options={[
-              { value: 'reserve', label: 'Bảo lưu học viên', disabled: selectedEnrollment?.status !== 'ACTIVE' },
-              { value: 'resume', label: 'Cho học viên quay lại học', disabled: selectedEnrollment?.status !== 'RESERVED' },
-              { value: 'terminate', label: 'Chấm dứt ghi danh' },
-            ]} onChange={() => form.setFieldValue('reason', undefined)} />
+            <Select
+              options={selectedEnrollment?.status === 'PENDING'
+                ? [{ value: 'reserve', label: 'Bảo lưu học viên' }]
+                : selectedEnrollment?.status === 'RESERVED'
+                  ? [{ value: 'terminate', label: 'Nghỉ học' }]
+                : [
+                    {
+                      value: 'reserve',
+                      label: 'Bảo lưu học viên',
+                      disabled: !courseOngoing,
+                    },
+                    { value: 'terminate', label: 'Chấm dứt ghi danh' },
+                  ]}
+              onChange={() => {
+                form.setFieldValue('reason', undefined);
+              }}
+            />
           </Form.Item>
           {editAction === 'reserve' && <>
             <Form.Item name="startDate" label="Bảo lưu từ ngày" rules={[{ required: true, message: 'Chọn ngày bắt đầu' }]}>
@@ -815,14 +791,73 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
               <DatePicker className="w-full" format="DD/MM/YYYY" />
             </Form.Item>
           </>}
-          {(editAction === 'reserve' || editAction === 'terminate') && (
+          {editAction === 'terminate' && selectedEnrollment?.status === 'RESERVED' && (
+            <>
+              <Form.Item
+                name="terminationReasonCategory"
+                label="Lý do nghỉ học"
+                rules={[{ required: true, message: 'Chọn lý do nghỉ học' }]}
+              >
+                <Select
+                  placeholder="Chọn lý do"
+                  options={TERMINATE_REASON_PRESETS.map((reason) => ({ label: reason, value: reason }))}
+                  onChange={(value) => {
+                    if (value !== 'Lý do khác') form.setFieldValue('terminationReasonDetail', undefined);
+                    if (value === 'Chuyển khóa') {
+                      form.setFieldValue('targetCourseId', undefined);
+                      void loadTransferCourses();
+                    } else {
+                      form.setFieldValue('targetCourseId', undefined);
+                    }
+                  }}
+                />
+              </Form.Item>
+              {terminationReasonCategory === 'Chuyển khóa' && (
+                <>
+                  <Alert className="mb-3" type="info" showIcon message="Ghi danh cũ chuyển sang Nghỉ học; hệ thống tạo ghi danh và hóa đơn 0đ cho khóa mới." />
+                  <Form.Item name="targetCourseId" label="Khóa học tương đương" rules={[{ required: true, message: 'Chọn khóa học nhận chuyển' }]}>
+                    <Select
+                      showSearch
+                      loading={loadingTransferCourses}
+                      optionFilterProp="label"
+                      placeholder="Chọn khóa OFFLINE tương đương"
+                      options={transferCourses.map((course) => ({
+                        value: course.id,
+                        label: `${course.code} · ${course.title}${course.startDate ? ` · khai giảng ${dayjs(course.startDate).format('DD/MM/YYYY')}` : ''}`,
+                      }))}
+                    />
+                  </Form.Item>
+                </>
+              )}
+              {terminationReasonCategory === 'Lý do khác' && (
+                <Form.Item
+                  name="terminationReasonDetail"
+                  label="Lý do cụ thể"
+                  rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập lý do nghỉ học' }]}
+                >
+                  <Input.TextArea rows={3} placeholder="Nhập lý do nghỉ học..." />
+                </Form.Item>
+              )}
+            </>
+          )}
+          {(editAction === 'reserve' || (editAction === 'terminate' && selectedEnrollment?.status !== 'RESERVED')) && (
             <Form.Item name="reason" label="Lý do" rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập lý do' }]}>
               <Input.TextArea rows={3} />
             </Form.Item>
           )}
-          {editAction === 'resume' && <Alert type="info" showIcon message="Học viên sẽ chuyển từ Bảo lưu sang Đang học." />}
-          {editAction === 'terminate' && <Alert type="warning" showIcon message="Ghi danh sẽ chuyển sang Bỏ học và không thể tiếp tục học." />}
-          {selectedEnrollment?.status === 'PENDING' && <Alert className="mt-3" type="info" showIcon message="PENDING tự chuyển sang Đang học vào ngày khai giảng." />}
+          {editAction === 'terminate' && <Alert type="warning" showIcon message="Ghi danh sẽ chuyển sang Nghỉ học và không thể tiếp tục học." />}
+          {selectedEnrollment?.status === 'PENDING' && <Alert className="mt-3" type="info" showIcon message="Ghi danh chưa bảo lưu sẽ tự chuyển sang Đang học vào ngày khai giảng." />}
+          {isHoldOverdue(selectedEnrollment) && (
+            <Alert
+              className="mt-3"
+              type="warning"
+              showIcon
+              message={`Quá hạn bảo lưu – chờ chọn khóa chuyển (hạn đến ${dayjs(selectedEnrollment?.holdEndDate).format('DD/MM/YYYY')}).`}
+            />
+          )}
+          {!courseOngoing && selectedEnrollment?.status === 'ACTIVE' && (
+            <Alert className="mt-3" type="info" showIcon message="Chỉ có thể bảo lưu khi khóa học đang diễn ra." />
+          )}
         </Form>
       </Modal>
 
@@ -890,20 +925,6 @@ export default function CourseEnrollmentList({ courseId, courseType, courseStatu
           />}
         </>}
       </Modal>
-      <AutoCompletionModal
-        open={completionModalOpen}
-        analyzing={analyzingCompletion}
-        completing={completing}
-        minPassScore={minPassScore}
-        maxAbsencePercent={maxAbsencePercent}
-        students={classifiedStudents}
-        selectedPassIds={selectedPassIds}
-        selectedFailIds={selectedFailIds}
-        onCancel={() => setCompletionModalOpen(false)}
-        onConfirm={() => void handleConfirmAutoCompletion()}
-        onSelectedPassIdsChange={setSelectedPassIds}
-        onSelectedFailIdsChange={setSelectedFailIds}
-      />
     </Space>
   );
 }

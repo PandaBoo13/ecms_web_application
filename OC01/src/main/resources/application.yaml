@@ -59,7 +59,7 @@ spring:
     open-in-view: false                    # ✅ Giữ false
 
     hibernate:
-      ddl-auto: update
+      ddl-auto: validate
       naming:
         physical-strategy: org.hibernate.boot.model.naming.PhysicalNamingStrategyStandardImpl
 
@@ -293,6 +293,8 @@ app:
 # LOGGING — TỐI ƯU (giảm 90% log volume)
 # ══════════════════════════════════════════════════════════════════
 logging:
+  charset:
+    console: UTF-8
   level:
     root: INFO
     # 🆕 App — chỉ INFO, không DEBUG
@@ -302,9 +304,13 @@ logging:
     org.hibernate.SQL: WARN
     org.hibernate.orm.jdbc.bind: WARN
     org.hibernate.orm.jdbc.extract: WARN
+    # Ẩn SQL Warning của JDBC nhưng vẫn giữ lại lỗi Hibernate
+    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: ERROR
     # 🆕 Spring
     org.springframework: WARN
     org.springframework.security: WARN
+    # Đã dùng DaoAuthenticationProvider chủ động → tắt cảnh báo trùng UserDetailsService
+    org.springframework.security.config.annotation.authentication.configuration.InitializeUserDetailsBeanManagerConfigurer: ERROR
     org.springframework.web: INFO
     org.springframework.transaction: WARN
     # 🆕 Cache

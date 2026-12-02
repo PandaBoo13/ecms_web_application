@@ -223,8 +223,8 @@ const RefundPage = () => {
       toast.success('Đã gửi yêu cầu duyệt hoàn tiền, chờ phê duyệt');
       setApprovalOpen(false);
       approvalForm.resetFields();
-    } catch {
-      toast.error('Gửi yêu cầu duyệt hoàn tiền không thành công');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Gửi yêu cầu duyệt hoàn tiền không thành công');
     } finally {
       setApprovalSubmitting(false);
     }
@@ -253,8 +253,8 @@ const RefundPage = () => {
       recordForm.resetFields();
       setApprovalStatus(null);
       await loadRefunds(1, pagination.pageSize);
-    } catch {
-      toast.error('Ghi nhận hoàn tiền không thành công');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Ghi nhận hoàn tiền không thành công');
     } finally {
       setRecordSubmitting(false);
     }

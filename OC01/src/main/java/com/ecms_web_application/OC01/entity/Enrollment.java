@@ -58,6 +58,9 @@ public class Enrollment {
     @Column(name = "hold_end_date")
     private LocalDate holdEndDate;
 
+    @Column(name = "hold_expiration_notified_at")
+    private LocalDateTime holdExpirationNotifiedAt;
+
     @Column(name = "actual_return_date")
     private LocalDate actualReturnDate;
 

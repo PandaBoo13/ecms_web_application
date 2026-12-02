@@ -1,6 +1,5 @@
 package com.ecms_web_application.OC01.controller;
 
-import com.ecms_web_application.OC01.dto.request.enrollment.CompleteEnrollmentsRequest;
 import com.ecms_web_application.OC01.dto.request.enrollment.CompleteEnrollmentRequest;
 import com.ecms_web_application.OC01.dto.request.enrollment.RecordFinalScoreRequest;
 import com.ecms_web_application.OC01.dto.request.enrollment.ReopenCompletionRequest;
@@ -28,14 +27,6 @@ import org.springframework.web.multipart.MultipartFile;
 @RequiredArgsConstructor
 public class EnrollmentController {
     private final EnrollmentService enrollmentService;
-
-    @PostMapping("/complete/bulk")
-    public ResponseEntity<RequestResponse> completeBatch(
-            @Valid @RequestBody CompleteEnrollmentsRequest request) {
-        return ResponseEntity.ok(new RequestResponse(
-                enrollmentService.completeBatch(request.courseId(), request.enrollmentIds(), request.result()),
-                "Đã xử lý xét hoàn thành học viên"));
-    }
 
     @GetMapping("/course/{courseId}/roster/export")
     public ResponseEntity<byte[]> exportCourseRoster(@PathVariable Long courseId) {
@@ -120,12 +111,6 @@ public class EnrollmentController {
             @Valid @RequestBody ReserveEnrollmentRequest request) {
         return ResponseEntity.ok(new RequestResponse(enrollmentService.reserve(enrollmentId, request),
                 "Bảo lưu ghi danh thành công"));
-    }
-
-    @PostMapping("/{enrollmentId}/resume")
-    public ResponseEntity<RequestResponse> resume(@PathVariable Long enrollmentId) {
-        return ResponseEntity.ok(new RequestResponse(enrollmentService.resume(enrollmentId),
-                "Khôi phục ghi danh thành công"));
     }
 
     @PostMapping("/{enrollmentId}/terminate")

@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { Card, Col, Row, Statistic, List, Tag, Typography, Spin, Empty } from 'antd';
 import {
   TeamOutlined, BookOutlined, UserOutlined,
-  SolutionOutlined, AuditOutlined, ReloadOutlined,
+  SolutionOutlined, AuditOutlined, ReloadOutlined, DollarOutlined,
 } from '@ant-design/icons';
 import { Button } from 'antd';
 import toast from 'react-hot-toast';
@@ -17,10 +17,13 @@ import { adminUserApi, auditLogApi } from '@/services/api/admin';
 // 🆕 Cập nhật lại đường dẫn import API của course theo cấu trúc mới
 import { courseApi } from '@/services/api/course';
 // Nếu báo lỗi không tìm thấy, đổi thành: import { courseApi } from '@/services/api/course/courseApi';
+import { tuitionApi } from '@/services/api/tuition';
 
 import type { AuditLogResponse } from '@/services/types/admin';
+import type { FinancialDashboard } from '@/services/types/tuition';
 
 const { Text } = Typography;
+const money = (amount: number) => `${Number(amount || 0).toLocaleString('vi-VN')} ₫`;
 
 interface Stats {
   totalUsers: number;
@@ -34,13 +37,14 @@ const AdminDashboardPage = () => {
   const { t } = useTranslation();
   const [stats, setStats] = useState<Stats | null>(null);
   const [logs, setLogs] = useState<AuditLogResponse[]>([]);
+  const [finance, setFinance] = useState<FinancialDashboard | null>(null);
   const [loading, setLoading] = useState(true);
 
   const fetchStats = async () => {
     setLoading(true);
     try {
       // Parallel fetch — dùng size: 1 để lấy totalElements nhanh
-      const [allUsers, admins, instructors, students, courses, logPage] =
+      const [allUsers, admins, instructors, students, courses, logPage, financeSummary] =
         await Promise.all([
           adminUserApi.search({ page: 0, size: 1 }),
           adminUserApi.search({ page: 0, size: 1, roleCode: 'ADMIN' }),
@@ -51,6 +55,7 @@ const AdminDashboardPage = () => {
             content: [],
             totalElements: 0,
           }) as never),
+          tuitionApi.getFinanceDashboard().catch(() => null),
         ]);
 
       setStats({
@@ -62,6 +67,7 @@ const AdminDashboardPage = () => {
       });
 
       setLogs(logPage.content || []);
+      setFinance(financeSummary);
     } catch (err) {
       const e = err as { message?: string };
       toast.error(e?.message || 'Không thể tải dữ liệu dashboard');
@@ -137,6 +143,36 @@ const AdminDashboardPage = () => {
                   prefix={<BookOutlined />}
                   valueStyle={{ color: '#eb2f96' }}
                 />
+              </Card>
+            </Col>
+          </Row>
+
+          <Typography.Title level={5} style={{ marginTop: 24, marginBottom: 12 }}>
+            <DollarOutlined /> Tài chính
+          </Typography.Title>
+          <Row gutter={[16, 16]}>
+            <Col xs={24} sm={12} lg={6}>
+              <Card loading={loading}>
+                <Statistic title="Doanh thu hôm nay" value={finance?.revenueToday ?? 0}
+                  formatter={() => finance ? money(finance.revenueToday) : '—'} valueStyle={{ color: '#1677ff' }} />
+              </Card>
+            </Col>
+            <Col xs={24} sm={12} lg={6}>
+              <Card loading={loading}>
+                <Statistic title="Doanh thu tháng này" value={finance?.revenueThisMonth ?? 0}
+                  formatter={() => finance ? money(finance.revenueThisMonth) : '—'} valueStyle={{ color: '#1677ff' }} />
+              </Card>
+            </Col>
+            <Col xs={24} sm={12} lg={6}>
+              <Card loading={loading}>
+                <Statistic title="Công nợ chưa thu" value={finance?.totalDebt ?? 0}
+                  formatter={() => finance ? money(finance.totalDebt) : '—'} valueStyle={{ color: '#d48806' }} />
+              </Card>
+            </Col>
+            <Col xs={24} sm={12} lg={6}>
+              <Card loading={loading}>
+                <Statistic title="Tổng tiền đã hoàn" value={finance?.totalRefunded ?? 0}
+                  formatter={() => finance ? money(finance.totalRefunded) : '—'} valueStyle={{ color: '#722ed1' }} />
               </Card>
             </Col>
           </Row>

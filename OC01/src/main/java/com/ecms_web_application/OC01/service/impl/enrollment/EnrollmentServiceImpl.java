@@ -16,7 +16,6 @@ import com.ecms_web_application.OC01.dto.response.enrollment.AttendanceRecordRes
 import com.ecms_web_application.OC01.dto.response.enrollment.EnrollmentResponse;
 import com.ecms_web_application.OC01.dto.response.enrollment.EnrollmentStatusLogResponse;
 import com.ecms_web_application.OC01.dto.response.enrollment.EnrollmentSummaryResponse;
-import com.ecms_web_application.OC01.dto.response.enrollment.EnrollmentBatchActionResponse;
 import com.ecms_web_application.OC01.dto.request.request.RequestCreateRequest;
 import com.ecms_web_application.OC01.dto.response.enrollment.GradeReviewStatusResponse;
 import com.ecms_web_application.OC01.entity.request.Request;
@@ -42,13 +41,14 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.data.jpa.domain.Specification;
 import org.springframework.http.HttpStatus;
 import org.springframework.context.ApplicationEventPublisher;
+import com.ecms_web_application.OC01.event.EnrollmentCompletedEvent;
 import com.ecms_web_application.OC01.event.EnrollmentCreatedEvent;
+import com.ecms_web_application.OC01.event.EnrollmentStatusChangedEvent;
+import com.ecms_web_application.OC01.event.SessionAttendanceSavedEvent;
+import com.ecms_web_application.OC01.event.TransferInvoiceCreatedEvent;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
-import org.springframework.transaction.PlatformTransactionManager;
-import org.springframework.transaction.TransactionDefinition;
-import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 import org.apache.poi.ss.usermodel.Cell;
 import org.apache.poi.ss.usermodel.CellStyle;
@@ -64,6 +64,7 @@ import java.io.IOException;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneId;
 import java.util.*;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.course.CourseResource;
@@ -74,6 +75,7 @@ import java.util.stream.Collectors;
 @Service
 @RequiredArgsConstructor
 public class EnrollmentServiceImpl implements EnrollmentService {
+    private static final ZoneId VIETNAM = ZoneId.of("Asia/Ho_Chi_Minh");
     private static final List<EnrollmentStatus> SEAT_HOLDING_STATUSES = List.of(EnrollmentStatus.PENDING,
             EnrollmentStatus.ACTIVE);
     private static final String ATTENDANCE_AUDIT_ENTITY = "SESSION_ATTENDANCE";
@@ -98,7 +100,6 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     private final ProgressRepository progressRepository;
     private final com.ecms_web_application.OC01.service.ProgressCalculationService progressCalculationService;
     private final EntityManager entityManager;
-    private final PlatformTransactionManager transactionManager;
     private final ApplicationEventPublisher eventPublisher;
     private final RequestRepository requestRepository;
     private final RequestService requestService;
@@ -136,7 +137,8 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
         Long actorId = invoice.getConfirmedBy() != null ? invoice.getConfirmedBy() : invoice.getCreatedBy();
         return createEnrollment(invoice, course,
-                course.getStartDate() != null && !course.getStartDate().isAfter(LocalDate.now())
+                course.getStatus() == CourseStatus.ONGOING
+                        && course.getStartDate() != null && !course.getStartDate().isAfter(LocalDate.now(VIETNAM))
                         ? EnrollmentStatus.ACTIVE
                         : EnrollmentStatus.PENDING,
                 actorId, studentId);
@@ -398,11 +400,17 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     @Override
     @Transactional
     public EnrollmentResponse reserve(Long enrollmentId, ReserveEnrollmentRequest request) {
-        requireAdmin();
+        requireEnrollmentStateManager();
         Enrollment enrollment = getEnrollmentForUpdate(enrollmentId);
         requireOffline(enrollment);
-        if (enrollment.getStatus() != EnrollmentStatus.ACTIVE) {
-            throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ bảo lưu ghi danh đang ACTIVE");
+        if (enrollment.getStatus() != EnrollmentStatus.ACTIVE
+                && enrollment.getStatus() != EnrollmentStatus.PENDING) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ bảo lưu ghi danh đang PENDING hoặc ACTIVE");
+        }
+        Course course = lockAndGetCourse(enrollment.getCourseId());
+        if (enrollment.getStatus() == EnrollmentStatus.ACTIVE) {
+            ensureCourseOngoingForHoldAction(course, "bảo lưu học viên");
         }
         boolean alreadyReserved = statusLogRepository.findByEnrollmentIdOrderByChangedAtDesc(enrollmentId)
                 .stream().anyMatch(log -> log.getNewStatus() == EnrollmentStatus.RESERVED);
@@ -423,48 +431,107 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         return changeStatus(enrollment, EnrollmentStatus.RESERVED, request.getReason());
     }
 
-    @Override
-    @Transactional
-    public EnrollmentResponse resume(Long enrollmentId) {
-        requireAdmin();
-        Enrollment enrollment = getEnrollmentForUpdate(enrollmentId);
-        requireOffline(enrollment);
-        if (enrollment.getStatus() != EnrollmentStatus.RESERVED) {
-            throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ ghi danh RESERVED mới được quay lại học");
+    private void ensureCourseOngoingForHoldAction(Course course, String actionLabel) {
+        if (course.getStatus() != CourseStatus.ONGOING) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ " + actionLabel + " khi khóa học đang diễn ra");
         }
-        Course course = lockAndGetCourse(enrollment.getCourseId());
-        ensureSeatAvailable(course);
-        enrollment.setActualReturnDate(LocalDate.now());
-        enrollment.setHoldProcessedBy(SecurityUtils.requireCurrentAccountId());
-        return changeStatus(enrollment, EnrollmentStatus.ACTIVE, "Học viên quay lại sau bảo lưu");
     }
 
     @Override
     @Transactional
     public EnrollmentResponse terminate(Long enrollmentId, TerminateEnrollmentRequest request) {
-        requireAdmin();
+        requireEnrollmentStateManager();
         Enrollment enrollment = getEnrollmentForUpdate(enrollmentId);
         if (enrollment.getStatus() == EnrollmentStatus.TERMINATED
                 || enrollment.getStatus() == EnrollmentStatus.COMPLETED) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Ghi danh đã kết thúc vòng đời");
         }
-        enrollment.setTerminationReason(request.getReason().trim());
+        if (enrollment.getStatus() != EnrollmentStatus.ACTIVE
+                && enrollment.getStatus() != EnrollmentStatus.RESERVED) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ có thể chuyển ghi danh đang học hoặc bảo lưu sang nghỉ học");
+        }
+        String reason = request.getReason().trim();
+        if ("Chuyển khóa".equals(reason)) {
+            if (enrollment.getStatus() != EnrollmentStatus.RESERVED) {
+                throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ học viên đang bảo lưu mới được nghỉ học để chuyển khóa");
+            }
+            if (request.getTargetCourseId() == null) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng chọn khóa học nhận chuyển");
+            }
+            return terminateAndTransfer(enrollment, request.getTargetCourseId());
+        }
+        if (request.getTargetCourseId() != null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ chọn khóa mới khi lý do nghỉ học là Chuyển khóa");
+        }
+        enrollment.setTerminationReason(reason);
         enrollment.setTerminatedAt(LocalDateTime.now());
         enrollment.setTerminatedBy(SecurityUtils.requireCurrentAccountId());
-        return changeStatus(enrollment, EnrollmentStatus.TERMINATED, request.getReason());
+        return changeStatus(enrollment, EnrollmentStatus.TERMINATED, reason);
+    }
+
+    private EnrollmentResponse terminateAndTransfer(Enrollment source, Long targetCourseId) {
+        requireOffline(source);
+        if (source.getStudentId() == null) {
+            throw new ErrorHandler(HttpStatus.CONFLICT, "Ghi danh bảo lưu chưa liên kết với hồ sơ học viên");
+        }
+        if (targetCourseId.equals(source.getCourseId())) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Khóa nhận chuyển phải khác khóa đang bảo lưu");
+        }
+        Course target = lockAndGetCourse(targetCourseId);
+        if (target.getCourseType() != CourseType.OFFLINE
+                || (target.getStatus() != CourseStatus.PLANNED && target.getStatus() != CourseStatus.PUBLISHED
+                && target.getStatus() != CourseStatus.ONGOING)) {
+            throw new ErrorHandler(HttpStatus.CONFLICT, "Chọn một khóa OFFLINE tương đương đang nhận học viên");
+        }
+        if (enrollmentRepository.existsByCourseIdAndStudentIdAndStatusNot(
+                target.getId(), source.getStudentId(), EnrollmentStatus.TERMINATED)) {
+            throw new ErrorHandler(HttpStatus.CONFLICT, "Học viên đã có ghi danh còn hiệu lực trong khóa nhận chuyển");
+        }
+
+        Long actorId = SecurityUtils.requireCurrentAccountId();
+        LocalDateTime now = LocalDateTime.now();
+        Invoice zeroInvoice = new Invoice();
+        zeroInvoice.setInvoiceCode("INV-" + now.format(java.time.format.DateTimeFormatter.ofPattern("yyyyMMddHHmmss"))
+                + "-" + UUID.randomUUID().toString().substring(0, 8).toUpperCase(Locale.ROOT));
+        zeroInvoice.setType(InvoiceType.TUITION_PAYMENT);
+        zeroInvoice.setStudentId(source.getStudentId());
+        zeroInvoice.setCourseId(target.getId());
+        zeroInvoice.setAmount(BigDecimal.ZERO);
+        zeroInvoice.setStatus(InvoiceStatus.PAID);
+        zeroInvoice.setPaidAt(now);
+        zeroInvoice.setConfirmedBy(actorId);
+        zeroInvoice.setCreatedBy(actorId);
+        zeroInvoice.setReason("Hóa đơn 0đ do chuyển từ ghi danh #" + source.getId()
+                + " sang khóa " + target.getCode() + "; không thu thêm phí");
+        zeroInvoice = invoiceRepository.save(zeroInvoice);
+        eventPublisher.publishEvent(new TransferInvoiceCreatedEvent(zeroInvoice.getId()));
+
+        EnrollmentStatus targetStatus = target.getStatus() == CourseStatus.ONGOING
+                ? EnrollmentStatus.ACTIVE : EnrollmentStatus.PENDING;
+        createEnrollment(zeroInvoice, target, targetStatus, actorId, source.getStudentId());
+
+        String terminationReason = "Chuyển khóa sang " + target.getCode()
+                + " (hóa đơn 0đ " + zeroInvoice.getInvoiceCode() + ")";
+        source.setTerminationReason(terminationReason);
+        source.setTerminatedAt(now);
+        source.setTerminatedBy(actorId);
+        return changeStatus(source, EnrollmentStatus.TERMINATED, terminationReason);
     }
 
     @Override
     @Transactional
-    public void terminateForFullRefund(Long invoiceId, Long actorId, String reason) {
+    public void terminateForRefund(Long invoiceId, Long actorId, String reason) {
         Enrollment enrollment = enrollmentRepository.findByInvoiceId(invoiceId).orElse(null);
         if (enrollment == null) {
             return;
         }
-        // Ghi danh đã kết thúc vòng đời thì giữ nguyên lịch sử, không ghi đè trạng
-        // thái.
-        if (enrollment.getStatus() == EnrollmentStatus.TERMINATED
-                || enrollment.getStatus() == EnrollmentStatus.COMPLETED) {
+        // Hoàn tiền toàn phần hoặc một phần đều kết thúc các ghi danh PENDING/ACTIVE/RESERVED.
+        // TERMINATED và COMPLETED là trạng thái cuối, giữ nguyên lịch sử.
+        if (enrollment.getStatus() != EnrollmentStatus.PENDING
+                && enrollment.getStatus() != EnrollmentStatus.ACTIVE
+                && enrollment.getStatus() != EnrollmentStatus.RESERVED) {
             return;
         }
         EnrollmentStatus oldStatus = enrollment.getStatus();
@@ -476,6 +543,8 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         enrollment.setUpdatedBy(actorId);
         Enrollment saved = enrollmentRepository.save(enrollment);
         saveStatusLog(saved.getId(), oldStatus, EnrollmentStatus.TERMINATED, reason, actorId);
+        eventPublisher.publishEvent(new EnrollmentStatusChangedEvent(
+                saved.getId(), oldStatus, EnrollmentStatus.TERMINATED, reason, actorId));
     }
 
     @Override
@@ -525,32 +594,6 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         enrollment.setCompletionResult(null);
         return changeStatus(enrollment, EnrollmentStatus.ACTIVE,
                 "Hoàn tác xét hoàn thành: " + request.reason().trim());
-    }
-
-    @Override
-    @Transactional
-    public EnrollmentBatchActionResponse completeBatch(Long courseId, List<Long> enrollmentIds, CompletionResult result) {
-        if (courseId == null || enrollmentIds == null || enrollmentIds.isEmpty() || enrollmentIds.size() > 100) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Mỗi lần cần chọn từ 1 đến 100 học viên trong một khóa");
-        }
-        requireInstructorCourseManager(courseId, "Chỉ giảng viên phụ trách mới được xét hoàn thành khóa học này");
-
-        TransactionTemplate transaction = new TransactionTemplate(transactionManager);
-        transaction.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
-        List<EnrollmentBatchActionResponse.Item> results = new ArrayList<>();
-        Set<Long> uniqueEnrollmentIds = new LinkedHashSet<>(enrollmentIds);
-        int completed = 0;
-        for (Long enrollmentId : uniqueEnrollmentIds) {
-            try {
-                transaction.execute(status -> completeEnrollment(enrollmentId, courseId, result));
-                results.add(new EnrollmentBatchActionResponse.Item(enrollmentId, true, "Đã hoàn thành"));
-                completed++;
-            } catch (Exception ex) {
-                results.add(new EnrollmentBatchActionResponse.Item(enrollmentId, false,
-                        ex.getMessage() != null ? ex.getMessage() : "Không thể hoàn thành"));
-            }
-        }
-        return new EnrollmentBatchActionResponse(completed, results.size() - completed, results);
     }
 
     @Override
@@ -797,8 +840,10 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         enrollment.setCompletedAt(LocalDateTime.now());
         enrollment.setCompletedBy(SecurityUtils.requireCurrentAccountId());
         enrollment.setCompletionResult(result);
-        return changeStatus(enrollment, EnrollmentStatus.COMPLETED,
+        EnrollmentResponse completed = changeStatus(enrollment, EnrollmentStatus.COMPLETED,
                 result == CompletionResult.PASSED ? "Hoàn thành khóa học (Đạt)" : "Hoàn thành khóa học (Không đạt)");
+        eventPublisher.publishEvent(new EnrollmentCompletedEvent(enrollment.getId(), result));
+        return completed;
     }
 
     /**
@@ -847,6 +892,13 @@ public class EnrollmentServiceImpl implements EnrollmentService {
                 .map(leave -> extractPayloadEnrollmentId(leave.getPayload()))
                 .filter(Objects::nonNull)
                 .collect(Collectors.toSet());
+        Set<Long> pendingLeaveEnrollmentIds = requestRepository
+                .findAllByRequestTypeAndTargetEntityTypeAndTargetEntityIdAndStatus(
+                        RequestType.LEAVE_FEEDBACK, "SESSION", sessionId, RequestStatus.PENDING)
+                .stream()
+                .map(leave -> extractPayloadEnrollmentId(leave.getPayload()))
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
 
         Long actorId = SecurityUtils.requireCurrentAccountId();
         Map<Long, AttendanceRecord> recordsByEnrollment = existingRecords.stream()
@@ -864,6 +916,10 @@ public class EnrollmentServiceImpl implements EnrollmentService {
             }
 
             AttendanceStatus status = submitted.getStatus();
+            if (status == AttendanceStatus.EXCUSED && !approvedLeaveEnrollmentIds.contains(enrollmentId)) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Chỉ có thể điểm danh vắng có phép khi đơn xin nghỉ của học viên đã được duyệt.");
+            }
             String newNote = submitted.getNote() == null || submitted.getNote().isBlank()
                     ? null
                     : submitted.getNote().trim();
@@ -878,6 +934,12 @@ public class EnrollmentServiceImpl implements EnrollmentService {
             String oldNote = isNew ? null : record.getNote();
             boolean changed = !Objects.equals(oldStatus, status.name())
                     || !Objects.equals(oldNote, newNote);
+            if (status == AttendanceStatus.ABSENT
+                    && !AttendanceStatus.ABSENT.name().equals(oldStatus)
+                    && pendingLeaveEnrollmentIds.contains(enrollmentId)) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Đơn xin nghỉ đang chờ duyệt — hãy duyệt hoặc từ chối đơn để cập nhật trạng thái vắng.");
+            }
             if (changed && !Objects.equals(oldStatus, status.name())
                     && approvedLeaveEnrollmentIds.contains(enrollmentId)) {
                 throw new ErrorHandler(HttpStatus.CONFLICT,
@@ -910,6 +972,13 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         }
         if (!toSave.isEmpty()) {
             attendanceRepository.saveAll(toSave);
+            Map<Long, AttendanceStatus> notifiedStatuses = toSave.stream()
+                    .filter(record -> record.getStatus() != AttendanceStatus.NOT_MARKED)
+                    .collect(Collectors.toMap(AttendanceRecord::getEnrollmentId, AttendanceRecord::getStatus));
+            if (!notifiedStatuses.isEmpty()) {
+                eventPublisher.publishEvent(new SessionAttendanceSavedEvent(
+                        session.getId(), courseId, notifiedStatuses));
+            }
         }
         return buildSessionAttendance(session);
     }
@@ -1290,7 +1359,11 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     private boolean isEnrollmentApplicableForSession(Enrollment enrollment, Session session) {
         boolean joinedBeforeEnd = enrollment.getEnrolledAt() == null
                 || !enrollment.getEnrolledAt().isAfter(session.getEndTime());
-        return joinedBeforeEnd && !isEnrollmentOnHoldForSession(enrollment, session);
+        boolean beforeTermination = enrollment.getStatus() != EnrollmentStatus.TERMINATED
+                || enrollment.getTerminatedAt() == null
+                || session.getStartTime() == null
+                || !session.getStartTime().isAfter(enrollment.getTerminatedAt());
+        return joinedBeforeEnd && beforeTermination && !isEnrollmentOnHoldForSession(enrollment, session);
     }
 
     private void requireOfflineCourse(Session session) {
@@ -1563,13 +1636,20 @@ public class EnrollmentServiceImpl implements EnrollmentService {
 
     private EnrollmentResponse changeStatus(Enrollment enrollment, EnrollmentStatus newStatus, String reason) {
         EnrollmentStatus oldStatus = enrollment.getStatus();
+        if (oldStatus == EnrollmentStatus.RESERVED && newStatus != EnrollmentStatus.TERMINATED) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Ghi danh đã bảo lưu không thể thay đổi trạng thái");
+        }
         if (oldStatus == newStatus) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Ghi danh đã ở trạng thái này");
         }
         enrollment.setStatus(newStatus);
         touch(enrollment);
         Enrollment saved = enrollmentRepository.save(enrollment);
-        saveStatusLog(saved.getId(), oldStatus, newStatus, reason, SecurityUtils.requireCurrentAccountId());
+        Long changedBy = SecurityUtils.requireCurrentAccountId();
+        saveStatusLog(saved.getId(), oldStatus, newStatus, reason, changedBy);
+        eventPublisher.publishEvent(new EnrollmentStatusChangedEvent(
+                saved.getId(), oldStatus, newStatus, reason, changedBy));
         return response(saved);
     }
 
@@ -1792,6 +1872,13 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     private void requireAdmin() {
         if (!SecurityUtils.hasRole("ADMIN")) {
             throw new ErrorHandler(HttpStatus.FORBIDDEN, "Thao tác này chỉ dành cho nhân viên học vụ");
+        }
+    }
+
+    private void requireEnrollmentStateManager() {
+        if (!SecurityUtils.hasRole("ADMIN") && !SecurityUtils.hasRole("ACADEMIC_ADMIN")) {
+            throw new ErrorHandler(HttpStatus.FORBIDDEN,
+                    "Chỉ ADMIN hoặc ACADEMIC_ADMIN được chỉnh sửa trạng thái ghi danh");
         }
     }
 

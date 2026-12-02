@@ -529,12 +529,6 @@
     },
     {
         "method": "POST",
-        "path": "/api/enrollments/{enrollmentId}/resume",
-        "module": "enrollment",
-        "description": "Khôi phục ghi danh"
-    },
-    {
-        "method": "POST",
         "path": "/api/enrollments/{enrollmentId}/terminate",
         "module": "enrollment",
         "description": "Kết thúc ghi danh"
@@ -550,12 +544,6 @@
         "path": "/api/enrollments/{enrollmentId}/complete",
         "module": "enrollment",
         "description": "Xét hoàn thành khóa học"
-    },
-    {
-        "method": "POST",
-        "path": "/api/enrollments/complete/bulk",
-        "module": "enrollment",
-        "description": "Xét hoàn thành hàng loạt học viên trong khóa"
     },
     {
         "method": "POST",

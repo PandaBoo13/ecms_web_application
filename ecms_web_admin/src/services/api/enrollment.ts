@@ -6,7 +6,6 @@ import type {
   AttendanceMatrixResponse,
   AttendanceRecordResponse,
   AttendanceStatus,
-  EnrollmentBatchActionResponse,
   GradeReviewStatusResponse,
   FinalScoreImportResponse,
   EnrollmentResponse,
@@ -27,8 +26,6 @@ export const enrollmentApi = {
     (await api.get<RequestResponse<EnrollmentResponse>>(API_ENDPOINT.ENROLLMENT_DETAIL(id))).data.data,
   reserve: async (id: number, body: HoldRequest) =>
     (await api.post<RequestResponse<EnrollmentResponse>>(API_ENDPOINT.ENROLLMENT_RESERVE(id), body)).data.data,
-  resume: async (id: number) =>
-    (await api.post<RequestResponse<EnrollmentResponse>>(API_ENDPOINT.ENROLLMENT_RESUME(id))).data.data,
   terminate: async (id: number, body: ReasonRequest) =>
     (await api.post<RequestResponse<EnrollmentResponse>>(API_ENDPOINT.ENROLLMENT_TERMINATE(id), body)).data.data,
   recordFinalScore: async (id: number, body: FinalScoreRequest) =>
@@ -37,10 +34,6 @@ export const enrollmentApi = {
     (await api.post<RequestResponse<EnrollmentResponse>>(API_ENDPOINT.ENROLLMENT_COMPLETE(id), { result })).data.data,
   reopenCompletion: async (id: number, body: ReasonRequest) =>
     (await api.post<RequestResponse<EnrollmentResponse>>(API_ENDPOINT.ENROLLMENT_REOPEN_COMPLETION(id), body)).data.data,
-  completeBatch: async (courseId: number, enrollmentIds: number[], result: 'PASSED' | 'FAILED') =>
-    (await api.post<RequestResponse<EnrollmentBatchActionResponse>>(
-      API_ENDPOINT.ENROLLMENT_COMPLETE_BULK, { courseId, enrollmentIds, result },
-    )).data.data,
   exportCourseRoster: async (courseId: number) =>
     (await api.get<Blob>(API_ENDPOINT.ENROLLMENT_COURSE_ROSTER_EXPORT(courseId), { responseType: 'blob' })).data,
   importFinalScores: async (courseId: number, file: File) => {

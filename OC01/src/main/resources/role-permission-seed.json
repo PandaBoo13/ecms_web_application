@@ -71,7 +71,6 @@
     "PUT:/api/enrollments/{enrollmentId}/final-score",
     "POST:/api/enrollments/{enrollmentId}/complete",
     "POST:/api/enrollments/{enrollmentId}/reopen-completion",
-    "POST:/api/enrollments/complete/bulk",
     "GET:/api/enrollments/course/{courseId}/roster/export",
     "POST:/api/enrollments/course/{courseId}/final-scores/import",
     "GET:/api/enrollments/course/{courseId}/grade-review-status",

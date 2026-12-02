@@ -40,9 +40,8 @@ const NotificationDropdown = () => {
   const resolveTargetUrl = useCallback(
     (item: NotificationResponse): string | null => {
       const extra = (item.extraData || {}) as Record<string, unknown>;
-      if (typeof extra.targetUrl === 'string' && extra.targetUrl) {
-        return extra.targetUrl;
-      }
+      const direct = extra.targetUrl ?? extra.url;
+      if (typeof direct === 'string' && direct) return direct;
 
       const authUser = user as {
         role?: string;
@@ -64,16 +63,23 @@ const NotificationDropdown = () => {
       const refType = item.referenceType?.toUpperCase();
       const refId = item.referenceId ?? (extra.courseId as number | undefined);
 
+      // Học viên: điều hướng theo luồng enrollment/tuition
+      if (refType === 'ENROLLMENT') return '/student/courses';
+      if (refType === 'INVOICE') return '/student/tuition';
+
       if (refType === 'COURSE' && refId) {
         if (isAdmin) return `/admin/courses/${refId}`;
         if (isInstructor) return `/instructor/courses/${refId}`;
         return `/courses/${refId}`;
       }
 
-      if (refType === 'SESSION' && extra.courseId) {
+      if (refType === 'SESSION') {
         const query = item.notificationType === 'SESSION_RESCHEDULED' ? '?tab=sessions' : '';
-        if (isAdmin) return `/admin/courses/${extra.courseId}${query}`;
-        if (isInstructor) return `/instructor/courses/${extra.courseId}${query}`;
+        if (extra.courseId) {
+          if (isAdmin) return `/admin/courses/${extra.courseId}${query}`;
+          if (isInstructor) return `/instructor/courses/${extra.courseId}${query}`;
+        }
+        return '/student/grades';
       }
 
       if (refType === 'REQUEST') {
@@ -83,6 +89,7 @@ const NotificationDropdown = () => {
         }
         if (isAdmin) return '/admin/requests';
         if (isInstructor) return '/instructor/requests';
+        return '/student/schedule';
       }
 
       return null;
