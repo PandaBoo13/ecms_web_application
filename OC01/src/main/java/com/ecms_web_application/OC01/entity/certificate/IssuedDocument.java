@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
+
 import java.time.LocalDateTime;
 import java.util.Map;
 
@@ -18,8 +19,9 @@ public class IssuedDocument {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
+    /** CERTIFICATE hoặc TRANSCRIPT */
     @Column(name = "document_kind", nullable = false, length = 20)
-    private String documentKind; // CERTIFICATE | TRANSCRIPT
+    private String documentKind;
 
     @Column(name = "document_no", nullable = false, unique = true, length = 50)
     private String documentNo;
@@ -36,7 +38,7 @@ public class IssuedDocument {
     @Column(name = "course_id", nullable = false)
     private Long courseId;
 
-    @Column(name = "issued_at", nullable = false, updatable = false)
+    @Column(name = "issued_at", nullable = false)
     private LocalDateTime issuedAt;
 
     @Column(name = "issued_by")
@@ -45,8 +47,9 @@ public class IssuedDocument {
     @Column(name = "expires_at")
     private LocalDateTime expiresAt;
 
+    /** ISSUED hoặc REVOKED */
     @Column(name = "status", nullable = false, length = 20)
-    private String status = "ISSUED"; // ISSUED | REVOKED
+    private String status = "ISSUED";
 
     @Column(name = "pdf_url", length = 500)
     private String pdfUrl;
@@ -71,16 +74,16 @@ public class IssuedDocument {
     @Column(name = "overall_result", length = 20)
     private String overallResult;
 
-    @Column(name = "template_html", columnDefinition = "TEXT")
+    @Column(name = "template_html", columnDefinition = "text")
     private String templateHtml;
 
-    @Column(name = "template_css", columnDefinition = "TEXT")
+    @Column(name = "template_css", columnDefinition = "text")
     private String templateCss;
 
     @Column(name = "revoked_at")
     private LocalDateTime revokedAt;
 
-    @Column(name = "revoked_reason", columnDefinition = "TEXT")
+    @Column(name = "revoked_reason", columnDefinition = "text")
     private String revokedReason;
 
     @Column(name = "revoked_by")
@@ -91,8 +94,9 @@ public class IssuedDocument {
 
     @PrePersist
     void onCreate() {
-        if (issuedAt == null) issuedAt = LocalDateTime.now();
-        if (createdAt == null) createdAt = LocalDateTime.now();
-        if (status == null) status = "ISSUED";
+        LocalDateTime now = LocalDateTime.now();
+        if (this.issuedAt == null) this.issuedAt = now;
+        if (this.createdAt == null) this.createdAt = now;
+        if (this.status == null) this.status = "ISSUED";
     }
 }

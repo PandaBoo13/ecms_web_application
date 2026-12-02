@@ -5,13 +5,18 @@ import com.ecms_web_application.OC01.dto.response.course.*;
 import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.entity.course.*;
 import com.ecms_web_application.OC01.entity.enums.ResourceStatus;
+import com.ecms_web_application.OC01.repository.CertificateTypeRepository;
+import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
 import java.util.List;
 
 @Component
+@RequiredArgsConstructor
 public class CourseModuleMapper {
+
+    private final CertificateTypeRepository certificateTypeRepository;
 
     // ============================================================
     // 0. COURSE (Gộp từ CourseMapper cũ)
@@ -82,6 +87,17 @@ public class CourseModuleMapper {
         r.setLearningMode(c.getLearningMode());
         r.setAllowedRoomIds(c.getAllowedRoomIds());
         r.setTotalSessionsExpected(c.getTotalSessionsExpected());
+
+        // Map thông tin chứng chỉ
+        r.setCertificateTypeId(c.getCertificateTypeId());
+        r.setCertificateConfig(c.getCertificateConfig());
+        if (c.getCertificateTypeId() != null) {
+            certificateTypeRepository.findById(c.getCertificateTypeId()).ifPresent(certType -> {
+                r.setCertificateTypeCode(certType.getCode());
+                r.setCertificateTypeName(certType.getName());
+            });
+        }
+
         r.setCreatedAt(c.getCreatedAt());
         r.setUpdatedAt(c.getUpdatedAt());
     }
