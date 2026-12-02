@@ -104,9 +104,9 @@ public class LeaveFeedbackHandler implements RequestHandler {
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND,
                         "Ghi danh không tồn tại"));
         requireEnrollmentBelongsToSession(enrollment, session);
-        if (enrollment.getStatus() == EnrollmentStatus.TERMINATED) {
+        if (enrollment.getStatus() != EnrollmentStatus.ACTIVE) {
             throw new ErrorHandler(HttpStatus.CONFLICT,
-                    "Ghi danh đã kết thúc — không thể xin nghỉ");
+                    "Chỉ học viên đang học mới có thể tạo đơn xin nghỉ phép");
         }
 
         if (SecurityUtils.hasRole("STUDENT")) {

@@ -57,6 +57,7 @@ const CreateInvoiceFromLeadModal = ({ open, lead, course, onCancel, onCreated }:
   const [submitting, setSubmitting] = useState(false);
 
   const method = Form.useWatch('paymentMethod', form) as 'CASH' | 'BANK_TRANSFER' | undefined;
+  const isExistingStudent = Boolean(lead?.studentId || lead?.matchedStudentId);
 
   const unavailableReason = !course
     ? 'Không tìm thấy thông tin khóa học của Lead. Vui lòng kiểm tra lại khóa học đã chọn.'
@@ -89,7 +90,7 @@ const CreateInvoiceFromLeadModal = ({ open, lead, course, onCancel, onCreated }:
       await tuitionApi.createFromLead({
         leadId: lead.id,
         paymentMethod,
-        email: paymentMethod === 'BANK_TRANSFER' ? (values.email as string | undefined) : undefined,
+        email: paymentMethod === 'BANK_TRANSFER' && !isExistingStudent ? lead.email : undefined,
         proofUrl: paymentMethod === 'CASH' ? (values.proofUrl as string | undefined) : undefined,
       });
 
@@ -177,7 +178,7 @@ const CreateInvoiceFromLeadModal = ({ open, lead, course, onCancel, onCreated }:
                         Chuyển khoản qua VNPAY
                       </div>
                       <div style={{ fontSize: 12, color: '#64748b', marginTop: 3 }}>
-                        Gửi link thanh toán qua email, hóa đơn có hạn 24 giờ.
+                        Học viên cũ thanh toán trong mục Hóa đơn; khách hàng mới nhận link qua email.
                       </div>
                     </div>
                   </Radio>
@@ -198,21 +199,35 @@ const CreateInvoiceFromLeadModal = ({ open, lead, course, onCancel, onCreated }:
 
             {method === 'BANK_TRANSFER' && (
               <>
-                <Form.Item
-                  name="email"
-                  label="Email nhận link thanh toán"
-                  rules={[
-                    { required: true, message: 'Vui lòng nhập email nhận link' },
-                    { type: 'email', message: 'Email không hợp lệ' },
-                  ]}
-                >
-                  <Input prefix={<MailOutlined style={{ color: '#94a3b8' }} />} placeholder="email@example.com" />
-                </Form.Item>
-                <Alert
-                  type="info"
-                  showIcon
-                  message="Hóa đơn có hạn thanh toán 24 giờ kể từ khi tạo. Hệ thống gửi email kèm link thanh toán VNPAY cho người nộp."
-                />
+                {isExistingStudent ? (
+                  <Alert
+                    type="info"
+                    showIcon
+                    message="Hóa đơn sẽ xuất hiện trong mục Hóa đơn của học viên. Hệ thống không gửi email link thanh toán."
+                  />
+                ) : (
+                  <>
+                    <Form.Item
+                      name="email"
+                      label="Email nhận link thanh toán"
+                      rules={[
+                        { required: true, message: 'Lead chưa có email. Hãy cập nhật hồ sơ Lead trước khi tạo hóa đơn chuyển khoản.' },
+                        { type: 'email', message: 'Email không hợp lệ' },
+                      ]}
+                    >
+                      <Input
+                        prefix={<MailOutlined style={{ color: '#94a3b8' }} />}
+                        placeholder="email@example.com"
+                        readOnly
+                      />
+                    </Form.Item>
+                    <Alert
+                      type="info"
+                      showIcon
+                      message="Hóa đơn có hạn thanh toán 24 giờ kể từ khi tạo. Hệ thống gửi email kèm link thanh toán VNPAY cho người nộp."
+                    />
+                  </>
+                )}
               </>
             )}
 

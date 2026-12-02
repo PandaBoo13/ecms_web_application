@@ -60,7 +60,8 @@ public class EnrollmentAccountProvisioningListener {
             Invoice invoice = invoiceRepository.findById(enrollment.getInvoiceId()).orElse(null);
             boolean paymentEmailIncludesEnrollment = invoice != null
                     && invoice.getType() == InvoiceType.TUITION_PAYMENT
-                    && invoice.getStatus() == InvoiceStatus.PAID;
+                    && invoice.getStatus() == InvoiceStatus.PAID
+                    && (invoice.getReason() == null || !invoice.getReason().startsWith("Hóa đơn 0đ do chuyển"));
 
             Course course = courseRepository.findById(enrollment.getCourseId()).orElse(null);
             String courseTitle = course != null ? course.getTitle() : "Khóa học #" + enrollment.getCourseId();

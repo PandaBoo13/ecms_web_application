@@ -255,11 +255,9 @@ export const API_ENDPOINT = {
   ENROLLMENT_ATTENDANCE_HISTORY: (id: number) => `/api/enrollments/${id}/attendance`,
   ENROLLMENT_STATUS_HISTORY: (id: number) => `/api/enrollments/${id}/status-history`,
   ENROLLMENT_RESERVE: (id: number) => `/api/enrollments/${id}/reserve`,
-  ENROLLMENT_RESUME: (id: number) => `/api/enrollments/${id}/resume`,
   ENROLLMENT_TERMINATE: (id: number) => `/api/enrollments/${id}/terminate`,
   ENROLLMENT_FINAL_SCORE: (id: number) => `/api/enrollments/${id}/final-score`,
   ENROLLMENT_COMPLETE: (id: number) => `/api/enrollments/${id}/complete`,
-  ENROLLMENT_COMPLETE_BULK: '/api/enrollments/complete/bulk',
 
   // ══════════════════════════════════════════════════════════════
   // AI AGENT

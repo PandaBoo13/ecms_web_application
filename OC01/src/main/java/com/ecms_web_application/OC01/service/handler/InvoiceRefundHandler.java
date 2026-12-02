@@ -47,6 +47,8 @@ public class InvoiceRefundHandler implements RequestHandler {
     public void onApprove(Request request, RequestReviewRequest review) {
         // Phê duyệt yêu cầu hoàn tiền; việc hoàn tiền thủ công và ghi nhận chứng từ
         // được thực hiện ở bước riêng sau khi được duyệt.
+        tuitionService.validateRefundApprovalRequest(
+                request.getTargetEntityId(), toApprovalRequest(request.getPayload()));
         log.info("[InvoiceRefundHandler] Đã phê duyệt yêu cầu hoàn tiền {} cho hóa đơn {}",
                 request.getRequestCode(), request.getTargetEntityId());
     }

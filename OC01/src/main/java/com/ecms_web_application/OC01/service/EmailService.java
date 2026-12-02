@@ -1,6 +1,7 @@
 package com.ecms_web_application.OC01.service;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
 
 /**
  * Service gửi email giao dịch.
@@ -16,6 +17,10 @@ public interface EmailService {
     /** Gửi thông báo gia hạn hóa đơn học phí cho khách và kèm link thanh toán mới. */
     void sendTuitionInvoiceExtendedEmail(String to, String fullName, String invoiceCode, String courseTitle,
                                          java.math.BigDecimal amount, LocalDateTime dueAt, String paymentLink);
+
+    /** Gửi thông báo hóa đơn học phí đã bị hủy cho người nộp. */
+    void sendTuitionInvoiceCancelledEmail(String to, String fullName, String invoiceCode, String courseTitle,
+                                          java.math.BigDecimal amount, String reason);
 
     /** Gửi hóa đơn và, nếu đã tạo ghi danh, xác nhận ghi danh trong cùng email.
      *  @param temporaryPassword mật khẩu tạm của tài khoản vừa được cấp (null nếu khách đã có tài khoản). */
@@ -33,4 +38,10 @@ public interface EmailService {
 
     void sendStudentAccountCredentialsEmail(String to, String fullName, String studentCode, String password, String courseName, String loginUrl);
     void sendEnrollmentNotificationEmail(String to, String fullName, String studentCode, String courseName, String loginUrl);
+    /** Gửi nhắc học viên khi thời hạn bảo lưu đã kết thúc. */
+    void sendEnrollmentHoldExpiredEmail(String to, String fullName, String courseName, LocalDate holdEndDate);
+
+    /** Xác nhận hồ sơ bảo lưu khóa học được Admin/Academic Admin ghi nhận thành công. */
+    void sendEnrollmentReservedEmail(String to, String fullName, String courseName,
+                                     LocalDate holdStartDate, LocalDate holdEndDate, String reason);
 }

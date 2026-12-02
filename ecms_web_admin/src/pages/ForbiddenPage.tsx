@@ -14,6 +14,8 @@ const ForbiddenPage = () => {
       navigate('/instructor/dashboard', { replace: true });
     } else if (isConsultant() || user?.roleCode === ROLE.LEAD || user?.roleCode === ROLE.CONSULTANT) {
       navigate('/admin/leads', { replace: true });
+    } else if (user?.roleCode === ROLE.ACCOUNTANT) {
+      navigate('/admin/tuition', { replace: true });
     } else {
       navigate('/login', { replace: true });
     }

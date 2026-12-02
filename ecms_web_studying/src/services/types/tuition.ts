@@ -9,6 +9,9 @@ export interface OnlineCheckoutContact {
 export interface InvoiceResponse {
   invoiceId: number;
   invoiceCode: string;
+  type: 'TUITION_PAYMENT' | 'REFUND';
+  originalInvoiceId?: number | null;
+  originalInvoiceCode?: string | null;
   courseTitle?: string | null;
   courseType?: 'ONLINE' | 'OFFLINE' | null;
   courseId: number;

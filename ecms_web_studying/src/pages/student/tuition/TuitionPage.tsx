@@ -68,17 +68,29 @@ export default function TuitionPage() {
   };
 
   const invoiceColumns: ColumnsType<InvoiceResponse> = [
-    { title: 'Mã hóa đơn', dataIndex: 'invoiceCode', render: (value: string) => <Text strong>{value}</Text> },
+    { title: 'Mã chứng từ', dataIndex: 'invoiceCode', render: (value: string, row: InvoiceResponse) => <Space direction="vertical" size={0}>
+      <Text strong>{value}</Text>
+      {row.type === 'REFUND' && row.originalInvoiceCode && <Text type="secondary">Hoàn cho {row.originalInvoiceCode}</Text>}
+    </Space> },
+    { title: 'Loại', dataIndex: 'type', render: (value: InvoiceResponse['type']) => value === 'REFUND'
+      ? <Tag color="volcano">Chứng từ hoàn tiền</Tag>
+      : <Tag color="blue">Hóa đơn học phí</Tag> },
     { title: 'Khóa học', dataIndex: 'courseTitle', render: (value: string | null | undefined, row: InvoiceResponse) => value || `#${row.courseId}` },
-    { title: 'Số tiền', dataIndex: 'amount', render: (value: number) => `${Number(value).toLocaleString('vi-VN')} ₫` },
-    { title: 'Ngày tạo', dataIndex: 'createdAt', render: (value: string) => dayjs(value).format('DD/MM/YYYY HH:mm') },
+    { title: 'Số tiền', dataIndex: 'amount', render: (value: number, row: InvoiceResponse) => <Text type={row.type === 'REFUND' ? 'danger' : undefined}>
+      {row.type === 'REFUND' ? 'Hoàn ' : ''}{Number(value).toLocaleString('vi-VN')} ₫
+    </Text> },
+    { title: 'Ngày', dataIndex: 'createdAt', render: (value: string, row: InvoiceResponse) =>
+      dayjs(row.type === 'REFUND' ? row.paidAt || value : value).format('DD/MM/YYYY HH:mm') },
     { title: 'Hạn thanh toán', dataIndex: 'dueAt', render: (value?: string) => value ? dayjs(value).format('DD/MM/YYYY HH:mm') : '—' },
-    { title: 'Thanh toán', dataIndex: 'paymentMethod', render: (value?: keyof typeof paymentMethodLabels | null) => value ? paymentMethodLabels[value] : '—' },
+    { title: 'Phương thức', dataIndex: 'paymentMethod', render: (value: keyof typeof paymentMethodLabels | null | undefined, row: InvoiceResponse) =>
+      value ? `${row.type === 'REFUND' ? 'Hoàn tiền: ' : ''}${paymentMethodLabels[value]}` : '—' },
     {
       title: 'Trạng thái',
       dataIndex: 'status',
       render: (value: keyof typeof invoiceColors, row: InvoiceResponse) => <Space direction="vertical" size={0}>
-        <Tag color={invoiceColors[value]}>{statusLabels[value]}</Tag>
+        <Tag color={row.type === 'REFUND' && value === 'PAID' ? 'volcano' : invoiceColors[value]}>
+          {row.type === 'REFUND' && value === 'PAID' ? 'Đã hoàn tiền' : statusLabels[value]}
+        </Tag>
         {value === 'CANCELLED' && row.reason && <Text type="secondary" style={{ maxWidth: 190, whiteSpace: 'normal' }}>
           Lý do: {row.reason}
         </Text>}
@@ -88,7 +100,7 @@ export default function TuitionPage() {
       title: 'Thao tác',
       key: 'action',
       render: (_: unknown, row: InvoiceResponse) => <Space wrap>
-        {row.status === 'PENDING' && (
+        {row.type === 'TUITION_PAYMENT' && row.status === 'PENDING' && (
           <Button
             type="primary"
             size="small"
@@ -100,7 +112,10 @@ export default function TuitionPage() {
             Thanh toán VNPAY
           </Button>
         )}
-        {row.status === 'PAID' && (
+        {row.type === 'REFUND' && <Text type="secondary">
+          Hoàn tiền cho hóa đơn {row.originalInvoiceCode || 'gốc'}
+        </Text>}
+        {row.type === 'TUITION_PAYMENT' && row.status === 'PAID' && (
           <Button
             size="small"
             icon={<PlayCircleOutlined />}
@@ -110,12 +125,12 @@ export default function TuitionPage() {
             Vào học ngay
           </Button>
         )}
-        {row.status === 'OVERDUE' && row.courseType === 'ONLINE' && <Button type="primary" size="small"
+        {row.type === 'TUITION_PAYMENT' && row.status === 'OVERDUE' && row.courseType === 'ONLINE' && <Button type="primary" size="small"
           onClick={() => void payInvoice(row)}>Tiếp tục thanh toán</Button>}
-        {row.status === 'OVERDUE' && row.courseType === 'OFFLINE' && <Text type="secondary">
+        {row.type === 'TUITION_PAYMENT' && row.status === 'OVERDUE' && row.courseType === 'OFFLINE' && <Text type="secondary">
           Quá hạn — vui lòng liên hệ trung tâm để được hỗ trợ.
         </Text>}
-        {row.status === 'CANCELLED' && <Tooltip title={row.reason ? `Lý do hủy: ${row.reason}` : 'Hóa đơn đã bị hủy, vui lòng liên hệ trung tâm nếu cần hỗ trợ.'}>
+        {row.type === 'TUITION_PAYMENT' && row.status === 'CANCELLED' && <Tooltip title={row.reason ? `Lý do hủy: ${row.reason}` : 'Hóa đơn đã bị hủy, vui lòng liên hệ trung tâm nếu cần hỗ trợ.'}>
           <Text type="secondary">Không thể thanh toán</Text>
         </Tooltip>}
         <Button size="small" icon={<FilePdfOutlined />} onClick={() => {

@@ -1023,6 +1023,9 @@ public class CourseServiceImpl implements CourseService {
             String courseType = row.length > 8 && row[8] != null
                     ? row[8].toString()
                     : null;
+            LocalDate holdEndDate = row.length > 9 && row[9] != null
+                    ? LocalDate.parse(row[9].toString())
+                    : null;
 
             return EnrolledCourseResponse.builder()
                     .enrollmentId(enrollmentId)
@@ -1034,6 +1037,7 @@ public class CourseServiceImpl implements CourseService {
                     .enrolledAt(enrolledAt)
                     .progressPercentage(progressPercentage)
                     .courseType(courseType)
+                    .holdEndDate(holdEndDate)
                     .build();
         }).toList();
     }

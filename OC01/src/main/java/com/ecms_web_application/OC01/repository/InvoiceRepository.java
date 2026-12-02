@@ -14,6 +14,7 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
+import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -40,8 +41,33 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
     long countEffectiveTuitionInvoicesByCourse(@Param("courseId") Long courseId,
             @Param("type") InvoiceType type, @Param("pending") InvoiceStatus pending,
             @Param("paid") InvoiceStatus paid, @Param("refundType") InvoiceType refundType,
-            @Param("now") java.time.LocalDateTime now,
+            @Param("now") LocalDateTime now,
             @Param("excludeId") Long excludeId);
+
+    /**
+     * Hóa đơn PENDING do tư vấn viên tạo từ lead: có hạn thanh toán (khác với hóa đơn
+     * checkout công khai có dueAt = null). Dùng để ưu tiên lead khi sĩ số sắp đầy.
+     */
+    @Query("""
+            SELECT COUNT(i) FROM Invoice i
+            WHERE i.courseId = :courseId AND i.type = :type
+              AND i.status = :pending
+              AND i.leadId IS NOT NULL
+              AND i.dueAt IS NOT NULL
+              AND i.dueAt > :now
+              AND NOT EXISTS (
+                  SELECT r.id FROM Invoice r
+                  WHERE r.originalInvoiceId = i.id
+                    AND r.type = :refundType
+                    AND r.status = :paid
+                    AND r.amount = i.amount
+              )
+            """)
+    long countEffectiveLeadPendingInvoicesByCourse(@Param("courseId") Long courseId,
+            @Param("type") InvoiceType type, @Param("pending") InvoiceStatus pending,
+            @Param("refundType") InvoiceType refundType, @Param("paid") InvoiceStatus paid,
+            @Param("now") LocalDateTime now);
+
     Optional<Invoice> findByInvoiceCode(String invoiceCode);
     Optional<Invoice> findFirstByStudentIdAndCourseIdAndTypeAndStatusOrderByCreatedAtDesc(
             Long studentId, Long courseId, InvoiceType type, InvoiceStatus status);
@@ -49,6 +75,122 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
             Long leadId, Long courseId, InvoiceType type, InvoiceStatus status);
     boolean existsByOriginalInvoiceId(Long originalInvoiceId);
     Optional<Invoice> findByOriginalInvoiceId(Long originalInvoiceId);
+
+    @Query(value = """
+            SELECT
+              COALESCE(SUM(CASE WHEN i.paid_at >= :today THEN
+                CASE WHEN i.type = 'REFUND' THEN -i.amount ELSE i.amount END ELSE 0 END), 0),
+              COALESCE(SUM(CASE WHEN i.paid_at >= :week THEN
+                CASE WHEN i.type = 'REFUND' THEN -i.amount ELSE i.amount END ELSE 0 END), 0),
+              COALESCE(SUM(CASE WHEN i.paid_at >= :month THEN
+                CASE WHEN i.type = 'REFUND' THEN -i.amount ELSE i.amount END ELSE 0 END), 0)
+            FROM invoices i
+            WHERE i.status = 'PAID' AND i.type IN ('TUITION_PAYMENT', 'REFUND')
+              AND (i.paid_at >= :week OR i.paid_at >= :month) AND i.paid_at < :tomorrow
+            """, nativeQuery = true)
+    Object[] getFinanceDashboardRevenue(@Param("today") java.time.LocalDateTime today,
+            @Param("week") java.time.LocalDateTime week, @Param("month") java.time.LocalDateTime month,
+            @Param("tomorrow") java.time.LocalDateTime tomorrow);
+
+    @Query(value = """
+            SELECT date_trunc('day', i.paid_at) AS revenue_day,
+                   COALESCE(SUM(CASE WHEN i.type = 'REFUND' THEN -i.amount ELSE i.amount END), 0)
+            FROM invoices i
+            WHERE i.status = 'PAID' AND i.type IN ('TUITION_PAYMENT', 'REFUND')
+              AND i.paid_at >= :fromAt AND i.paid_at < :toAt
+            GROUP BY date_trunc('day', i.paid_at)
+            ORDER BY revenue_day
+            """, nativeQuery = true)
+    List<Object[]> getFinanceDashboardDailyTrend(@Param("fromAt") java.time.LocalDateTime fromAt,
+            @Param("toAt") java.time.LocalDateTime toAt);
+
+    @Query(value = """
+            SELECT
+              COALESCE(SUM(CASE WHEN i.status = 'PENDING' AND i.due_at > :now THEN i.amount ELSE 0 END), 0),
+              COALESCE(SUM(CASE WHEN i.status = 'PENDING' AND i.due_at > :now THEN 1 ELSE 0 END), 0),
+              COALESCE(SUM(CASE WHEN i.status = 'OVERDUE' OR (i.status = 'PENDING' AND i.due_at <= :now) THEN i.amount ELSE 0 END), 0),
+              COALESCE(SUM(CASE WHEN i.status = 'OVERDUE' OR (i.status = 'PENDING' AND i.due_at <= :now) THEN 1 ELSE 0 END), 0)
+            FROM invoices i
+            WHERE i.type = 'TUITION_PAYMENT' AND i.status IN ('PENDING', 'OVERDUE')
+              AND i.due_at IS NOT NULL
+            """, nativeQuery = true)
+    Object[] getFinanceDashboardDebt(@Param("now") java.time.LocalDateTime now);
+
+    @Query(value = """
+            SELECT COALESCE(SUM(i.amount), 0), COUNT(i.invoice_id)
+            FROM invoices i
+            WHERE i.type = 'REFUND' AND i.status = 'PAID'
+            """, nativeQuery = true)
+    Object[] getFinanceDashboardRefundTotal();
+
+
+    @Query(value = """
+            SELECT date_trunc(:bucket, i.paid_at) AS period_start,
+                   COALESCE(SUM(CASE WHEN i.type = 'TUITION_PAYMENT' THEN i.amount ELSE 0 END), 0) AS gross,
+                   COALESCE(SUM(CASE WHEN i.type = 'REFUND' THEN i.amount ELSE 0 END), 0) AS refunds,
+                   COUNT(CASE WHEN i.type = 'TUITION_PAYMENT' THEN 1 END) AS payment_count,
+                   COUNT(CASE WHEN i.type = 'REFUND' THEN 1 END) AS refund_count
+            FROM invoices i
+            WHERE i.status = 'PAID' AND i.paid_at >= :fromAt AND i.paid_at < :toAt
+              AND i.type IN ('TUITION_PAYMENT', 'REFUND')
+            GROUP BY 1
+            ORDER BY period_start
+            """, nativeQuery = true)
+    List<Object[]> aggregatePaidRevenueByPeriod(@Param("bucket") String bucket,
+            @Param("fromAt") java.time.LocalDateTime fromAt, @Param("toAt") java.time.LocalDateTime toAt);
+
+    @Query(value = """
+            SELECT CASE
+                     WHEN EXISTS (SELECT 1 FROM payment_webhook_logs w
+                                  WHERE w.invoice_id = i.invoice_id AND w.signature_valid = true
+                                    AND w.processing_status = 'PROCESSED'
+                                    AND w.raw_payload ->> 'vnp_ResponseCode' = '00'
+                                    AND w.raw_payload ->> 'vnp_TransactionStatus' = '00') THEN 'VNPAY'
+                     WHEN i.payment_method = 'CASH' THEN 'CASH'
+                     WHEN i.payment_method = 'BANK_TRANSFER' THEN 'BANK_TRANSFER'
+                     ELSE 'OTHER'
+                   END AS method,
+                   COUNT(i.invoice_id) AS payment_count,
+                   COALESCE(SUM(i.amount), 0) AS amount
+            FROM invoices i
+            WHERE i.type = 'TUITION_PAYMENT' AND i.status = 'PAID'
+              AND i.paid_at >= :fromAt AND i.paid_at < :toAt
+            GROUP BY method
+            ORDER BY amount DESC
+            """, nativeQuery = true)
+    List<Object[]> aggregatePaidRevenueByMethod(@Param("fromAt") java.time.LocalDateTime fromAt,
+            @Param("toAt") java.time.LocalDateTime toAt);
+
+    @Query(value = """
+            SELECT c.id, c.title, COALESCE(cat.name, 'Chưa phân loại'),
+                   COALESCE(SUM(CASE WHEN i.type = 'TUITION_PAYMENT' THEN i.amount ELSE -i.amount END), 0) AS net_revenue,
+                   COUNT(CASE WHEN i.type = 'TUITION_PAYMENT' THEN 1 END) AS payment_count
+            FROM invoices i
+            JOIN course c ON c.id = i.course_id
+            LEFT JOIN category cat ON cat.id = c.category_id
+            WHERE i.status = 'PAID' AND i.paid_at >= :fromAt AND i.paid_at < :toAt
+              AND i.type IN ('TUITION_PAYMENT', 'REFUND')
+            GROUP BY c.id, c.title, cat.name
+            ORDER BY net_revenue DESC
+            LIMIT 10
+            """, nativeQuery = true)
+    List<Object[]> aggregatePaidRevenueByCourse(@Param("fromAt") java.time.LocalDateTime fromAt,
+            @Param("toAt") java.time.LocalDateTime toAt);
+
+    @Query(value = """
+            SELECT COALESCE(cat.id, 0), COALESCE(cat.name, 'Chưa phân loại'),
+                   COALESCE(SUM(CASE WHEN i.type = 'TUITION_PAYMENT' THEN i.amount ELSE -i.amount END), 0) AS net_revenue,
+                   COUNT(CASE WHEN i.type = 'TUITION_PAYMENT' THEN 1 END) AS payment_count
+            FROM invoices i
+            JOIN course c ON c.id = i.course_id
+            LEFT JOIN category cat ON cat.id = c.category_id
+            WHERE i.status = 'PAID' AND i.paid_at >= :fromAt AND i.paid_at < :toAt
+              AND i.type IN ('TUITION_PAYMENT', 'REFUND')
+            GROUP BY cat.id, cat.name
+            ORDER BY net_revenue DESC
+            """, nativeQuery = true)
+    List<Object[]> aggregatePaidRevenueByCategory(@Param("fromAt") java.time.LocalDateTime fromAt,
+            @Param("toAt") java.time.LocalDateTime toAt);
 
     /** Paid ONLINE checkouts still needing automatic enrollment (including those with no Student yet). */
     @Query("""

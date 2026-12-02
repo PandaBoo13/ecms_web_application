@@ -110,4 +110,47 @@ export interface TuitionInvoiceStats {
   cancelled: number;
 }
 
+export interface PaymentReconciliationResponse {
+  id: number;
+  invoiceId: number | null;
+  gateway: string;
+  signatureValid: boolean;
+  processingStatus: 'RECEIVED' | 'PROCESSED' | 'DUPLICATE' | 'INVALID_SIGNATURE' | 'ERROR';
+  processingNote: string | null;
+  receivedAt: string;
+  processedAt: string | null;
+}
+
+export interface RevenueReport {
+  period: 'MONTH' | 'QUARTER' | 'YEAR';
+  year: number;
+  periodIndex: number;
+  fromDate: string;
+  toDate: string;
+  grossRevenue: number;
+  refunds: number;
+  netRevenue: number;
+  paymentCount: number;
+  refundCount: number;
+  timeline: { label: string; revenue: number; refunds: number; netRevenue: number; paymentCount: number; refundCount: number }[];
+  paymentMethods: { method: string; revenue: number; paymentCount: number }[];
+  topCourses: { courseId: number; courseTitle: string; categoryName: string; netRevenue: number; paymentCount: number }[];
+  categories: { categoryId: number; categoryName: string; netRevenue: number; paymentCount: number }[];
+}
+
+export interface FinancialDashboard {
+  asOfDate: string;
+  revenueToday: number;
+  revenueThisWeek: number;
+  revenueThisMonth: number;
+  pendingDebt: number;
+  pendingInvoiceCount: number;
+  overdueDebt: number;
+  overdueInvoiceCount: number;
+  totalDebt: number;
+  totalRefunded: number;
+  refundCount: number;
+  lastSevenDays: { date: string; revenue: number }[];
+}
+
 

@@ -7,7 +7,7 @@ export const ENROLLMENT_STATUS_LABEL: Record<EnrollmentStatus, string> = {
   PENDING: 'Chờ khai giảng',
   ACTIVE: 'Đang học',
   RESERVED: 'Bảo lưu',
-  TERMINATED: 'Bỏ học',
+  TERMINATED: 'Nghỉ học',
   COMPLETED: 'Hoàn thành',
 };
 
@@ -30,7 +30,7 @@ export const ENROLLMENT_STATUS_FILTER_OPTIONS: Array<{ value: EnrollmentStatusFi
 ];
 
 export const ENROLLMENT_STATUS_FLOW =
-  'Chờ khai giảng → Đang học → Hoàn thành (Đạt / Không đạt) · Đang học ⇄ Bảo lưu · Bất kỳ → Bỏ học';
+  'Chờ khai giảng → Đang học → Hoàn thành (Đạt / Không đạt) · Đang học ⇄ Bảo lưu · Bất kỳ → Nghỉ học';
 
 export const HOLD_REASON_PRESETS = [
   'Học viên xin tạm nghỉ',
@@ -41,9 +41,8 @@ export const HOLD_REASON_PRESETS = [
 ];
 
 export const TERMINATE_REASON_PRESETS = [
-  'Học viên xin nghỉ học',
-  'Chuyển sang khóa học khác',
-  'Không liên lạc được với học viên',
-  'Không đủ điều kiện tiếp tục học',
+  'Chuyển khóa',
+  'Quá hạn bảo lưu (mất liên lạc)',
+  'Hết hạn bảo lưu - Học viên báo nghỉ',
   'Lý do khác',
 ];

@@ -84,6 +84,7 @@ const UserCreatePage = () => {
     STUDENT: 'green',
     LEAD: 'cyan',
     CONSULTANT: 'cyan',
+    ACCOUNTANT: 'purple',
   };
 
   const ROLE_LABELS: Record<string, string> = {
@@ -92,6 +93,7 @@ const UserCreatePage = () => {
     STUDENT: 'Học viên',
     LEAD: 'Tư vấn viên',
     CONSULTANT: 'Tư vấn viên',
+    ACCOUNTANT: 'Kế toán',
   };
 
   const handleSubmit = async (values: {
