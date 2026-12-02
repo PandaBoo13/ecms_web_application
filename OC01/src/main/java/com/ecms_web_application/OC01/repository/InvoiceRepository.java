@@ -69,6 +69,7 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
             @Param("now") LocalDateTime now);
 
     Optional<Invoice> findByInvoiceCode(String invoiceCode);
+    List<Invoice> findByStudentIdOrderByCreatedAtDesc(Long studentId);
     Optional<Invoice> findFirstByStudentIdAndCourseIdAndTypeAndStatusOrderByCreatedAtDesc(
             Long studentId, Long courseId, InvoiceType type, InvoiceStatus status);
     Optional<Invoice> findFirstByLeadIdAndCourseIdAndTypeAndStatusOrderByCreatedAtDesc(

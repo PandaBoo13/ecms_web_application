@@ -48,10 +48,10 @@ export const ADMIN_MENU: MenuItem[] = [
     key: 'tuition',
     label: 'Tài chính',
     icon: 'DollarOutlined',
-    roles: [ROLE.ADMIN, ROLE.ACCOUNTANT],
+    roles: [ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER, ROLE.ACCOUNTANT],
     children: [
-      { key: '/admin/tuition', label: 'Quản lý hóa đơn', path: '/admin/tuition', roles: [ROLE.ADMIN, ROLE.ACCOUNTANT] },
-      { key: '/admin/refunds', label: 'Hoàn tiền', path: '/admin/refunds', roles: [ROLE.ADMIN, ROLE.ACCOUNTANT] },
+      { key: '/admin/tuition', label: 'Quản lý hóa đơn', path: '/admin/tuition', roles: [ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER, ROLE.ACCOUNTANT] },
+      { key: '/admin/refunds', label: 'Hoàn tiền', path: '/admin/refunds', roles: [ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER, ROLE.ACCOUNTANT] },
       { key: '/admin/reconciliation', label: 'Đối soát thanh toán', path: '/admin/reconciliation', roles: [ROLE.ADMIN] },
     ],
   },

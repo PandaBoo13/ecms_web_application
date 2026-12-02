@@ -1,4 +1,4 @@
-export type LeadStatus = 'NEW' | 'CONSULTED';
+export type LeadStatus = 'NEW' | 'IN_PROGRESS' | 'CONSULTED';
 
 export type InteractionResult =
   | 'INTERESTED'

@@ -30,7 +30,12 @@ public interface EnrollmentRepository extends IRepository<Enrollment, Long>, Jpa
                                                         @Param("statuses") Collection<EnrollmentStatus> statuses);
     List<Enrollment> findByCourseIdAndStatus(Long courseId, EnrollmentStatus status);
     List<Enrollment> findByCourseIdOrderByEnrolledAtAscIdAsc(Long courseId);
+
+    /** Lấy distinct courseId có ít nhất 1 enrollment đang ACTIVE — dùng cho dropdown lọc học viên */
+    @Query("SELECT DISTINCT e.courseId FROM Enrollment e WHERE e.status = com.ecms_web_application.OC01.entity.enums.EnrollmentStatus.ACTIVE")
+    List<Long> findDistinctCourseIdByStatusActive();
     List<Enrollment> findByStatus(EnrollmentStatus status);
+    List<Enrollment> findByStudentIdOrderByEnrolledAtDesc(Long studentId);
     List<Enrollment> findByStatusAndHoldEndDateBeforeAndHoldExpirationNotifiedAtIsNull(
             EnrollmentStatus status, LocalDate holdEndDate);
     List<Enrollment> findByCourseIdAndStudentId(Long courseId, Long studentId);

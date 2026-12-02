@@ -143,13 +143,18 @@ public interface NotificationRecipientRepository
               WHERE (n.referenceType = 'LEAD' OR n.notificationType = 'LEAD')
                 AND n.referenceId = :leadId
           )
-          AND r.accountId NOT IN (
-              SELECT a.id FROM Account a WHERE a.role.code = 'ADMIN'
-          )
     """)
     int dismissLeadNotificationForOtherConsultants(
             @Param("leadId") Long leadId,
             @Param("claimedConsultantId") Long claimedConsultantId);
+
+    @Query("""
+        SELECT CASE WHEN COUNT(r) > 0 THEN true ELSE false END FROM NotificationRecipient r
+        JOIN r.notification n
+        WHERE n.notificationType = 'LEAD_OVERDUE'
+          AND n.referenceId = :leadId
+    """)
+    boolean existsOverdueNotificationForLead(@Param("leadId") Long leadId);
 
     @Modifying
     @Query("""

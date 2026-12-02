@@ -22,6 +22,8 @@ public class StudentResponse {
     private String status;
     private Boolean hasAccount;
     private Boolean isAccountLocked;
+    private Boolean attendanceRisk;
+    private String attendanceRiskReason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }
