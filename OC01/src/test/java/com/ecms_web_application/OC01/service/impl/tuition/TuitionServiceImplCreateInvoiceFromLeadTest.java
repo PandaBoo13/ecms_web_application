@@ -6,6 +6,7 @@ import com.ecms_web_application.OC01.dto.response.tuition.PaymentLinkResponse;
 import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.entity.Invoice;
 import com.ecms_web_application.OC01.entity.Lead;
+import com.ecms_web_application.OC01.entity.LeadInteraction;
 import com.ecms_web_application.OC01.entity.Role;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.enums.CourseType;
@@ -34,6 +35,7 @@ import org.springframework.security.core.context.SecurityContextHolder;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 
 import static org.junit.jupiter.api.Assertions.*;
@@ -71,6 +73,11 @@ class TuitionServiceImplCreateInvoiceFromLeadTest {
         lead.setEmail("lead@example.com");
         lead.setFullName("Test Lead");
         lead.setPhone("0900000000");
+
+        LeadInteraction interested = new LeadInteraction();
+        interested.setResult("INTERESTED");
+        interested.setCreatedAt(LocalDateTime.now());
+        lead.setInteractions(List.of(interested));
 
         course.setId(34L);
         course.setCourseType(CourseType.OFFLINE);
@@ -118,7 +125,7 @@ class TuitionServiceImplCreateInvoiceFromLeadTest {
         PaymentLinkResponse link = new PaymentLinkResponse("https://pay.example/link", "other@example.com",
                 LocalDateTime.now().plusHours(24), true, null);
         allowInvoiceCreation();
-        when(paymentLinkService.queuePaymentLink(56L, "  other@example.com ")).thenReturn(link);
+        when(paymentLinkService.queuePaymentLinkFromLead(56L, "  other@example.com ")).thenReturn(link);
         CreateInvoiceFromLeadRequest request = request(PaymentMethod.BANK_TRANSFER);
         request.setEmail("  other@example.com ");
         LocalDateTime before = LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS);
@@ -139,7 +146,7 @@ class TuitionServiceImplCreateInvoiceFromLeadTest {
         assertTrue(invoice.getDueAt().isBefore(LocalDateTime.now().plusHours(24).plusSeconds(2)));
         assertEquals(link, response.paymentLink());
         assertEquals(InvoiceStatus.PENDING, response.invoice().status());
-        verify(paymentLinkService).queuePaymentLink(56L, "  other@example.com ");
+        verify(paymentLinkService).queuePaymentLinkFromLead(56L, "  other@example.com ");
         verify(eventPublisher, never()).publishEvent(any());
     }
 

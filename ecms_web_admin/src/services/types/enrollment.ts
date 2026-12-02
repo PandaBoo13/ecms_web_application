@@ -48,12 +48,6 @@ export interface EnrollmentResponse {
   completionBlockedReason?: string | null;
 }
 
-export interface EnrollmentBatchActionResponse {
-  completed: number;
-  failed: number;
-  results: Array<{ enrollmentId: number; success: boolean; message: string }>;
-}
-
 export interface FinalScoreImportResponse {
   updated: number;
   skipped: number;
@@ -180,5 +174,5 @@ export interface AttendanceMatrixResponse {
 }
 
 export interface HoldRequest { reason: string; startDate: string; endDate: string }
-export interface ReasonRequest { reason: string }
+export interface ReasonRequest { reason: string; targetCourseId?: number }
 export interface FinalScoreRequest { finalScore: number }

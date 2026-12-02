@@ -13,6 +13,7 @@ import org.springframework.stereotype.Repository;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.time.LocalDate;
 
 @Repository
 public interface EnrollmentRepository extends IRepository<Enrollment, Long>, JpaSpecificationExecutor<Enrollment> {
@@ -35,6 +36,8 @@ public interface EnrollmentRepository extends IRepository<Enrollment, Long>, Jpa
     List<Long> findDistinctCourseIdByStatusActive();
     List<Enrollment> findByStatus(EnrollmentStatus status);
     List<Enrollment> findByStudentIdOrderByEnrolledAtDesc(Long studentId);
+    List<Enrollment> findByStatusAndHoldEndDateBeforeAndHoldExpirationNotifiedAtIsNull(
+            EnrollmentStatus status, LocalDate holdEndDate);
     List<Enrollment> findByCourseIdAndStudentId(Long courseId, Long studentId);
     boolean existsByCourseIdAndStudentId(Long courseId, Long studentId);
 

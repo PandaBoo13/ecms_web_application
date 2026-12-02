@@ -4,11 +4,13 @@ import Header from './Header';
 import Sidebar from './Sidebar';
 import FastClaimModal from '@/components/lead/FastClaimModal';
 import { useUIStore } from '@/stores/uiStore';
+import { useAuth } from '@/hooks/useAuth';
 
 const { Content } = Layout;
 
 const AdminLayout = () => {
   const { sidebarCollapsed } = useUIStore();
+  const { user } = useAuth();
 
   return (
     <Layout style={{ minHeight: '100vh' }}>
@@ -25,7 +27,7 @@ const AdminLayout = () => {
           <Outlet />
         </Content>
       </Layout>
-      <FastClaimModal />
+      {user?.roleCode !== 'ACCOUNTANT' && <FastClaimModal />}
     </Layout>
   );
 };

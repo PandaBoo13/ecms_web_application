@@ -1,0 +1,88 @@
+package com.ecms_web_application.OC01.service.impl.enrollment;
+
+import com.ecms_web_application.OC01.dto.request.NotificationRequest;
+import com.ecms_web_application.OC01.entity.Enrollment;
+import com.ecms_web_application.OC01.entity.Student;
+import com.ecms_web_application.OC01.entity.course.Session;
+import com.ecms_web_application.OC01.entity.enums.AttendanceStatus;
+import com.ecms_web_application.OC01.event.SessionAttendanceSavedEvent;
+import com.ecms_web_application.OC01.repository.EnrollmentRepository;
+import com.ecms_web_application.OC01.repository.SessionRepository;
+import com.ecms_web_application.OC01.repository.StudentRepository;
+import com.ecms_web_application.OC01.service.NotificationService;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import org.springframework.scheduling.annotation.Async;
+import org.springframework.stereotype.Component;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
+
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Map;
+
+/** Sau mỗi lần lưu điểm danh buổi học → từng học viên nhận kết quả của mình. */
+@Component
+@RequiredArgsConstructor
+@Slf4j
+public class SessionAttendanceNotificationListener {
+    private static final DateTimeFormatter TIME_FORMAT = DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy");
+
+    private final SessionRepository sessionRepository;
+    private final EnrollmentRepository enrollmentRepository;
+    private final StudentRepository studentRepository;
+    private final NotificationService notificationService;
+
+    @Async("notificationExecutor")
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void notifyStudents(SessionAttendanceSavedEvent event) {
+        try {
+            Session session = sessionRepository.findById(event.sessionId()).orElse(null);
+            if (session == null) return;
+            String sessionName = "Buổi " + session.getSessionNumber() + " - " + session.getTitle();
+            if (session.getStartTime() != null) {
+                sessionName += " (" + session.getStartTime().format(TIME_FORMAT) + ")";
+            }
+
+            for (Map.Entry<Long, AttendanceStatus> entry : event.statuses().entrySet()) {
+                try {
+                    Long studentAccountId = enrollmentRepository.findById(entry.getKey())
+                            .map(Enrollment::getStudentId)
+                            .flatMap(studentRepository::findById)
+                            .map(Student::getUserId)
+                            .orElse(null);
+                    if (studentAccountId == null) continue;
+
+                    AttendanceStatus status = entry.getValue();
+                    notificationService.sendNotification(NotificationRequest.builder()
+                            .notificationType("ATTENDANCE")
+                            .title("Kết quả điểm danh buổi học")
+                            .content(sessionName + ": bạn được ghi nhận " + statusText(status) + ".")
+                            .referenceType("SESSION")
+                            .referenceId(session.getId())
+                            .receiverAccountIds(List.of(studentAccountId))
+                            .priority("NORMAL")
+                            .extraData(Map.of(
+                                    "url", "/student/grades",
+                                    "sessionId", session.getId(),
+                                    "enrollmentId", entry.getKey(),
+                                    "status", status.name()))
+                            .build());
+                } catch (Exception ex) {
+                    log.warn("[AttendanceNotification] Gửi chuông cho ghi danh {} thất bại: {}",
+                            entry.getKey(), ex.getMessage());
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("[AttendanceNotification] Gửi chuông điểm danh buổi {} thất bại: {}",
+                    event.sessionId(), ex.getMessage());
+        }
+    }
+
+    private String statusText(AttendanceStatus status) {
+        if (status == AttendanceStatus.PRESENT) return "có mặt";
+        if (status == AttendanceStatus.ABSENT) return "vắng mặt";
+        if (status == AttendanceStatus.EXCUSED) return "vắng có phép";
+        return "chưa điểm danh";
+    }
+}

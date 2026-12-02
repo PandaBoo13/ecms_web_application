@@ -24,6 +24,7 @@ import type {
 } from '@/services/types/enrollment';
 import type { CourseStatus } from '@/services/types/course';
 import SessionAttendanceEditor, { ATTENDANCE_STATUS_COLOR, ATTENDANCE_STATUS_LABEL } from './SessionAttendanceEditor';
+import EnrollmentStatusTag from '@/components/enrollment/EnrollmentStatusTag';
 
 const { Text } = Typography;
 
@@ -274,18 +275,21 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
     {
       title: 'Học viên',
       dataIndex: 'studentName',
-      width: 220,
+      width: 240,
       render: (name: string | null, row) => (
         <div>
-          <button
-            type="button"
-            className="text-left font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer block"
-            onClick={() => setSelectedStudentForDrawer(row)}
-          >
-            {name || `Ghi danh #${row.enrollmentId}`}
-          </button>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              className="text-left font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
+              onClick={() => setSelectedStudentForDrawer(row)}
+            >
+              {name || `Ghi danh #${row.enrollmentId}`}
+            </button>
+            {row.enrollmentStatus && <EnrollmentStatusTag status={row.enrollmentStatus} />}
+          </div>
           {row.email && (
-            <div className="text-xs text-slate-400 truncate max-w-[200px]" title={row.email}>
+            <div className="text-xs text-slate-400 truncate max-w-[220px]" title={row.email}>
               {row.email}
             </div>
           )}
@@ -373,16 +377,19 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
       render: (value: string | null) => <Text>{value || '—'}</Text>,
     },
     {
-      title: 'Học viên', dataIndex: 'studentName', width: 200, fixed: isAllSessions ? 'left' : undefined,
+      title: 'Học viên', dataIndex: 'studentName', width: 220, fixed: isAllSessions ? 'left' : undefined,
       render: (name: string | null, row) => (
         <div>
-          <button
-            type="button"
-            className="text-left font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer block"
-            onClick={() => setSelectedStudentForDrawer(row)}
-          >
-            {name || `Ghi danh #${row.enrollmentId}`}
-          </button>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              className="text-left font-semibold text-blue-600 hover:text-blue-800 hover:underline cursor-pointer"
+              onClick={() => setSelectedStudentForDrawer(row)}
+            >
+              {name || `Ghi danh #${row.enrollmentId}`}
+            </button>
+            {row.enrollmentStatus && <EnrollmentStatusTag status={row.enrollmentStatus} />}
+          </div>
           {row.email && <div><Text type="secondary" className="text-xs">{row.email}</Text></div>}
         </div>
       ),
@@ -775,7 +782,14 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
             <Select
               className="w-full"
               value={activeCell.status}
-              options={statusOptions}
+              options={statusOptions.map((option) => ({
+                ...option,
+                disabled: (option.value === 'EXCUSED'
+                  && activeCell.leaveRequestStatus !== 'APPROVED')
+                  || (option.value === 'ABSENT' && activeCell.leaveRequestStatus === 'PENDING')
+                  || (activeCell.leaveRequestStatus === 'APPROVED'
+                    && option.value !== 'EXCUSED'),
+              }))}
               onChange={(status: AttendanceStatus) => setActiveCell((current) => current
                 ? { ...current, status } : current)}
             />

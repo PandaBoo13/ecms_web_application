@@ -15,6 +15,7 @@ import {
   SolutionOutlined,
   HomeOutlined, 
   CalendarOutlined, // 🆕 Import icon Lịch
+  AuditOutlined,
 } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
@@ -42,10 +43,12 @@ const ICON_MAP: Record<string, React.ReactNode> = {
   SolutionOutlined: <SolutionOutlined />,
   HomeOutlined: <HomeOutlined />, 
   CalendarOutlined: <CalendarOutlined />, // 🆕 Thêm vào map
+  AuditOutlined: <AuditOutlined />,
 };
 
 const MENU_KEY_TRANSLATION_MAP: Record<string, string> = {
   '/admin/dashboard': 'menu.dashboard',
+  '/admin/finance-overview': 'Tổng quan tài chính',
   'leads': 'menu.leads',
   '/admin/leads': 'menu.leadList',
   '/admin/leads/statistics': 'menu.leadStatistics',
@@ -54,6 +57,8 @@ const MENU_KEY_TRANSLATION_MAP: Record<string, string> = {
   'tuition': 'Tài chính',
   '/admin/tuition': 'Quản lý hóa đơn',
   '/admin/refunds': 'Hoàn tiền',
+  '/admin/reconciliation': 'Đối soát thanh toán',
+  '/admin/reports/revenue': 'Báo cáo doanh thu',
   'enrollment': 'Ghi danh',
   '/admin/enrollments': 'Danh sách ghi danh',
   'courses': 'menu.courses',

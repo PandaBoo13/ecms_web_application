@@ -32,7 +32,7 @@ public enum RequestType {
     SESSION_ADD            ("SESSION_ADD",             "Thêm buổi học",              "COURSE",     "ACADEMIC_ADMIN"),
 
     // ===== FINANCE =====
-    INVOICE_REFUND         ("INVOICE_REFUND",          "Hoàn tiền",                  "INVOICE",    "ACADEMIC_ADMIN"),
+    INVOICE_REFUND         ("INVOICE_REFUND",          "Hoàn tiền",                  "INVOICE",    "ADMIN"),
     INVOICE_ADJUSTMENT     ("INVOICE_ADJUSTMENT",      "Điều chỉnh hóa đơn",         "INVOICE",    "ADMIN"),
     INVOICE_CANCEL         ("INVOICE_CANCEL",          "Hủy hóa đơn",                "INVOICE",    "ADMIN"),
     INVOICE_EXTEND_DUE     ("INVOICE_EXTEND_DUE",      "Gia hạn hạn thanh toán",     "INVOICE",    "ADMIN"),

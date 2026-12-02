@@ -13,6 +13,8 @@ import org.springframework.stereotype.Service;
 import com.ecms_web_application.OC01.service.EmailService;
 
 import java.time.LocalDateTime;
+import java.time.LocalDate;
+import java.time.format.DateTimeFormatter;
 
 @Slf4j
 @Service
@@ -159,6 +161,25 @@ public class EmailServiceImpl implements EmailService {
                 + "<p class='muted'>Nếu nút không bấm được, mở liên kết sau: <br/>"
                 + "<a href='" + esc(paymentLink) + "'>" + esc(paymentLink) + "</a></p>";
         doSend(to, "Hóa đơn " + invoiceCode + " đã được gia hạn", buildHtml("Hóa đơn đã được gia hạn", body), true);
+    }
+
+    @Override
+    public void sendTuitionInvoiceCancelledEmail(String to, String fullName, String invoiceCode, String courseTitle,
+                                                  java.math.BigDecimal amount, String reason) {
+        String amountText = String.format("%,.0f đ", amount).replace(',', '.');
+        String reasonText = reason != null && !reason.isBlank() ? reason.trim() : "Không có thông tin";
+        String body = "<p>Xin chào <strong>" + esc(fullName) + "</strong>,</p>"
+                + "<p>Hóa đơn học phí <strong>" + esc(invoiceCode) + "</strong> cho khóa học <strong>"
+                + esc(courseTitle) + "</strong> đã được hủy.</p>"
+                + "<table style='width:100%;border-collapse:collapse;margin:16px 0'>"
+                + row("Mã hóa đơn", esc(invoiceCode))
+                + row("Khóa học", esc(courseTitle))
+                + row("Số tiền", "<strong>" + esc(amountText) + "</strong>")
+                + row("Lý do hủy", esc(reasonText))
+                + "</table>"
+                + "<p>Link thanh toán của hóa đơn này không còn hiệu lực. Nếu bạn đã chuyển tiền hoặc cần được hỗ trợ, vui lòng liên hệ trung tâm.</p>";
+        doSend(to, "Hóa đơn " + invoiceCode + " đã được hủy",
+                buildHtml("Thông báo hủy hóa đơn", body), true);
     }
 
     @Override
@@ -365,5 +386,48 @@ public class EmailServiceImpl implements EmailService {
                 + "<p>Trung tâm ECMS xin gửi thông báo cập nhật tình hình của học viên <strong>"
                 + esc(studentName) + "</strong> (Mã HV: <b>" + esc(studentCode) + "</b>):</p>";
         doSend(to, subject, buildHtml(subject, greeting + bodyHtml), false);
+    }
+
+    @Override
+    public void sendEnrollmentHoldExpiredEmail(String to, String fullName, String courseName,
+                                               LocalDate holdEndDate) {
+        String effectiveName = fullName != null && !fullName.isBlank() ? fullName : "bạn";
+        String endDate = holdEndDate != null
+                ? holdEndDate.format(java.time.format.DateTimeFormatter.ofPattern("dd/MM/yyyy"))
+                : "vừa qua";
+        String baseUrl = (studyingUrl != null && !studyingUrl.isBlank())
+                ? studyingUrl.trim() : "http://localhost:5174";
+        String coursesUrl = baseUrl.endsWith("/")
+                ? baseUrl + "student/my-courses" : baseUrl + "/student/my-courses";
+        String body = "<p>Xin chào <strong>" + esc(effectiveName) + "</strong>,</p>"
+                + "<p>Thời hạn bảo lưu khóa học <strong>" + esc(courseName)
+                + "</strong> của bạn đã kết thúc ngày <strong>" + esc(endDate) + "</strong>.</p>"
+                + "<p>Vui lòng liên hệ trung tâm để được tư vấn và sắp xếp khóa học tiếp theo phù hợp.</p>"
+                + "<div style='text-align:center;margin:24px 0'>"
+                + "<a href='" + esc(coursesUrl) + "' style='background:#2563eb;color:#fff;padding:12px 24px;"
+                + "border-radius:6px;text-decoration:none;font-weight:bold'>Xem khóa học của tôi</a></div>";
+        doSend(to, "[ECMS] Thời hạn bảo lưu khóa học đã kết thúc",
+                buildHtml("Thông báo hết thời hạn bảo lưu", body), false);
+    }
+
+    @Override
+    public void sendEnrollmentReservedEmail(String to, String fullName, String courseName,
+                                            LocalDate holdStartDate, LocalDate holdEndDate, String reason) {
+        String effectiveName = fullName != null && !fullName.isBlank() ? fullName : "bạn";
+        DateTimeFormatter formatter = DateTimeFormatter.ofPattern("dd/MM/yyyy");
+        String startDate = holdStartDate != null ? holdStartDate.format(formatter) : "...";
+        String endDate = holdEndDate != null ? holdEndDate.format(formatter) : "...";
+        String reasonLine = reason != null && !reason.isBlank()
+                ? "<p>Lý do bảo lưu: <strong>" + esc(reason) + "</strong>.</p>" : "";
+
+        String body = "<p>Xin chào <strong>" + esc(effectiveName) + "</strong>,</p>"
+                + "<p>Hồ sơ bảo lưu khóa học <strong>" + esc(courseName)
+                + "</strong> của bạn đã được ghi nhận thành công.</p>"
+                + "<p>Thời gian bảo lưu: <strong>" + startDate + " → " + endDate + "</strong>.</p>"
+                + reasonLine
+                + "<p>Vui lòng theo dõi lịch học và liên hệ trung tâm nếu cần hỗ trợ thêm.</p>";
+
+        doSend(to, "[ECMS] Xác nhận hồ sơ bảo lưu khóa học " + courseName,
+                buildHtml("Xác Nhận Bảo Lưu Khóa Học", body), false);
     }
 }

@@ -27,6 +27,7 @@ import RoleManagePage from '@/pages/admin/system/RoleManagePage';
 import PermissionListPage from '@/pages/admin/system/PermissionListPage';
 import SystemLogPage from '@/pages/admin/system/SystemLogPage';
 import ReportsPage from '@/pages/admin/reports/ReportsPage';
+import RevenueReportsPage from '@/pages/admin/reports/RevenueReportsPage';
 import SettingsPage from '@/pages/admin/settings/SettingsPage';
 import LeadListPage from '@/pages/admin/leads/LeadListPage';
 import ConsultantStatisticsPage from '@/pages/admin/leads/ConsultantStatisticsPage';
@@ -34,6 +35,8 @@ import StudentListPage from '@/pages/admin/students/StudentListPage';
 import CategoryListPage from '@/pages/admin/categories/CategoryListPage';
 import TuitionPage from '@/pages/admin/tuition/TuitionPage';
 import RefundPage from '@/pages/admin/tuition/RefundPage';
+import FinanceOverviewPage from '@/pages/admin/finance/FinanceOverviewPage';
+import PaymentReconciliationPage from '@/pages/admin/finance/PaymentReconciliationPage';
 import EnrollmentPage from '@/pages/admin/enrollment/EnrollmentPage';
 import RequestListPage from '@/pages/admin/requests/RequestListPage';
 import RoomListPage from '@/pages/admin/rooms/RoomListPage';
@@ -49,9 +52,12 @@ import AssignmentListPage from '@/pages/instructor/assignments/AssignmentListPag
 import ProfilePage from '@/pages/ProfilePage';
 import InstructorSchedulePage from '@/pages/instructor/schedule/InstructorSchedulePage';
 const AdminIndexRedirect = () => {
-  const { isConsultant } = useAuth();
-  if (isConsultant()) {
+  const { isConsultant, user } = useAuth();
+  if (isConsultant() || user?.roleCode === ROLE.CONSULTANT_MANAGER) {
     return <Navigate to="/admin/leads" replace />;
+  }
+  if (user?.roleCode === ROLE.ACCOUNTANT) {
+    return <Navigate to="/admin/finance-overview" replace />;
   }
   return <Navigate to="/admin/dashboard" replace />;
 };
@@ -73,8 +79,27 @@ export default function AppRouter() {
         <Route element={<AdminLayout />}>
           <Route path="/admin" element={<AdminIndexRedirect />} />
 
-          {/* ── Chỉ dành riêng cho ADMIN ── */}
+          {/* ── Tổng quan tài chính chỉ dành cho Kế toán ── */}
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ACCOUNTANT]} />}>
+            <Route path="/admin/finance-overview" element={<FinanceOverviewPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.ACCOUNTANT]} />}>
+            <Route path="/admin/reports/revenue" element={<RevenueReportsPage />} />
+          </Route>
+
           <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN]} />}>
+            <Route path="/admin/reports" element={<ReportsPage />} />
+          </Route>
+
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER, ROLE.ACCOUNTANT]} />}>
+            <Route path="/admin/tuition" element={<TuitionPage />} />
+            <Route path="/admin/refunds" element={<RefundPage />} />
+            <Route path="/admin/tuition-enrollment" element={<Navigate to="/admin/tuition" replace />} />
+          </Route>
+
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN]} />}>
+            <Route path="/admin/reconciliation" element={<PaymentReconciliationPage />} />
             <Route path="/admin/dashboard" element={<AdminDashboardPage />} />
             <Route path="/admin/users" element={<UserListPage />} />
             <Route path="/admin/users/create" element={<UserCreatePage />} />
@@ -88,30 +113,10 @@ export default function AppRouter() {
             <Route path="/admin/roles" element={<RoleManagePage />} />
             <Route path="/admin/permissions" element={<PermissionListPage />} />
             <Route path="/admin/audit-logs" element={<SystemLogPage />} />
-            <Route path="/admin/reports" element={<ReportsPage />} />
             <Route path="/admin/settings" element={<SettingsPage />} />
           </Route>
 
-          {/* ── Dành cho ADMIN, KẾ TOÁN và TƯ VẤN VIÊN (Học phí / Hóa đơn) ── */}
-          <Route
-            element={
-              <ProtectedRoute
-                allowedRoles={[
-                  ROLE.ADMIN,
-                  ROLE.LEAD,
-                  ROLE.CONSULTANT,
-                  ROLE.CONSULTANT_MANAGER,
-                  ROLE.ACCOUNTANT,
-                ]}
-              />
-            }
-          >
-            <Route path="/admin/tuition" element={<TuitionPage />} />
-            <Route path="/admin/refunds" element={<RefundPage />} />
-            <Route path="/admin/tuition-enrollment" element={<Navigate to="/admin/tuition" replace />} />
-          </Route>
-
-          {/* ── Dành cho ADMIN và TƯ VẤN VIÊN (LEAD / CONSULTANT) ── */}
+          {/* ── Dành cho ADMIN, TƯ VẤN VIÊN (LEAD / CONSULTANT) và QUẢN LÝ TƯ VẤN ── */}
           <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER]} />}>
             <Route path="/admin/leads" element={<LeadListPage />} />
             <Route path="/admin/leads/statistics" element={<ConsultantStatisticsPage />} />
@@ -119,6 +124,8 @@ export default function AppRouter() {
             <Route path="/admin/categories" element={<CategoryListPage />} />
             <Route path="/admin/courses" element={<CourseListPage />} />
             <Route path="/admin/courses/:id" element={<CourseDetailPage />} />
+          </Route>
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER, ROLE.ACCOUNTANT]} />}>
             <Route path="/admin/profile" element={<ProfilePage />} />
           </Route>
         </Route>

@@ -1,5 +1,6 @@
 export const ROLE = {
   ADMIN: 'ADMIN',
+  ACADEMIC_ADMIN: 'ACADEMIC_ADMIN',
   INSTRUCTOR: 'INSTRUCTOR',
   STUDENT: 'STUDENT',
   LEAD: 'LEAD',
@@ -12,6 +13,7 @@ export type RoleCode = (typeof ROLE)[keyof typeof ROLE];
 
 export const ROLE_LABEL: Record<string, string> = {
   ADMIN: 'Quản trị viên',
+  ACADEMIC_ADMIN: 'Quản trị học vụ',
   INSTRUCTOR: 'Giảng viên',
   STUDENT: 'Học viên',
   LEAD: 'Tư vấn viên',

@@ -13,6 +13,7 @@ import {
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import { Link } from 'react-router-dom';
+import dayjs from 'dayjs';
 import toast from 'react-hot-toast';
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
@@ -131,12 +132,15 @@ export default function EnrollmentPage() {
     {
       title: 'Trạng thái',
       dataIndex: 'status',
-      width: 150,
+      width: 230,
       render: (status: EnrollmentStatus, row) => (
-        <div>
+        <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-start', gap: 4 }}>
           {status === 'COMPLETED' && row.completionResult
             ? <Tag color="purple">Hoàn thành ({row.completionResult === 'PASSED' ? 'Đạt' : 'Không đạt'})</Tag>
             : <EnrollmentStatusTag status={status} />}
+          {status === 'RESERVED' && row.holdEndDate && dayjs(row.holdEndDate).isBefore(dayjs(), 'day') && (
+            <Tag color="red" bordered={false}>Quá hạn – chờ chọn khóa chuyển</Tag>
+          )}
         </div>
       ),
     },
@@ -213,14 +217,14 @@ export default function EnrollmentPage() {
           tooltip="Nhấn để lọc ghi danh đang bảo lưu"
         />
         <StatsCard
-          title="Bỏ học"
+          title="Nghỉ học"
           value={statusCounts.TERMINATED}
           icon={<StopOutlined />}
           color="#64748b"
           bgColor="#f1f5f9"
           active={enrollmentStatus === 'TERMINATED'}
           onClick={() => selectEnrollmentStatus(enrollmentStatus === 'TERMINATED' ? undefined : 'TERMINATED')}
-          tooltip="Nhấn để lọc ghi danh đã bỏ học"
+          tooltip="Nhấn để lọc ghi danh đã nghỉ học"
         />
         <StatsCard
           title="Hoàn thành"

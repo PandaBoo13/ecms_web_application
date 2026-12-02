@@ -229,7 +229,12 @@ export default function SessionAttendanceEditor({
           className="w-full"
           value={status}
           disabled={!editable}
-          options={statusOptions}
+          options={statusOptions.map((option) => ({
+            ...option,
+            disabled: (option.value === 'EXCUSED' && row.leaveRequestStatus !== 'APPROVED')
+              || (option.value === 'ABSENT' && row.leaveRequestStatus === 'PENDING')
+              || (row.leaveRequestStatus === 'APPROVED' && option.value !== 'EXCUSED'),
+          }))}
           onChange={(value: AttendanceStatus) => updateRecord(row.enrollmentId, {
             status: value,
           })}
@@ -258,7 +263,7 @@ export default function SessionAttendanceEditor({
         const lid = row.leaveRequestId;
         const lStatus = row.leaveRequestStatus;
         const lReason = row.leaveRequestReason;
-        if (!lid) return <Text type="secondary">—</Text>;
+        if (!lid) return <Text type="secondary">Cần đơn được duyệt để nghỉ có phép</Text>;
         if (lStatus === 'PENDING') {
           return (
             <Space direction="vertical" size={4}>

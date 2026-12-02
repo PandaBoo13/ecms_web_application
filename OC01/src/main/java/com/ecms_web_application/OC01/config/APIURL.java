@@ -73,6 +73,10 @@ public class APIURL {
                         // are enforced by TuitionService/VnpayGatewayService.
                         "/api/tuition/invoices",
                         "/api/tuition/invoices/**",
+                        "/api/reports/revenue",
+                        "/api/reports/revenue/**",
+                        "/api/reports/finance-dashboard",
+                        "/api/reports/finance-dashboard/**",
 
                         // Instructor self-manage chuyên môn
                         "/api/instructors/me/specializations",
