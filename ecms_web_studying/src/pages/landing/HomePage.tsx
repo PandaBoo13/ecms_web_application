@@ -2,28 +2,15 @@ import { useState, useEffect } from 'react';
 import {
   Button,
   Card,
-  Col,
-  Row,
-  Typography,
-  Tag,
-  Space,
+  Modal,
   Spin,
+  Typography,
 } from 'antd';
-import { useNavigate } from 'react-router-dom';
 import {
-  BookOutlined,
-  TeamOutlined,
-  TrophyOutlined,
-  CheckCircleOutlined,
-  AuditOutlined,
-  LoginOutlined,
   ArrowRightOutlined,
-  PhoneOutlined,
-  SendOutlined,
-  EyeOutlined,
-  UsergroupAddOutlined,
-  CreditCardOutlined,
+  CloseOutlined,
 } from '@ant-design/icons';
+import { Link, useNavigate } from 'react-router-dom';
 import { courseApi } from '@/services/api/course';
 // Nếu báo lỗi không tìm thấy, đổi thành: import { courseApi } from '@/services/api/course/courseApi';
 
@@ -32,41 +19,110 @@ import MoneyDisplay from '@/components/common/MoneyDisplay';
 import LeadRegistrationModal from '@/components/lead/LeadRegistrationModal';
 import StatusLookupSection from '@/components/lead/StatusLookupSection';
 import FloatingLeadButton from '@/components/lead/FloatingLeadButton';
-import heroImg from '@/assets/hero.png';
+import heroImg from '@/assets/hero-learning.png';
+import ecmsLogo from '@/assets/ecms-wordmark.svg';
+import { useTranslation } from '@/hooks/useTranslation';
+import './landing.css';
 
 const { Title, Paragraph, Text } = Typography;
 
 const features = [
   {
-    icon: <BookOutlined />,
     title: 'Khóa học đa dạng',
     desc: 'Lớp học trực tuyến & trực tiếp tại trung tâm với giáo trình chuẩn quốc tế.',
   },
   {
-    icon: <TeamOutlined />,
     title: 'Giảng viên chuẩn quốc tế',
     desc: 'Đội ngũ giáo viên giàu kinh nghiệm, sở hữu chứng chỉ IELTS 8.0+ và CELTA/TESOL.',
   },
   {
-    icon: <AuditOutlined />,
     title: 'Đánh giá đầu vào miễn phí',
-    desc: 'Bài kiểm tra Placement Test chính xác giúp xác định đúng trình độ và lộ trình tối ưu.',
+    desc: 'Bài kiểm tra trình độ chính xác giúp xác định đúng trình độ và lộ trình tối ưu.',
   },
   {
-    icon: <TrophyOutlined />,
     title: 'Cam kết chuẩn đầu ra',
     desc: 'Hỗ trợ kèm 1-1, cam kết kết quả học tập và cấp chứng nhận hoàn thành khóa học.',
   },
 ];
 
+const routeStops = [
+  {
+    title: 'Đăng ký qua biểu mẫu hoặc đường dây nóng',
+    desc: 'Hệ thống tự động tiếp nhận hồ sơ tư vấn và điều phối tư vấn viên phụ trách liên hệ hẹn lịch làm bài.',
+  },
+  {
+    title: 'Thực hiện bài kiểm tra & ghi nhận điểm số',
+    desc: 'Khách hoàn thành bài kiểm tra; hệ thống tự động gợi ý trình độ tương ứng dựa trên điểm số.',
+  },
+  {
+    title: 'Tư vấn lộ trình học tối ưu & xếp lớp',
+    desc: 'Tư vấn viên giới thiệu lớp học, học phí và kiểm tra sĩ số lớp để hoàn tất đăng ký nhập học.',
+  },
+];
+
+const levels = [
+  {
+    band: 'A1 – A2',
+    name: 'Cơ bản',
+    desc: 'Củng cố ngữ pháp, từ vựng và phản xạ giao tiếp cơ bản.',
+  },
+  {
+    band: 'B1 – B2',
+    name: 'Trung cấp / IELTS 4.5 – 6.0',
+    desc: 'Nghe – nói thuyết trình, viết luận và làm quen bài thi chuẩn hóa.',
+  },
+  {
+    band: 'C1 – C2',
+    name: 'Nâng cao / IELTS 6.5+',
+    desc: 'Luyện thi chuyên sâu, tiếng Anh học thuật cho du học và công việc.',
+  },
+];
+
+const tickerItems = [
+  'ONLINE',
+  'OFFLINE',
+  'Kiểm tra trình độ miễn phí',
+  'Lộ trình theo năng lực',
+  'Đồng hành 24/7',
+];
+
+function HomeSparkles({ tone = 'light' }: { tone?: 'light' | 'dark' }) {
+  return (
+    <div className={`home-sparkles home-sparkles--${tone}`} aria-hidden="true">
+      <span className="home-sparkle home-sparkle--one">✦</span>
+      <span className="home-sparkle home-sparkle--two">✧</span>
+      <span className="home-sparkle home-sparkle--three">✦</span>
+      <span className="home-sparkle home-sparkle--four">✧</span>
+    </div>
+  );
+}
+
+function HomeEducationIcon({ kind }: { kind: 'book' | 'pencil' | 'cap' }) {
+  const icons = { book: '📚', pencil: '✏️', cap: '🎓' };
+
+  return (
+    <span className={`home-education-icon home-education-icon--${kind}`} aria-hidden="true">
+      {icons[kind]}
+    </span>
+  );
+}
+
 export default function HomePage() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const [courses, setCourses] = useState<CourseResponse[]>([]);
   const [loadingCourses, setLoadingCourses] = useState(true);
+  const [welcomeOpen, setWelcomeOpen] = useState(false);
 
   // Modal states
   const [leadModalOpen, setLeadModalOpen] = useState(false);
   const [selectedCourseForModal, setSelectedCourseForModal] = useState<CourseResponse | null>(null);
+  const localizedTickerItems = tickerItems.map((item, index) =>
+    t(
+      ['home.ticker.online', 'home.ticker.offline', 'home.ticker.test', 'home.ticker.path', 'home.ticker.support'][index],
+      item
+    )
+  );
 
   // Xử lý khi đóng popup tư vấn
   const handleCloseLeadModal = () => {
@@ -74,9 +130,33 @@ export default function HomePage() {
     setSelectedCourseForModal(null);
   };
 
+  const handleOpenConsultForCourse = (course: CourseResponse) => {
+    setSelectedCourseForModal(course);
+    setLeadModalOpen(true);
+  };
+
   const handleOnlineCheckout = (course: CourseResponse) => {
     navigate(`/checkout/${course.id}`);
   };
+
+  const dismissWelcome = () => {
+    window.sessionStorage.setItem('ecms-home-welcome-dismissed', 'true');
+    setWelcomeOpen(false);
+  };
+
+  const exploreHomeSection = (sectionId: string) => {
+    dismissWelcome();
+    window.setTimeout(() => {
+      document.getElementById(sectionId)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    }, 180);
+  };
+
+  useEffect(() => {
+    if (window.sessionStorage.getItem('ecms-home-welcome-dismissed')) return;
+
+    const timer = window.setTimeout(() => setWelcomeOpen(true), 500);
+    return () => window.clearTimeout(timer);
+  }, []);
 
   useEffect(() => {
     courseApi
@@ -92,321 +172,186 @@ export default function HomePage() {
       .finally(() => setLoadingCourses(false));
   }, []);
 
-  const handleOpenConsultForCourse = (course: CourseResponse) => {
-    setSelectedCourseForModal(course);
-    setLeadModalOpen(true);
-  };
-
-  const handleOpenDetail = (course: CourseResponse) => {
-    navigate(`/courses/${course.id}`);
-  };
-
-  const scrollToLookup = () => {
-    const el = document.getElementById('status-lookup-section');
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth' });
+  useEffect(() => {
+    if (
+      window.matchMedia('(prefers-reduced-motion: reduce)').matches ||
+      !('IntersectionObserver' in window)
+    ) {
+      return;
     }
-  };
+
+    const sections = document.querySelectorAll<HTMLElement>(
+      '.public-home > section:not(.home-stage), .public-home > .home-ticker'
+    );
+    const observer = new IntersectionObserver(
+      (entries, currentObserver) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-revealed');
+            currentObserver.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.12, rootMargin: '0px 0px -36px 0px' }
+    );
+
+    sections.forEach((section) => {
+      section.classList.add('home-reveal');
+      observer.observe(section);
+    });
+
+    return () => observer.disconnect();
+  }, []);
 
   return (
-    <div>
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* 1. HERO SECTION (THOÁNG ĐÃNG, KHÔNG BỊ CHIẾM CHỖ UI BỞI FORM) */}
-      {/* ══════════════════════════════════════════════════════════════ */}
-      <section
-        style={{
-          background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 50%, #2563eb 100%)',
-          color: '#fff',
-          padding: '80px 24px 96px',
-          position: 'relative',
-          overflow: 'hidden',
+    <div className="public-home">
+      <Modal
+        open={welcomeOpen}
+        onCancel={dismissWelcome}
+        footer={null}
+        centered
+        width={540}
+        closable={false}
+        keyboard
+        maskClosable
+        className="home-welcome-modal"
+        styles={{
+          root: { padding: 0, background: 'transparent' },
+          container: {
+            padding: 0,
+            borderRadius: 32,
+            background: '#ffffff',
+            boxShadow: 'none',
+          },
+          body: { padding: 0, background: '#ffffff' },
         }}
       >
-        <div style={{ maxWidth: 1200, margin: '0 auto' }}>
-          <Row gutter={[48, 48]} align="middle">
-            {/* Cột trái: Thông điệp cốt lõi & Kêu gọi hành động */}
-            <Col xs={24} lg={13}>
-              <Tag
-                color="blue"
-                style={{
-                  background: 'rgba(59, 130, 246, 0.25)',
-                  border: '1px solid rgba(147, 197, 253, 0.4)',
-                  color: '#93c5fd',
-                  padding: '6px 14px',
-                  borderRadius: 20,
-                  fontSize: 14,
-                  fontWeight: 600,
-                  marginBottom: 20,
-                }}
-              >
-                🚀 Hệ Thống Đào Tạo Tiếng Anh Chuẩn Quốc Tế ECMS
-              </Tag>
+        <div className="home-welcome">
+          <button
+            className="home-welcome-close"
+            type="button"
+            onClick={dismissWelcome}
+            aria-label={t('home.welcome.close', 'Đóng lời chào mừng')}
+          >
+            <CloseOutlined />
+          </button>
 
-              <Title
-                style={{
-                  color: '#ffffff',
-                  fontSize: 'clamp(32px, 5vw, 52px)',
-                  fontWeight: 800,
-                  lineHeight: 1.2,
-                  marginBottom: 20,
-                }}
-              >
-                Nâng Tầm Tiếng Anh, <br />
-                <span
-                  style={{
-                    background: 'linear-gradient(90deg, #60a5fa, #a78bfa)',
-                    WebkitBackgroundClip: 'text',
-                    WebkitTextFillColor: 'transparent',
-                  }}
-                >
-                  Mở Lối Tương Lai
-                </span>
-              </Title>
-
-              <Paragraph
-                style={{
-                  color: '#e2e8f0',
-                  fontSize: 18,
-                  lineHeight: 1.7,
-                  marginBottom: 36,
-                  maxWidth: 580,
-                }}
-              >
-                Lộ trình học tập cá nhân hóa được thiết kế dựa trên kết quả đánh giá năng lực đầu vào
-                (Placement Test). Đội ngũ tư vấn viên đồng hành 24/7 giúp bạn chọn đúng lớp, đúng mục
-                tiêu với chi phí tối ưu.
-              </Paragraph>
-
-              <Space size={16} wrap style={{ marginBottom: 40 }}>
-                {/* Nút bấm mở trực tiếp Popup đăng ký tư vấn */}
-                <Button
-                  type="primary"
-                  size="large"
-                  icon={<SendOutlined />}
-                  onClick={() => setLeadModalOpen(true)}
-                  style={{
-                    height: 52,
-                    padding: '0 30px',
-                    fontSize: 16,
-                    fontWeight: 700,
-                    borderRadius: 10,
-                    background: 'linear-gradient(135deg, #22c55e 0%, #16a34a 100%)',
-                    borderColor: '#16a34a',
-                    boxShadow: '0 8px 20px rgba(34, 197, 94, 0.4)',
-                  }}
-                >
-                  Đăng ký tư vấn ngay
-                </Button>
-
-                <Button
-                  ghost
-                  size="large"
-                  icon={<AuditOutlined />}
-                  onClick={() => setLeadModalOpen(true)}
-                  style={{
-                    height: 52,
-                    padding: '0 26px',
-                    fontSize: 16,
-                    fontWeight: 600,
-                    borderRadius: 10,
-                    borderColor: 'rgba(255, 255, 255, 0.8)',
-                    color: '#ffffff',
-                  }}
-                >
-                  Kiểm tra trình độ miễn phí
-                </Button>
-
-                <Button
-                  type="link"
-                  onClick={scrollToLookup}
-                  style={{
-                    color: '#93c5fd',
-                    fontSize: 15,
-                    fontWeight: 500,
-                    padding: '0 8px',
-                  }}
-                >
-                  Tra cứu hồ sơ <ArrowRightOutlined />
-                </Button>
-              </Space>
-
-              {/* Cam kết ngắn gọn */}
-              <Row gutter={[16, 12]}>
-                <Col span={12}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#e2e8f0' }}>
-                    <CheckCircleOutlined style={{ color: '#4ade80', fontSize: 16 }} />
-                    <span style={{ fontSize: 14 }}>Tư vấn viên phản hồi trong 24h</span>
-                  </div>
-                </Col>
-                <Col span={12}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#e2e8f0' }}>
-                    <CheckCircleOutlined style={{ color: '#4ade80', fontSize: 16 }} />
-                    <span style={{ fontSize: 14 }}>Miễn phí 100% Placement Test</span>
-                  </div>
-                </Col>
-                <Col span={12}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#e2e8f0' }}>
-                    <CheckCircleOutlined style={{ color: '#4ade80', fontSize: 16 }} />
-                    <span style={{ fontSize: 14 }}>Bảo mật dữ liệu cá nhân (NFR-02)</span>
-                  </div>
-                </Col>
-                <Col span={12}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, color: '#e2e8f0' }}>
-                    <CheckCircleOutlined style={{ color: '#4ade80', fontSize: 16 }} />
-                    <span style={{ fontSize: 14 }}>Chính sách ưu đãi học viên cũ</span>
-                  </div>
-                </Col>
-              </Row>
-            </Col>
-
-            {/* Cột phải: Hình ảnh minh họa & Thẻ thông số sinh động (thay thế form chiếm chỗ) */}
-            <Col xs={24} lg={11}>
-              <div
-                style={{
-                  position: 'relative',
-                  display: 'flex',
-                  justifyContent: 'center',
-                  alignItems: 'center',
-                }}
-              >
-                {/* Ảnh Hero */}
-                <div
-                  style={{
-                    position: 'relative',
-                    borderRadius: 24,
-                    overflow: 'hidden',
-                    boxShadow: '0 25px 50px -12px rgba(0, 0, 0, 0.5)',
-                    border: '4px solid rgba(255, 255, 255, 0.15)',
-                    background: 'rgba(255, 255, 255, 0.05)',
-                  }}
-                >
-                  <img
-                    src={heroImg}
-                    alt="ECMS Education Hero"
-                    style={{
-                      width: '100%',
-                      maxWidth: 480,
-                      height: 'auto',
-                      display: 'block',
-                      objectFit: 'cover',
-                    }}
-                  />
-                </div>
-
-                {/* Card nổi 1: Học viên theo học */}
-                <Card
-                  style={{
-                    position: 'absolute',
-                    top: -16,
-                    left: -16,
-                    borderRadius: 16,
-                    background: 'rgba(255, 255, 255, 0.95)',
-                    boxShadow: '0 10px 25px rgba(0, 0, 0, 0.15)',
-                    padding: '8px 16px',
-                    border: 'none',
-                    backdropFilter: 'blur(8px)',
-                  }}
-                  bodyStyle={{ padding: 0 }}
-                >
-                  <Space align="center" size={12}>
-                    <div
-                      style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 12,
-                        background: '#eff6ff',
-                        color: '#2563eb',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 22,
-                      }}
-                    >
-                      <UsergroupAddOutlined />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: 18, color: '#0f172a' }}>10,000+</div>
-                      <div style={{ fontSize: 12, color: '#64748b' }}>Học viên tin tưởng</div>
-                    </div>
-                  </Space>
-                </Card>
-
-                {/* Card nổi 2: Tỷ lệ đạt chuẩn */}
-                <Card
-                  style={{
-                    position: 'absolute',
-                    bottom: -20,
-                    right: -16,
-                    borderRadius: 16,
-                    background: 'rgba(255, 255, 255, 0.95)',
-                    boxShadow: '0 10px 25px rgba(0, 0, 0, 0.15)',
-                    padding: '8px 16px',
-                    border: 'none',
-                    backdropFilter: 'blur(8px)',
-                  }}
-                  bodyStyle={{ padding: 0 }}
-                >
-                  <Space align="center" size={12}>
-                    <div
-                      style={{
-                        width: 44,
-                        height: 44,
-                        borderRadius: 12,
-                        background: '#f0fdf4',
-                        color: '#16a34a',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        fontSize: 22,
-                      }}
-                    >
-                      <TrophyOutlined />
-                    </div>
-                    <div>
-                      <div style={{ fontWeight: 800, fontSize: 18, color: '#0f172a' }}>98.5%</div>
-                      <div style={{ fontSize: 12, color: '#64748b' }}>Đạt mục tiêu cam kết</div>
-                    </div>
-                  </Space>
-                </Card>
+          <div className="home-welcome-poster">
+            <div className="home-welcome-copy">
+              <div className="home-welcome-emblem">
+                <img src={ecmsLogo} alt="ECMS" />
               </div>
-            </Col>
-          </Row>
+              <span className="home-welcome-kicker">{t('home.welcome.kicker', 'CHÀO MỪNG ĐẾN ECMS')}</span>
+              <Title level={2} className="home-welcome-title">
+                <span>{t('home.welcome.title1', 'Học đúng trình độ,')}</span>
+                <span>{t('home.welcome.title2', 'tiến bộ đúng hướng.')}</span>
+              </Title>
+              <Button
+                type="primary"
+                className="home-welcome-cta"
+                onClick={() => exploreHomeSection('open-classes-section')}
+              >
+                {t('home.welcome.cta', 'Khám phá ngay')} <ArrowRightOutlined />
+              </Button>
+            </div>
+          </div>
+        </div>
+      </Modal>
+
+      {/* HERO ---------------------------------------------------------- */}
+      <section className="home-stage">
+        <HomeSparkles tone="dark" />
+        <div className="home-stage-inner">
+          <div className="stage-copy">
+            <Title className="stage-title">
+              {t('home.hero.title1', 'Học tiếng Anh')}
+              <br />
+              <span className="stage-title-mark">{t('home.hero.title2', 'đúng lộ trình.')}</span>
+            </Title>
+
+            <Paragraph className="stage-lead">
+              {t('home.hero.description', 'Lộ trình học tập cá nhân hóa được thiết kế dựa trên kết quả bài kiểm tra trình độ đầu vào. Đội ngũ tư vấn viên đồng hành 24/7 giúp bạn chọn đúng lớp, đúng mục tiêu với chi phí tối ưu.')}
+            </Paragraph>
+
+            <div className="stage-actions">
+              <Button
+                type="primary"
+                size="large"
+                onClick={() => setLeadModalOpen(true)}
+                className="stage-cta-primary"
+              >
+                {t('home.hero.cta', 'Đăng ký tư vấn ngay')}
+                <ArrowRightOutlined className="stage-cta-arrow" />
+              </Button>
+            </div>
+
+            <ul className="stage-facts">
+              <li>{t('home.hero.fact1', 'Tư vấn viên phản hồi trong 24h')}</li>
+              <li>{t('home.hero.fact2', 'Miễn phí 100% bài kiểm tra đầu vào')}</li>
+              <li>{t('home.hero.fact3', 'Bảo mật dữ liệu cá nhân')}</li>
+              <li>{t('home.hero.fact4', 'Chính sách ưu đãi học viên cũ')}</li>
+            </ul>
+          </div>
+
+          <div className="stage-visual">
+            <div className="stage-halo" />
+            <div className="stage-doodles" aria-hidden="true">
+              <span className="stage-doodle stage-doodle--books">📚</span>
+              <span className="stage-doodle stage-doodle--idea">💡</span>
+              <span className="stage-doodle stage-doodle--cap">🎓</span>
+            </div>
+            <div className="stage-photo">
+              <img src={heroImg} alt={t('home.hero.imageAlt', 'Học viên ECMS học tiếng Anh cùng giáo viên')} />
+            </div>
+
+            <div className="stage-sticker stage-sticker--test">
+              <span>
+                {t('home.hero.sticker', 'Kiểm tra trình độ miễn phí')}
+              </span>
+            </div>
+
+            <div className="stage-sticker stage-sticker--level">
+              <span>A1</span>
+              <span aria-hidden="true">→</span>
+              <span>C2</span>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* 2. KHÓA HỌC NỔI BẬT */}
-      {/* ══════════════════════════════════════════════════════════════ */}
-      <section style={{ padding: '72px 24px', maxWidth: 1200, margin: '0 auto' }}>
-        <div
-          style={{
-            display: 'flex',
-            justifyContent: 'space-between',
-            alignItems: 'flex-end',
-            marginBottom: 40,
-            flexWrap: 'wrap',
-            gap: 16,
-          }}
-        >
+      {/* TICKER -------------------------------------------------------- */}
+      <div className="home-ticker" aria-hidden="true">
+        <div className="home-ticker-track">
+          {[0, 1].map((group) => (
+            <div className="home-ticker-group" key={group}>
+              {localizedTickerItems.map((item) => (
+                <span className="home-ticker-item" key={`${group}-${item}`}>
+                  <svg className="home-ticker-star" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 0C13.55 7.45 16.55 10.45 24 12 16.55 13.55 13.55 16.55 12 24 10.45 16.55 7.45 13.55 0 12 7.45 10.45 10.45 7.45 12 0Z" />
+                  </svg>
+                  {item}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* LỚP HỌC ĐANG MỞ ------------------------------------------------ */}
+      <section id="open-classes-section" className="class-section">
+        <HomeSparkles />
+        <HomeEducationIcon kind="book" />
+        <div className="class-head">
           <div>
-            <Tag color="blue" style={{ borderRadius: 10, padding: '2px 10px', fontSize: 12 }}>
-              Chương trình đào tạo
-            </Tag>
-            <Title level={2} style={{ margin: '8px 0 0', color: '#0f172a' }}>
-              Khóa Học Tiêu Biểu Tại ECMS
+            <Title level={2} className="class-title">
+              {t('home.classes.title', 'Lớp học đang mở')}
             </Title>
-            <Paragraph type="secondary" style={{ margin: '4px 0 0', fontSize: 16 }}>
-              Khám phá các khóa học được thiết kế sát thực tế, đáp ứng mọi nhu cầu từ học sinh đến người
-              đi làm.
+            <Paragraph type="secondary" className="class-lead">
+              {t('home.classes.description', 'Khám phá các khóa học được thiết kế sát thực tế, đáp ứng mọi nhu cầu từ học sinh đến người đi làm.')}
             </Paragraph>
           </div>
-          <Button
-            type="link"
-            size="large"
-            onClick={() => navigate('/courses')}
-            style={{ fontWeight: 600, fontSize: 16 }}
-          >
-            Xem tất cả khóa học <ArrowRightOutlined />
+          <Button type="link" size="large" onClick={() => navigate('/courses')} className="class-all-link">
+            {t('home.classes.all', 'Xem tất cả khóa học')}
           </Button>
         </div>
 
@@ -415,460 +360,240 @@ export default function HomePage() {
             <Spin size="large" />
           </div>
         ) : courses.length === 0 ? (
-          <Card style={{ textAlign: 'center', padding: 40 }}>
-            <Title level={4}>Đang cập nhật danh sách khóa học mới</Title>
+          <Card className="class-empty">
+            <Title level={4} style={{ marginTop: 0 }}>
+              {t('home.classes.emptyTitle', 'Đang cập nhật danh sách khóa học mới')}
+            </Title>
             <Paragraph type="secondary">
-              Vui lòng để lại thông tin để nhận thông báo về khóa học mới nhất.
+              {t('home.classes.emptyDescription', 'Vui lòng để lại thông tin để nhận thông báo về khóa học mới nhất.')}
             </Paragraph>
             <Button type="primary" onClick={() => setLeadModalOpen(true)}>
-              Nhận tư vấn ngay
+              {t('home.classes.consult', 'Nhận tư vấn ngay')}
             </Button>
           </Card>
         ) : (
-          <Row gutter={[24, 24]}>
+          <div className="class-rail">
             {courses.slice(0, 3).map((c) => (
-              <Col xs={24} sm={12} lg={8} key={c.id}>
-                <Card
-                  hoverable
-                  style={{
-                    height: '100%',
-                    display: 'flex',
-                    flexDirection: 'column',
-                    borderRadius: 16,
-                    overflow: 'hidden',
-                    border: '1px solid #e2e8f0',
-                    boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
-                  }}
-                  cover={
-                    c.thumbnailUrl ? (
-                      <img
-                        src={c.thumbnailUrl}
-                        alt={c.title}
-                        style={{ height: 180, objectFit: 'cover' }}
-                        onClick={() => handleOpenDetail(c)}
-                      />
-                    ) : (
-                      <div
-                        onClick={() => handleOpenDetail(c)}
-                        style={{
-                          height: 180,
-                          background: 'linear-gradient(135deg, #1e3a8a 0%, #3b82f6 100%)',
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'center',
-                          color: '#fff',
-                          fontSize: 44,
-                          cursor: 'pointer',
-                        }}
-                      >
-                        <BookOutlined />
-                      </div>
-                    )
-                  }
+              <article className="class-pass" key={c.id}>
+                <Link
+                  to={`/courses/${c.id}`}
+                  className="class-pass-link"
+                  aria-label={t('home.classes.detailAria', `Xem chi tiết khóa học ${c.title}`)}
                 >
-                  <div style={{ display: 'flex', justifyContent: 'space-between', marginBottom: 8 }}>
-                    <Tag color={c.courseType === 'ONLINE' ? 'blue' : 'green'}>
-                      {c.courseType}
-                    </Tag>
-                    {c.categoryName && <Tag color="cyan">{c.categoryName}</Tag>}
-                  </div>
+                <div className="class-pass-media">
+                  {c.thumbnailUrl ? (
+                    <img src={c.thumbnailUrl} alt={c.title} />
+                  ) : (
+                    <div className="class-pass-fallback" aria-hidden="true">
+                      <span>ECMS</span>
+                    </div>
+                  )}
+                </div>
 
-                  <Title
-                    level={5}
-                    ellipsis={{ rows: 2 }}
-                    style={{ marginBottom: 8, cursor: 'pointer', minHeight: 48 }}
-                    onClick={() => handleOpenDetail(c)}
-                  >
+                <div className="class-pass-body">
+                  {c.categoryName && <span className="class-pass-cat">{c.categoryName}</span>}
+                  <Title level={3} className="class-pass-title" ellipsis={{ rows: 2 }}>
                     {c.title}
                   </Title>
-
-                  <Paragraph
-                    type="secondary"
-                    ellipsis={{ rows: 2 }}
-                    style={{ fontSize: 13, minHeight: 40, marginBottom: 16 }}
-                  >
-                    {c.shortDescription || 'Khóa học cung cấp lộ trình từ nền tảng đến nâng cao.'}
+                  <Paragraph type="secondary" ellipsis={{ rows: 2 }} className="class-pass-desc">
+                    {c.shortDescription || t('home.classes.defaultDescription', 'Khóa học cung cấp lộ trình từ nền tảng đến nâng cao.')}
                   </Paragraph>
 
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      gap: 12,
-                      marginTop: 'auto',
-                      paddingTop: 12,
-                      borderTop: '1px solid #f1f5f9',
-                    }}
-                  >
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                      }}
-                    >
-                      <div>
-                        <Text type="secondary" style={{ fontSize: 12, display: 'block' }}>
-                          Học phí
-                        </Text>
-                        <Text strong style={{ color: '#1677ff', fontSize: 18 }}>
-                          <MoneyDisplay value={c.isFree ? 0 : c.price} />
-                        </Text>
-                      </div>
-
-                      <Button
-                        size="middle"
-                        icon={<EyeOutlined />}
-                        onClick={() => handleOpenDetail(c)}
-                      >
-                        Chi tiết
-                      </Button>
-                    </div>
-
-                    <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8 }}>
-                      <Button
-                        size="middle"
-                        icon={<SendOutlined />}
-                        onClick={() => handleOpenConsultForCourse(c)}
-                        style={{
-                          borderColor: '#1677ff',
-                          color: '#1677ff',
-                          fontWeight: 600,
-                          borderRadius: 8,
-                        }}
-                      >
-                        Tư vấn
-                      </Button>
-                      <Button
-                        type="primary"
-                        size="middle"
-                        icon={<CreditCardOutlined />}
-                        onClick={() => handleOnlineCheckout(c)}
-                        style={{
-                          background: '#10b981',
-                          borderColor: '#10b981',
-                          fontWeight: 600,
-                          borderRadius: 8,
-                        }}
-                      >
-                        {c.isFree ? 'Vào học' : 'Mua ngay'}
-                      </Button>
+                  <div className="class-pass-foot">
+                    <div className="class-pass-price">
+                      <span>{t('home.classes.tuition', 'Học phí:')}</span>
+                      <strong>
+                        <MoneyDisplay value={c.isFree ? 0 : c.price} />
+                      </strong>
+                      {!c.isFree && c.oldPrice && c.oldPrice > c.price && (
+                        <del className="class-pass-old-price">
+                          <MoneyDisplay value={c.oldPrice} showFree={false} />
+                        </del>
+                      )}
                     </div>
                   </div>
-                </Card>
-              </Col>
+                </div>
+                </Link>
+
+                <div className="class-pass-actions">
+                  <Button
+                    size="middle"
+                    onClick={() => handleOpenConsultForCourse(c)}
+                    className="btn-outline"
+                  >
+                    {t('home.classes.advice', 'Tư vấn')}
+                  </Button>
+                  <Button
+                    type="primary"
+                    size="middle"
+                    onClick={() => handleOnlineCheckout(c)}
+                    className="btn-ink"
+                  >
+                    {c.isFree ? t('home.classes.join', 'Vào học') : t('home.classes.buy', 'Mua ngay')}
+                  </Button>
+                </div>
+              </article>
             ))}
-          </Row>
+          </div>
         )}
       </section>
 
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* 3. SECTION ĐÁNH GIÁ ĐẦU VÀO (PLACEMENT TEST - LEAD MODULE) */}
-      {/* ══════════════════════════════════════════════════════════════ */}
-      <section
-        style={{
-          background: '#f1f5f9',
-          padding: '72px 24px',
-        }}
-      >
-        <div style={{ maxWidth: 1100, margin: '0 auto' }}>
-          <Row gutter={[40, 40]} align="middle">
-            <Col xs={24} md={12}>
-              <Tag color="cyan" style={{ borderRadius: 10, padding: '2px 10px', fontSize: 12 }}>
-                Quy trình đánh giá đầu vào
-              </Tag>
-              <Title level={2} style={{ marginTop: 8, marginBottom: 16, color: '#0f172a' }}>
-                Kiểm Tra Trình Độ Tiếng Anh Đầu Vào (Placement Test)
+      {/* PLACEMENT TEST: 3 CHẶNG --------------------------------------- */}
+      <section id="placement-test-section" className="route-section home-emphasis-section">
+        <HomeSparkles tone="dark" />
+        <HomeEducationIcon kind="pencil" />
+        <div className="route-inner">
+          <div className="route-head">
+            <div>
+              <Title level={2} className="route-title">
+                {t('home.placement.title', 'Kiểm tra trình độ đầu vào')}
               </Title>
-              <Paragraph style={{ fontSize: 16, color: '#475569', lineHeight: 1.7, marginBottom: 24 }}>
-                Theo quy chuẩn học thuật tại ECMS, mỗi học viên trước khi xếp lớp đều được tham gia bài kiểm
-                tra đánh giá năng lực toàn diện để:
+              <Paragraph className="route-lead">
+                {t('home.placement.description', 'Theo quy chuẩn học thuật tại ECMS, mỗi học viên trước khi xếp lớp đều được tham gia bài kiểm tra đánh giá năng lực toàn diện theo ba chặng:')}
               </Paragraph>
+            </div>
 
-              <div style={{ display: 'flex', flexDirection: 'column', gap: 16, marginBottom: 32 }}>
-                <div style={{ display: 'flex', gap: 12 }}>
-                  <div
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 16,
-                      background: '#dbeafe',
-                      color: '#1d4ed8',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontWeight: 700,
-                      flexShrink: 0,
-                    }}
-                  >
-                    1
-                  </div>
-                  <div>
-                    <Text strong style={{ fontSize: 15, color: '#1e293b' }}>
-                      Đăng ký qua Form Web hoặc Hotline
-                    </Text>
-                    <Paragraph type="secondary" style={{ margin: 0, fontSize: 13 }}>
-                      Hệ thống tự động tiếp nhận Lead và điều phối tư vấn viên phụ trách liên hệ hẹn lịch làm
-                      bài.
-                    </Paragraph>
-                  </div>
-                </div>
+          </div>
 
-                <div style={{ display: 'flex', gap: 12 }}>
-                  <div
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 16,
-                      background: '#dbeafe',
-                      color: '#1d4ed8',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontWeight: 700,
-                      flexShrink: 0,
-                    }}
-                  >
-                    2
-                  </div>
-                  <div>
-                    <Text strong style={{ fontSize: 15, color: '#1e293b' }}>
-                      Thực hiện bài kiểm tra & Ghi nhận điểm số
-                    </Text>
-                    <Paragraph type="secondary" style={{ margin: 0, fontSize: 13 }}>
-                      Khách hoàn thành bài test; hệ thống tự động gợi ý trình độ (Level) tương ứng dựa trên
-                      điểm số.
-                    </Paragraph>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: 12 }}>
-                  <div
-                    style={{
-                      width: 32,
-                      height: 32,
-                      borderRadius: 16,
-                      background: '#dbeafe',
-                      color: '#1d4ed8',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontWeight: 700,
-                      flexShrink: 0,
-                    }}
-                  >
-                    3
-                  </div>
-                  <div>
-                    <Text strong style={{ fontSize: 15, color: '#1e293b' }}>
-                      Tư vấn lộ trình học tối ưu & Xếp lớp
-                    </Text>
-                    <Paragraph type="secondary" style={{ margin: 0, fontSize: 13 }}>
-                      Tư vấn viên giới thiệu lớp học, học phí và kiểm tra sĩ số lớp để hoàn tất đăng ký nhập học.
-                    </Paragraph>
-                  </div>
-                </div>
-              </div>
-
-              <Button
-                type="primary"
-                size="large"
-                icon={<AuditOutlined />}
-                style={{
-                  height: 48,
-                  padding: '0 28px',
-                  fontWeight: 600,
-                  borderRadius: 8,
-                  background: '#0284c7',
-                  borderColor: '#0284c7',
-                }}
-                onClick={() => setLeadModalOpen(true)}
-              >
-                Đăng ký kiểm tra trình độ ngay (Miễn phí)
-              </Button>
-            </Col>
-
-            <Col xs={24} md={12}>
-              <Card
-                style={{
-                  borderRadius: 16,
-                  border: '1px solid #cbd5e1',
-                  boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.05)',
-                  background: '#ffffff',
-                }}
-              >
-                <Title level={4} style={{ marginBottom: 16, color: '#0f172a' }}>
-                  Khung Trình Độ Chuẩn Quốc Tế Tại ECMS
-                </Title>
-                <Paragraph type="secondary" style={{ fontSize: 14 }}>
-                  Tương quan giữa điểm đánh giá đầu vào và các chứng chỉ quốc tế:
+          <ol className="route-track">
+          {routeStops.map((stop, index) => (
+              <li className="route-stop" key={stop.title}>
+                <div className="route-stop-copy">
+                  <Text strong className="route-stop-title">
+                  {t(`home.placement.step${index + 1}.title`, stop.title)}
+                  </Text>
+                <Paragraph className="route-stop-desc">
+                  {t(`home.placement.step${index + 1}.desc`, stop.desc)}
                 </Paragraph>
-
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
-                  <div
-                    style={{
-                      padding: 12,
-                      background: '#f8fafc',
-                      borderRadius: 8,
-                      borderLeft: '4px solid #3b82f6',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Text strong>Cơ bản (A1 - A2)</Text>
-                      <Tag color="blue">Mất gốc / Mới bắt đầu</Tag>
-                    </div>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      Phù hợp với học viên cần củng cố ngữ pháp, từ vựng và phản xạ giao tiếp cơ bản.
-                    </Text>
-                  </div>
-
-                  <div
-                    style={{
-                      padding: 12,
-                      background: '#f8fafc',
-                      borderRadius: 8,
-                      borderLeft: '4px solid #10b981',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Text strong>Trung cấp (B1 - B2 / IELTS 4.5 - 6.0)</Text>
-                      <Tag color="green">Độc lập sử dụng</Tag>
-                    </div>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      Nâng cao kỹ năng nghe - nói thuyết trình, viết luận và làm quen bài thi chuẩn hóa.
-                    </Text>
-                  </div>
-
-                  <div
-                    style={{
-                      padding: 12,
-                      background: '#f8fafc',
-                      borderRadius: 8,
-                      borderLeft: '4px solid #8b5cf6',
-                    }}
-                  >
-                    <div style={{ display: 'flex', justifyContent: 'space-between' }}>
-                      <Text strong>Nâng cao (C1 - C2 / IELTS 6.5+)</Text>
-                      <Tag color="purple">Thành thạo</Tag>
-                    </div>
-                    <Text type="secondary" style={{ fontSize: 12 }}>
-                      Luyện thi chuyên sâu, tiếng Anh học thuật và chuyên ngành cho du học và công việc toàn
-                      cầu.
-                    </Text>
-                  </div>
                 </div>
-              </Card>
-            </Col>
-          </Row>
+                {index < routeStops.length - 1 && (
+                  <svg
+                    className="route-connector"
+                    viewBox="0 0 78 56"
+                    aria-hidden="true"
+                    focusable="false"
+                  >
+                    <path d="M3 10 C34 10 34 46 66 46" />
+                    <path className="route-connector-arrow" d="m59 39 8 7-9 5" />
+                  </svg>
+                )}
+              </li>
+            ))}
+          </ol>
         </div>
       </section>
 
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* 4. TÍNH NĂNG TRA CỨU HỒ SƠ TƯ VẤN & HỌC VIÊN */}
-      {/* ══════════════════════════════════════════════════════════════ */}
-      <section id="status-lookup-section" style={{ padding: '72px 24px', maxWidth: 1000, margin: '0 auto' }}>
+      {/* THANG TRÌNH ĐỘ ------------------------------------------------- */}
+      <section id="international-levels-section" className="levels-section">
+        <HomeSparkles />
+        <HomeEducationIcon kind="cap" />
+        <div className="levels-inner">
+          <div className="levels-copy">
+            <Title level={2} className="levels-title">
+              {t('home.levels.title', 'Thang trình độ chuẩn quốc tế')}
+            </Title>
+            <Paragraph type="secondary" className="levels-lead">
+              {t('home.levels.description', 'Tương quan giữa điểm đánh giá đầu vào và các chứng chỉ quốc tế tại ECMS. Mỗi bậc thang mở ra mục tiêu học tập rõ ràng hơn.')}
+            </Paragraph>
+
+            <ul className="levels-points">
+              <li>{t('home.levels.point1', 'Xác định đúng trình độ hiện tại')}</li>
+              <li>{t('home.levels.point2', 'Lộ trình cá nhân hóa theo mục tiêu')}</li>
+              <li>{t('home.levels.point3', 'Theo dõi tiến độ qua từng bậc')}</li>
+            </ul>
+
+          </div>
+
+          <div className="levels-stairs">
+          {levels.map((level, index) => (
+              <div className="level-step" key={level.band}>
+                <div className="level-step-main">
+                  <span className="level-band">{level.band}</span>
+                  <Text strong className="level-name">
+                    {t(
+                      ['home.levels.basic', 'home.levels.intermediate', 'home.levels.advanced'][index],
+                      level.name
+                    )}
+                  </Text>
+                </div>
+                <Paragraph type="secondary" className="level-desc">
+                  {t(
+                    ['home.levels.basicDesc', 'home.levels.intermediateDesc', 'home.levels.advancedDesc'][index],
+                    level.desc
+                  )}
+                </Paragraph>
+              </div>
+            ))}
+          </div>
+        </div>
+      </section>
+
+      {/* TRA CỨU HỒ SƠ -------------------------------------------------- */}
+      <section id="status-lookup-section" className="home-lookup">
+        <HomeSparkles />
         <StatusLookupSection onRegisterClick={() => setLeadModalOpen(true)} />
       </section>
 
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* 5. TẠI SAO CHỌN ECMS? */}
-      {/* ══════════════════════════════════════════════════════════════ */}
-      <section style={{ padding: '64px 24px', maxWidth: 1200, margin: '0 auto' }}>
-        <Title level={2} style={{ textAlign: 'center', marginBottom: 12, color: '#0f172a' }}>
-          Tại Sao Chọn ECMS?
-        </Title>
-        <Paragraph
-          type="secondary"
-          style={{ textAlign: 'center', maxWidth: 600, margin: '0 auto 48px', fontSize: 16 }}
-        >
-          Môi trường giáo dục hiện đại, chuyên nghiệp cùng cam kết chất lượng đào tạo hàng đầu.
-        </Paragraph>
-        <Row gutter={[24, 24]}>
-          {features.map((f, i) => (
-            <Col xs={24} sm={12} lg={6} key={i}>
-              <Card
-                hoverable
-                style={{
-                  textAlign: 'center',
-                  borderRadius: 16,
-                  height: '100%',
-                  border: '1px solid #e2e8f0',
-                  boxShadow: '0 4px 6px -1px rgba(0, 0, 0, 0.05)',
-                }}
-              >
-                <div style={{ fontSize: 40, color: '#1677ff', marginBottom: 16 }}>
-                  {f.icon}
-                </div>
-                <Title level={4} style={{ marginBottom: 8, color: '#1e293b' }}>
-                  {f.title}
-                </Title>
-                <Paragraph type="secondary" style={{ fontSize: 14 }}>
-                  {f.desc}
-                </Paragraph>
-              </Card>
-            </Col>
-          ))}
-        </Row>
-      </section>
+      {/* VÌ SAO CHỌN ECMS (notes wall) --------------------------------- */}
+      <section id="why-ecms-section" className="wall-section">
+        <HomeSparkles tone="dark" />
+        <div className="wall-inner">
+          <div className="wall-head">
+            <Title level={2} className="wall-title">
+              {t('home.why.title', 'Tại sao chọn ECMS?')}
+            </Title>
+            <Paragraph className="wall-lead">
+              {t('home.why.description', 'Môi trường giáo dục hiện đại, chuyên nghiệp cùng cam kết chất lượng đào tạo hàng đầu.')}
+            </Paragraph>
+          </div>
 
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* 6. BANNER DÀNH CHO HỌC VIÊN ĐÃ ĐÓNG CỌC / ĐÃ CÓ TÀI KHOẢN */}
-      {/* ══════════════════════════════════════════════════════════════ */}
-      <section
-        style={{
-          background: 'linear-gradient(135deg, #1e293b 0%, #0f172a 100%)',
-          color: '#fff',
-          padding: '60px 24px',
-          textAlign: 'center',
-        }}
-      >
-        <div style={{ maxWidth: 800, margin: '0 auto' }}>
-          <Title level={2} style={{ color: '#fff', marginBottom: 12 }}>
-            Bạn Đã Là Học Viên Của ECMS?
-          </Title>
-          <Paragraph style={{ color: '#94a3b8', fontSize: 16, marginBottom: 28, lineHeight: 1.6 }}>
-            Sau khi hoàn tất đóng cọc thành công, hệ thống đã cấp cho bạn tài khoản học viên (STUDENT)
-            với tên đăng nhập là Email. Đăng nhập ngay để vào lớp học, làm bài tập và theo dõi điểm số.
-          </Paragraph>
-          <Space size={16} wrap>
-            <Button
-              type="primary"
-              size="large"
-              icon={<LoginOutlined />}
-              onClick={() => navigate('/login')}
-              style={{
-                height: 48,
-                padding: '0 28px',
-                fontWeight: 600,
-                borderRadius: 8,
-                fontSize: 16,
-                background: '#3b82f6',
-              }}
-            >
-              Đăng nhập cổng học tập
-            </Button>
-            <Button
-              ghost
-              size="large"
-              icon={<PhoneOutlined />}
-              onClick={() => navigate('/contact')}
-              style={{
-                height: 48,
-                padding: '0 24px',
-                fontWeight: 600,
-                borderRadius: 8,
-                fontSize: 16,
-              }}
-            >
-              Liên hệ phòng học vụ
-            </Button>
-          </Space>
+          <div className="wall-notes">
+            {features.map((f, i) => (
+              <article className={`wall-note wall-note--${i + 1}`} key={f.title}>
+                <Title level={3} className="wall-note-title">
+                  {t(`home.why.feature${i + 1}.title`, f.title)}
+                </Title>
+                <Paragraph className="wall-note-desc">{t(`home.why.feature${i + 1}.desc`, f.desc)}</Paragraph>
+              </article>
+            ))}
+          </div>
         </div>
       </section>
 
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* MODALS */}
-      {/* ══════════════════════════════════════════════════════════════ */}
+      {/* CỔNG HỌC VIÊN -------------------------------------------------- */}
+      <section className="gate-section">
+        <div className="gate">
+          <HomeSparkles />
+          <div className="gate-copy">
+            <Title level={2} className="gate-title">
+              {t('home.gate.title', 'Bạn đã là học viên của ECMS?')}
+            </Title>
+            <Paragraph className="gate-lead">
+              {t('home.gate.description', 'Sau khi hoàn tất đóng cọc thành công, hệ thống đã cấp cho bạn tài khoản học viên với tên đăng nhập là email. Đăng nhập ngay để vào lớp học, làm bài tập và theo dõi điểm số.')}
+            </Paragraph>
+          </div>
+
+          <div className="gate-actions">
+            <Button
+              type="primary"
+              size="large"
+              className="gate-login"
+              onClick={() => navigate('/login')}
+            >
+              {t('home.gate.login', 'Đăng nhập cổng học tập')}
+            </Button>
+            <Button
+              size="large"
+              onClick={() => navigate('/contact')}
+              className="gate-contact"
+            >
+              {t('home.gate.contact', 'Liên hệ phòng học vụ')}
+            </Button>
+          </div>
+        </div>
+      </section>
+
+      {/* MODALS -------------------------------------------------------- */}
       <LeadRegistrationModal
         open={leadModalOpen}
         initialCourseId={selectedCourseForModal?.id}
@@ -876,9 +601,6 @@ export default function HomePage() {
         onClose={handleCloseLeadModal}
       />
 
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* FLOATING ACTION BUTTON ĐĂNG KÝ TƯ VẤN (TƯƠNG TỰ PMP ENGLISH) */}
-      {/* ══════════════════════════════════════════════════════════════ */}
       <FloatingLeadButton onClick={() => setLeadModalOpen(true)} />
     </div>
   );

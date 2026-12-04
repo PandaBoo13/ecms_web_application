@@ -1,13 +1,17 @@
 import type { InvoiceResponse } from '@/services/types/tuition';
 
-const escapeHtml = (value: unknown): string => String(value ?? '—')
-  .replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
-  .replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+const escapeHtml = (value: unknown): string => {
+  const text = value == null || (typeof value === 'string' && !value.trim())
+    ? 'Chưa có thông tin'
+    : String(value);
+  return text.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;').replaceAll("'", '&#039;');
+};
 
 const money = (amount: number) => `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(amount)} ₫`;
 const date = (value: string | null) => value
   ? new Intl.DateTimeFormat('vi-VN', { dateStyle: 'long', timeStyle: 'short' }).format(new Date(value))
-  : '—';
+  : 'Chưa cập nhật';
 
 const statuses: Record<InvoiceResponse['status'], { label: string; tone: string }> = {
   PENDING: { label: 'CHỜ THANH TOÁN', tone: '#a16207' },

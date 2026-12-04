@@ -4,7 +4,6 @@ export const PUBLIC_MENU: MenuItem[] = [
   { key: '/', label: 'Trang chủ', icon: 'HomeOutlined', path: '/' },
   { key: '/courses', label: 'Khóa học', icon: 'BookOutlined', path: '/courses' },
   { key: '/pricing', label: 'Học phí', icon: 'DollarOutlined', path: '/pricing' },
-  { key: '/blog', label: 'Tin tức', icon: 'ReadOutlined', path: '/blog' },
   { key: '/about', label: 'Giới thiệu', icon: 'InfoCircleOutlined', path: '/about' },
   { key: '/contact', label: 'Liên hệ', icon: 'PhoneOutlined', path: '/contact' },
 ];

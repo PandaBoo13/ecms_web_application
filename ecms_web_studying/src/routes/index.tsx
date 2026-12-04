@@ -4,7 +4,6 @@ import StudentRoute from './StudentRoute';
 import PublicLayout from '@/components/layout/PublicLayout';
 import StudentLayout from '@/components/layout/StudentLayout';
 import LoginPage from '@/pages/auth/LoginPage';
-import RegisterPage from '@/pages/auth/RegisterPage';
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage';
 import NotFoundPage from '@/pages/NotFoundPage';
 import ForbiddenPage from '@/pages/ForbiddenPage';
@@ -52,7 +51,6 @@ export default function AppRouter() {
       
       <Route element={<PublicRoute redirectIfAuthenticated />}>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       </Route>
       

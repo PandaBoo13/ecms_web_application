@@ -101,7 +101,7 @@ export default function EnrollmentPage() {
             <Link to={`/admin/courses/${r.courseId}?tab=enrollments`} style={{ fontWeight: 600 }}>
               {title || `Khóa học #${r.courseId}`}
             </Link>
-          ) : <Text>{title || '—'}</Text>}
+          ) : <Text>{title || 'Chưa có thông tin'}</Text>}
         </div>
       ),
     },
@@ -116,7 +116,7 @@ export default function EnrollmentPage() {
               >
                 {r.studentName || (r.studentId ? `Học viên #${r.studentId}` : `Tài khoản #${r.accountId}`)}
               </Link>
-            ) : (r.studentName || (r.studentId ? `Học viên #${r.studentId}` : (r.accountId ? `Tài khoản #${r.accountId}` : '—')))}
+            ) : (r.studentName || (r.studentId ? `Học viên #${r.studentId}` : (r.accountId ? `Tài khoản #${r.accountId}` : 'Chưa có thông tin')))}
           </div>
           {r.studentCode && <Text type="secondary" style={{ fontSize: 12 }}>Mã: {r.studentCode} </Text>}
           {r.studentEmail && <div style={{ fontSize: 12, color: '#64748b' }}>{r.studentEmail}</div>}
@@ -217,14 +217,14 @@ export default function EnrollmentPage() {
           tooltip="Nhấn để lọc ghi danh đang bảo lưu"
         />
         <StatsCard
-          title="Nghỉ học"
+          title="Chấm dứt ghi danh"
           value={statusCounts.TERMINATED}
           icon={<StopOutlined />}
           color="#64748b"
           bgColor="#f1f5f9"
           active={enrollmentStatus === 'TERMINATED'}
           onClick={() => selectEnrollmentStatus(enrollmentStatus === 'TERMINATED' ? undefined : 'TERMINATED')}
-          tooltip="Nhấn để lọc ghi danh đã nghỉ học"
+          tooltip="Nhấn để lọc ghi danh đã chấm dứt"
         />
         <StatsCard
           title="Hoàn thành"

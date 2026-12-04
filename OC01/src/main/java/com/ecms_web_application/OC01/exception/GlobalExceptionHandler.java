@@ -36,7 +36,12 @@ public class GlobalExceptionHandler {
     // Message do Service viết → giữ nguyên (đã thân thiện)
     @ExceptionHandler(ErrorHandler.class)
     public ResponseEntity<ExceptionResponse> handleErrorHandler(ErrorHandler ex) {
-        log.warn("Business error: {} - {}", ex.getStatus(), ex.getMessage());
+        if (ex.getStatus() == HttpStatus.UNAUTHORIZED
+                && "Refresh token not found".equals(ex.getMessage())) {
+            log.debug("Expected unauthenticated refresh request: {}", ex.getMessage());
+        } else {
+            log.warn("Business error: {} - {}", ex.getStatus(), ex.getMessage());
+        }
 
         ExceptionResponse response = new ExceptionResponse(ex.getMessage(), ex.getCode());
         return ResponseEntity

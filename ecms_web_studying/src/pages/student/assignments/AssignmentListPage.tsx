@@ -66,7 +66,7 @@ const ENROLLMENT_STATUS_META: Record<
     pillClass: 'bg-slate-100 text-slate-600 border-slate-200/80',
   },
   TERMINATED: {
-    label: 'Nghỉ học',
+    label: 'Chấm dứt ghi danh',
     dotColor: '#ef4444',
     pillClass: 'bg-rose-50 text-rose-700 border-rose-200/80',
   },

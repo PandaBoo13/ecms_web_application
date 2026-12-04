@@ -17,10 +17,10 @@ interface Props {
 const DAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 const learningModeLabel = (mode?: string) =>
-  mode === 'SEQUENTIAL' ? 'Tuần tự' : mode === 'AUTONOMOUS' ? 'Tự do' : '—';
+  mode === 'SEQUENTIAL' ? 'Tuần tự' : mode === 'AUTONOMOUS' ? 'Tự do' : 'Chưa cập nhật';
 
 const formatFinalScore = (score?: number | null) => {
-  if (score === null || score === undefined) return '—';
+  if (score === null || score === undefined) return 'Chưa có điểm';
   return Number.isInteger(score) ? String(score) : score.toFixed(2).replace(/\.?0+$/, '');
 };
 
@@ -32,9 +32,9 @@ const CourseOverviewCard = ({ course, enrollment }: Props) => {
         bordered
         size="middle"
       >
-        <Descriptions.Item label="Mã khóa">{course.code}</Descriptions.Item>
-        <Descriptions.Item label="Display code">{course.displayCode}</Descriptions.Item>
-        <Descriptions.Item label="Slug">{course.slug}</Descriptions.Item>
+        <Descriptions.Item label="Mã khóa">{course.code || 'Chưa cập nhật'}</Descriptions.Item>
+        <Descriptions.Item label="Display code">{course.displayCode || 'Chưa cập nhật'}</Descriptions.Item>
+        <Descriptions.Item label="Slug">{course.slug || 'Chưa cập nhật'}</Descriptions.Item>
 
         <Descriptions.Item label="Loại khóa">
           <StatusTag status={course.courseType} />
@@ -47,7 +47,7 @@ const CourseOverviewCard = ({ course, enrollment }: Props) => {
           <MoneyDisplay value={course.isFree ? 0 : course.price} strong />
         </Descriptions.Item>
         <Descriptions.Item label="Giá cũ">
-          {course.oldPrice ? <MoneyDisplay value={course.oldPrice} showFree={false} /> : '—'}
+          {course.oldPrice ? <MoneyDisplay value={course.oldPrice} showFree={false} /> : 'Không áp dụng'}
         </Descriptions.Item>
         <Descriptions.Item label="Miễn phí">
           {course.isFree ? <Tag color="green">Có</Tag> : <Tag>Không</Tag>}
@@ -59,7 +59,7 @@ const CourseOverviewCard = ({ course, enrollment }: Props) => {
               {learningModeLabel(course.learningMode)}
             </Tag>
           ) : (
-            <Text type="secondary">—</Text>
+            <Text type="secondary">Chưa cập nhật</Text>
           )}
         </Descriptions.Item>
         <Descriptions.Item label="Phòng được phép">
@@ -84,7 +84,7 @@ const CourseOverviewCard = ({ course, enrollment }: Props) => {
           {course.categoryName || <Text type="secondary">Chưa gán</Text>}
         </Descriptions.Item>
         <Descriptions.Item label="Phòng">
-          {course.roomName || <Text type="secondary">—</Text>}
+          {course.roomName || <Text type="secondary">Chưa xếp phòng</Text>}
         </Descriptions.Item>
 
         <Descriptions.Item label="Số học viên">
@@ -92,10 +92,10 @@ const CourseOverviewCard = ({ course, enrollment }: Props) => {
           {course.maxStudents ? <Text type="secondary"> / {course.maxStudents}</Text> : null}
         </Descriptions.Item>
         <Descriptions.Item label="Sĩ số tối thiểu">
-          {course.minStudents ?? '—'}
+          {course.minStudents ?? 'Chưa cập nhật'}
         </Descriptions.Item>
         <Descriptions.Item label="Sĩ số tối đa">
-          {course.maxStudents ?? '—'}
+          {course.maxStudents ?? 'Không giới hạn'}
         </Descriptions.Item>
 
         <Descriptions.Item label="Ngày bắt đầu">
@@ -123,7 +123,7 @@ const CourseOverviewCard = ({ course, enrollment }: Props) => {
               ) : enrollment?.completionResult === 'FAILED' ? (
                 <Tag color="red">Không đạt</Tag>
               ) : (
-                <Text type="secondary">—</Text>
+                <Text type="secondary">Chưa có kết quả</Text>
               )}
             </Descriptions.Item>
           </>
@@ -141,7 +141,7 @@ const CourseOverviewCard = ({ course, enrollment }: Props) => {
 
         {course.sessionStartTime && (
           <Descriptions.Item label="Giờ học" span={3}>
-            {course.sessionStartTime} — {course.sessionEndTime}
+            {course.sessionStartTime} — {course.sessionEndTime || 'Chưa cập nhật'}
           </Descriptions.Item>
         )}
 

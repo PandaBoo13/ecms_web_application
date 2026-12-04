@@ -1,0 +1,96 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#dbeafe"/>
+      <stop offset="1" stop-color="#f8fbff"/>
+    </linearGradient>
+    <linearGradient id="navy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16294d"/>
+      <stop offset="1" stop-color="#0e1b36"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#0e1b36" flood-opacity="0.28"/>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="28"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#bg)"/>
+  <circle cx="1010" cy="105" r="170" fill="#a9d1ff" opacity="0.65"/>
+  <circle cx="110" cy="790" r="150" fill="#bfdbfe" opacity="0.6"/>
+  <path d="M82 116 l7 16 16 7 -16 7 -7 16 -7 -16 -16 -7 16 -7z" fill="#3b82f6" opacity="0.55"/>
+  <path d="M1110 690 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5z" fill="#3b82f6" opacity="0.45"/>
+
+  <g transform="translate(110 100)">
+    <rect width="980" height="620" rx="44" fill="url(#navy)" filter="url(#shadow)"/>
+    <circle cx="490" cy="320" r="250" fill="none" stroke="#60a5fa" stroke-width="3" stroke-dasharray="10 16" opacity="0.35"/>
+    <circle cx="490" cy="300" r="190" fill="url(#blue)" opacity="0.22" filter="url(#glow)"/>
+
+    <text x="490" y="72" fill="#dbeafe" font-family="Arial, sans-serif" font-size="22" font-weight="bold" letter-spacing="2" text-anchor="middle">LỘ TRÌNH HỌC PHÍ</text>
+    <path d="M70 72 H220" stroke="#60a5fa" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+    <path d="M760 72 H910" stroke="#60a5fa" stroke-width="5" stroke-linecap="round" opacity="0.8"/>
+
+    <g transform="translate(90 150) rotate(-6 120 160)">
+      <rect width="240" height="320" rx="26" fill="#ffffff" filter="url(#shadow)"/>
+      <path d="M0 26 Q0 0 26 0 H214 Q240 0 240 26 V58 H0Z" fill="#dbeafe"/>
+      <text x="24" y="38" fill="#182741" font-family="Arial, sans-serif" font-size="18" font-weight="bold">CƠ BẢN</text>
+      <text x="24" y="128" fill="#1d4ed8" font-family="Arial, sans-serif" font-size="46" font-weight="bold">2tr</text>
+      <text x="24" y="158" fill="#55627a" font-family="Arial, sans-serif" font-size="14">Self-study</text>
+      <rect x="24" y="196" width="150" height="10" rx="5" fill="#dbeafe"/>
+      <rect x="24" y="224" width="120" height="10" rx="5" fill="#e8f1ff"/>
+      <rect x="24" y="252" width="140" height="10" rx="5" fill="#e8f1ff"/>
+    </g>
+
+    <g transform="translate(365 110) rotate(2 150 180)">
+      <rect x="-14" y="-14" width="328" height="388" rx="34" fill="#3b82f6" opacity="0.28" filter="url(#glow)"/>
+      <rect width="300" height="360" rx="28" fill="#ffffff" filter="url(#shadow)"/>
+      <path d="M0 28 Q0 0 28 0 H272 Q300 0 300 28 V58 H0Z" fill="#1d4ed8"/>
+      <text x="24" y="38" fill="#ffffff" font-family="Arial, sans-serif" font-size="18" font-weight="bold">TIÊU CHUẨN</text>
+      <rect x="176" y="12" width="104" height="30" rx="15" fill="#a9d1ff"/>
+      <text x="228" y="32" fill="#0e1b36" font-family="Arial, sans-serif" font-size="12" font-weight="bold" text-anchor="middle">PHỔ BIẾN</text>
+      <text x="24" y="130" fill="#1d4ed8" font-family="Arial, sans-serif" font-size="54" font-weight="bold">4,5tr</text>
+      <text x="24" y="160" fill="#55627a" font-family="Arial, sans-serif" font-size="14">Blended learning</text>
+      <g fill="#1d4ed8">
+        <circle cx="34" cy="206" r="11"/><circle cx="34" cy="244" r="11"/><circle cx="34" cy="282" r="11"/>
+      </g>
+      <g stroke="#ffffff" stroke-width="4" stroke-linecap="round" stroke-linejoin="round" fill="none">
+        <path d="M29 206 l4 4 7 -8"/><path d="M29 244 l4 4 7 -8"/><path d="M29 282 l4 4 7 -8"/>
+      </g>
+      <rect x="56" y="202" width="190" height="9" rx="4.5" fill="#dbeafe"/>
+      <rect x="56" y="240" width="164" height="9" rx="4.5" fill="#dbeafe"/>
+      <rect x="56" y="278" width="180" height="9" rx="4.5" fill="#dbeafe"/>
+      <rect x="24" y="316" width="252" height="26" rx="13" fill="#1d4ed8"/>
+      <text x="150" y="334" fill="#ffffff" font-family="Arial, sans-serif" font-size="13" font-weight="bold" text-anchor="middle">ĐĂNG KÝ TƯ VẤN</text>
+    </g>
+
+    <g transform="translate(700 150) rotate(6 120 160)">
+      <rect width="240" height="320" rx="26" fill="#ffffff" filter="url(#shadow)"/>
+      <path d="M0 26 Q0 0 26 0 H214 Q240 0 240 26 V58 H0Z" fill="#dbeafe"/>
+      <text x="24" y="38" fill="#182741" font-family="Arial, sans-serif" font-size="18" font-weight="bold">CHUYÊN SÂU</text>
+      <text x="24" y="128" fill="#1d4ed8" font-family="Arial, sans-serif" font-size="46" font-weight="bold">8,5tr</text>
+      <text x="24" y="158" fill="#55627a" font-family="Arial, sans-serif" font-size="14">Offline &amp; 1-1</text>
+      <rect x="24" y="196" width="160" height="10" rx="5" fill="#dbeafe"/>
+      <rect x="24" y="224" width="130" height="10" rx="5" fill="#e8f1ff"/>
+      <rect x="24" y="252" width="150" height="10" rx="5" fill="#e8f1ff"/>
+    </g>
+  </g>
+
+  <g transform="translate(170 742)" filter="url(#shadow)">
+    <rect width="590" height="100" rx="28" fill="#ffffff"/>
+    <circle cx="58" cy="50" r="28" fill="#1d4ed8"/>
+    <path d="M46 50 l8 8 15 -17" stroke="#ffffff" stroke-width="6" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    <text x="106" y="44" fill="#182741" font-family="Arial, sans-serif" font-size="20" font-weight="bold">KIỂM TRA ĐẦU VÀO MIỄN PHÍ</text>
+    <text x="106" y="72" fill="#55627a" font-family="Arial, sans-serif" font-size="15">Nhận gợi ý gói học phù hợp trong 24h</text>
+  </g>
+
+  <g transform="translate(830 760)" filter="url(#shadow)">
+    <rect width="200" height="82" rx="24" fill="#1d4ed8"/>
+    <text x="100" y="34" fill="#bfdbfe" font-family="Arial, sans-serif" font-size="12" font-weight="bold" text-anchor="middle">ƯU ĐÃI</text>
+    <text x="100" y="62" fill="#ffffff" font-family="Arial, sans-serif" font-size="22" font-weight="bold" text-anchor="middle">HỌC VIÊN CŨ</text>
+  </g>
+</svg>

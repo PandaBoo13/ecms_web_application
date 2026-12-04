@@ -1,202 +1,276 @@
-import { Card, Typography, Space, Row, Col, Tag } from 'antd';
+﻿import { useEffect } from 'react';
+import { Card, Collapse, Typography } from 'antd';
 import {
+  CheckCircleFilled,
+  ClockCircleOutlined,
+  EnvironmentOutlined,
+  BookOutlined,
   MailOutlined,
   PhoneOutlined,
-  EnvironmentOutlined,
-  ClockCircleOutlined,
-  CheckCircleOutlined,
-  CustomerServiceOutlined,
+  SendOutlined,
+  StarFilled,
 } from '@ant-design/icons';
 import LeadRegistrationForm from '@/components/lead/LeadRegistrationForm';
+import StudyMascot from '@/components/landing/StudyMascot';
+import heroImg from '@/assets/hero-contact.svg';
+import './landing.css';
 
 const { Title, Paragraph, Text } = Typography;
 
+const tickerItems = [
+  'Phản hồi trong 24h',
+  'Tư vấn lộ trình miễn phí',
+  'Kiểm tra đầu vào miễn phí',
+  'Hotline 1900 8888',
+  'Bảo mật thông tin',
+];
+
+const channels = [
+  {
+    tone: '',
+    icon: <PhoneOutlined />,
+    title: 'Hotline tư vấn',
+    value: '1900 8888 - 028 1234 5678',
+    note: 'Hỗ trợ nhanh về khóa học và học phí',
+  },
+  {
+    tone: 'lp-channel--sun',
+    icon: <MailOutlined />,
+    title: 'Email học vụ',
+    value: 'contact@ecms.edu.vn',
+    note: 'Phản hồi trong giờ làm việc',
+  },
+  {
+    tone: 'lp-channel--sky',
+    icon: <EnvironmentOutlined />,
+    title: 'Cơ sở chính',
+    value: 'Q9, TP.HCM',
+    note: 'Ghé trực tiếp để được tư vấn 1-1',
+  },
+  {
+    tone: 'lp-channel--mint',
+    icon: <ClockCircleOutlined />,
+    title: 'Giờ làm việc',
+    value: 'T2 - T7: 8:00 - 21:00',
+    note: 'Chủ nhật: 8:00 - 17:30',
+  },
+];
+
+const promises = [
+  'Được xếp lịch kiểm tra trình độ đầu vào miễn phí.',
+  'Nhận lộ trình học phù hợp với mục tiêu và thời gian.',
+  'Được tư vấn gói học, học phí và ưu đãi hiện hành.',
+  'Hỗ trợ chọn lớp theo lịch và hình thức học phù hợp.',
+];
+
+const faqs = [
+  {
+    key: '1',
+    label: 'Cần chuẩn bị gì trước khi được tư vấn?',
+    children:
+      'Bạn chỉ cần chia sẻ mục tiêu học, thời gian dự kiến và trình độ hiện tại nếu có. Nếu chưa rõ trình độ, ECMS sẽ hướng dẫn làm bài kiểm tra đầu vào miễn phí.',
+  },
+  {
+    key: '2',
+    label: 'Bao lâu ECMS liên hệ lại?',
+    children:
+      'Thông thường tư vấn viên liên hệ trong vòng 24 giờ làm việc. Nếu cần hỗ trợ gấp, bạn có thể gọi trực tiếp hotline.',
+  },
+  {
+    key: '3',
+    label: 'Thông tin cá nhân có được bảo mật?',
+    children:
+      'ECMS cam kết bảo mật thông tin và chỉ sử dụng cho mục đích tư vấn, chăm sóc học vụ theo yêu cầu của bạn.',
+  },
+];
+
 export default function ContactPage() {
+  useEffect(() => {
+    if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
+    const elements = document.querySelectorAll<HTMLElement>('.lp-reveal');
+    const observer = new IntersectionObserver(
+      (entries, current) => {
+        entries.forEach((entry) => {
+          if (entry.isIntersecting) {
+            entry.target.classList.add('is-revealed');
+            current.unobserve(entry.target);
+          }
+        });
+      },
+      { threshold: 0.1, rootMargin: '0px 0px -40px 0px' }
+    );
+    elements.forEach((el) => observer.observe(el));
+    return () => observer.disconnect();
+  }, []);
+
   return (
-    <div style={{ padding: '48px 24px', maxWidth: 1100, margin: '0 auto' }}>
-      <div style={{ textAlign: 'center', marginBottom: 40 }}>
-        <Tag color="blue" style={{ padding: '4px 12px', borderRadius: 12, fontSize: 13, marginBottom: 8 }}>
-          <CustomerServiceOutlined style={{ marginRight: 4 }} /> Hỗ trợ & Tiếp nhận tư vấn
-        </Tag>
-        <Title level={2} style={{ marginTop: 8, marginBottom: 8, color: '#0f172a' }}>
-          Liên Hệ Với Trung Tâm ECMS
-        </Title>
-        <Paragraph type="secondary" style={{ fontSize: 16, maxWidth: 650, margin: '0 auto' }}>
-          Bạn cần tư vấn chi tiết về khóa học, kiểm tra trình độ đầu vào hoặc lịch học? Hãy để lại thông
-          tin hoặc liên hệ trực tiếp với chúng tôi.
-        </Paragraph>
+    <div className="lp-page">
+      <section className="lp-hero lp-hero--contact">
+        <div className="lp-hero-frame-ornaments" aria-hidden="true">
+          <span className="lp-frame-ornament lp-frame-ornament--northwest"><StarFilled /></span>
+          <span className="lp-frame-ornament lp-frame-ornament--northeast"><MailOutlined /></span>
+          <span className="lp-frame-ornament lp-frame-ornament--southwest"><BookOutlined /></span>
+          <span className="lp-frame-ornament lp-frame-ornament--southeast"><CheckCircleFilled /></span>
+        </div>
+        <div className="lp-hero-inner">
+          <div className="lp-hero-copy">
+            <Title className="lp-hero-title">
+              Cần tư vấn?
+              <br />
+              <span className="lp-highlight">Chúng tôi ở đây.</span>
+            </Title>
+            <Paragraph className="lp-hero-lead">
+              Dù bạn đang phân vân chọn khóa học, cần kiểm tra đầu vào hay muốn hỗ trợ học vụ, chỉ cần
+              một cuộc gọi hoặc một dòng tin nhắn — ECMS sẽ đồng hành cùng bạn.
+            </Paragraph>
+            <div className="lp-hero-actions">
+              <a href="tel:19008888" className="ant-btn ant-btn-primary ant-btn-lg lp-btn-primary">
+                <PhoneOutlined /> <span>Gọi 1900 8888</span>
+              </a>
+              <a href="mailto:contact@ecms.edu.vn" className="ant-btn ant-btn-lg lp-btn-ghost">
+                <MailOutlined /> <span>Gửi email</span>
+              </a>
+            </div>
+          </div>
+
+          <div className="lp-hero-art" aria-hidden="true">
+            <div className="lp-mascot">
+              <StudyMascot className="lp-mascot-svg" bubbleText="HI!" />
+            </div>
+            <div className="lp-art-card lp-art-photo">
+              <img src={heroImg} alt="" />
+            </div>
+            <div className="lp-art-card lp-art-note">
+              <strong>24h</strong>
+              <span>Phản hồi yêu cầu tư vấn trong giờ làm việc.</span>
+            </div>
+            <div className="lp-art-card lp-art-chip">
+              <PhoneOutlined /> Kết nối trực tiếp với tư vấn viên ECMS
+            </div>
+            <div className="lp-art-sticker">
+              <b>HỖ TRỢ</b>
+              HỌC VỤ
+              <br />
+              24/7
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <div className="lp-ticker" aria-hidden="true">
+        <div className="lp-ticker-track">
+          {[0, 1].map((group) => (
+            <div className="lp-ticker-group" key={group}>
+              {tickerItems.map((item) => (
+                <span className="lp-ticker-item" key={`${group}-${item}`}>
+                  <span className="lp-ticker-star">✦</span>
+                  {item}
+                </span>
+              ))}
+            </div>
+          ))}
+        </div>
       </div>
 
-      <Row gutter={[32, 32]}>
-        {/* Cột trái: Form tiếp nhận tư vấn (Form Web - Lead Module FR_01) */}
-        <Col xs={24} lg={14}>
-          <Card
-            title={
-              <div>
-                <Title level={4} style={{ margin: 0, color: '#1e293b' }}>
-                  Gửi yêu cầu tư vấn & Đăng ký khóa học
-                </Title>
-                <Text type="secondary" style={{ fontSize: 13 }}>
-                  Thông tin sẽ được tiếp nhận trực tiếp vào hệ thống tư vấn viên
-                </Text>
+      <main className="lp-shell">
+        <section className="lp-section lp-reveal">
+          <div className="lp-section-head">
+            <div>
+              <Title level={2} className="lp-section-title">Chọn cách kết nối thuận tiện nhất</Title>
+              <Paragraph className="lp-section-desc">
+                Gọi điện, gửi email hoặc ghé trực tiếp trung tâm — đội ngũ ECMS luôn sẵn sàng hỗ trợ.
+              </Paragraph>
+            </div>
+          </div>
+          <div className="lp-channels">
+            {channels.map((channel) => (
+              <article className={`lp-channel lp-card ${channel.tone}`} key={channel.title}>
+                <span className="lp-channel-icon">{channel.icon}</span>
+                <Text className="lp-channel-title">{channel.title}</Text>
+                <Text className="lp-channel-value">{channel.value}</Text>
+                <Text className="lp-channel-note">{channel.note}</Text>
+              </article>
+            ))}
+          </div>
+        </section>
+
+        <section className="lp-section lp-reveal">
+          <div className="lp-section-head">
+            <div>
+              <Title level={2} className="lp-section-title">Đăng ký tư vấn & kiểm tra đầu vào</Title>
+              <Paragraph className="lp-section-desc">
+                Thông tin bạn gửi sẽ được tiếp nhận trực tiếp vào hệ thống tư vấn viên ECMS.
+              </Paragraph>
+            </div>
+          </div>
+
+          <div className="lp-contact-grid">
+            <Card className="lp-card lp-form-card">
+              <div className="lp-form-header">
+                <Title level={3} className="lp-form-title">Để lại thông tin, chúng tôi sẽ tư vấn cho bạn</Title>
+                <Paragraph className="lp-form-desc">
+                  Chia sẻ mục tiêu và thời gian học — chúng tôi sẽ liên hệ để tư vấn cụ thể.
+                </Paragraph>
               </div>
-            }
-            style={{
-              borderRadius: 16,
-              border: '1px solid #e2e8f0',
-              boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
-            }}
-          >
-            <LeadRegistrationForm />
-          </Card>
-        </Col>
-
-        {/* Cột phải: Thông tin liên hệ trung tâm & Quy trình hỗ trợ */}
-        <Col xs={24} lg={10}>
-          <Space orientation="vertical" size={24} style={{ width: '100%' }}>
-            <Card
-              style={{
-                borderRadius: 16,
-                border: '1px solid #e2e8f0',
-                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
-              }}
-            >
-              <Title level={4} style={{ marginBottom: 20, color: '#0f172a' }}>
-                Thông tin đường dây nóng
-              </Title>
-
-              <Space direction="vertical" size={16} style={{ width: '100%' }}>
-                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                  <div
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 8,
-                      background: '#eff6ff',
-                      color: '#1677ff',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 18,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <PhoneOutlined />
-                  </div>
-                  <div>
-                    <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
-                      Hotline tư vấn (24/7)
-                    </Text>
-                    <Text strong style={{ fontSize: 16, color: '#1677ff' }}>
-                      1900 8888 - 028 1234 5678
-                    </Text>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                  <div
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 8,
-                      background: '#f0fdf4',
-                      color: '#16a34a',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 18,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <MailOutlined />
-                  </div>
-                  <div>
-                    <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
-                      Email hỗ trợ học vụ
-                    </Text>
-                    <Text strong style={{ fontSize: 15, color: '#334155' }}>
-                      contact@ecms.edu.vn
-                    </Text>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                  <div
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 8,
-                      background: '#faf5ff',
-                      color: '#9333ea',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 18,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <EnvironmentOutlined />
-                  </div>
-                  <div>
-                    <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
-                      Cơ sở chính
-                    </Text>
-                    <Text strong style={{ fontSize: 14, color: '#334155' }}>
-                      123 Đường ABC, Phường Bến Nghé, Quận 1, TP. Hồ Chí Minh
-                    </Text>
-                  </div>
-                </div>
-
-                <div style={{ display: 'flex', gap: 12, alignItems: 'flex-start' }}>
-                  <div
-                    style={{
-                      width: 40,
-                      height: 40,
-                      borderRadius: 8,
-                      background: '#fffbeb',
-                      color: '#d97706',
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'center',
-                      fontSize: 18,
-                      flexShrink: 0,
-                    }}
-                  >
-                    <ClockCircleOutlined />
-                  </div>
-                  <div>
-                    <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
-                      Thời gian làm việc
-                    </Text>
-                    <Text strong style={{ fontSize: 14, color: '#334155' }}>
-                      Thứ 2 - Thứ 7: 8:00 - 21:00 | Chủ nhật: 8:00 - 17:30
-                    </Text>
-                  </div>
-                </div>
-              </Space>
+              <LeadRegistrationForm />
             </Card>
 
-            <Card
-              style={{
-                borderRadius: 16,
-                background: '#f8fafc',
-                border: '1px solid #e2e8f0',
-              }}
-            >
-              <Title level={5} style={{ marginBottom: 12, color: '#0f172a' }}>
-                <CheckCircleOutlined style={{ color: '#16a34a', marginRight: 8 }} />
-                Cam kết hỗ trợ từ ECMS
-              </Title>
-              <ul style={{ paddingLeft: 20, margin: 0, fontSize: 13, color: '#475569', lineHeight: 1.8 }}>
-                <li>Mọi hồ sơ đăng ký đều được bảo mật thông tin cá nhân (NFR-02).</li>
-                <li>Tư vấn viên liên hệ hỗ trợ lộ trình trong vòng 24 giờ làm việc.</li>
-                <li>Được xếp lịch kiểm tra trình độ đầu vào miễn phí (Placement Test).</li>
-                <li>Học viên cũ đăng ký thêm khóa mới được hưởng chính sách ưu đãi riêng.</li>
-              </ul>
-            </Card>
-          </Space>
-        </Col>
-      </Row>
+            <div className="lp-side-stack">
+              <div className="lp-card lp-side-card">
+                <Title level={4} style={{ marginTop: 0, marginBottom: 18 }}>Vì sao nên liên hệ sớm?</Title>
+                <ul className="lp-promise-list">
+                  {promises.map((item) => (
+                    <li key={item}>
+                      <CheckCircleFilled />
+                      <Text>{item}</Text>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="lp-card lp-side-card">
+                <div className="lp-map" aria-hidden="true">
+                  <div className="lp-map-road" />
+                  <div className="lp-map-pin"><EnvironmentOutlined /></div>
+                  <div className="lp-map-label">
+                    ECMS Campus
+                    <span>Q9, TP.HCM</span>
+                  </div>
+                </div>
+                <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>Ghé trung tâm ECMS</Title>
+                <Paragraph type="secondary" style={{ marginBottom: 0, fontSize: 14 }}>
+                  Đến trực tiếp để được tư vấn 1-1, tham quan cơ sở và hướng dẫn kiểm tra đầu vào.
+                </Paragraph>
+              </div>
+
+              <div className="lp-card lp-side-card">
+                <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>Câu hỏi nhanh</Title>
+                <Collapse items={faqs} ghost className="lp-mini-faq" expandIconPlacement="end" />
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <section className="lp-bottom-cta">
+        <div className="lp-bottom-cta-inner">
+          <div>
+            <Title level={2} className="lp-bottom-title">Bạn cần tư vấn ngay?</Title>
+            <Paragraph className="lp-bottom-desc">
+              Gọi hotline 1900 8888 hoặc gửi email contact@ecms.edu.vn để được hỗ trợ trực tiếp về
+              khóa học, lịch học và học phí.
+            </Paragraph>
+          </div>
+          <div className="lp-bottom-actions">
+            <a href="tel:19008888" className="ant-btn ant-btn-primary ant-btn-lg lp-btn-primary">
+              <PhoneOutlined /> <span>Gọi ngay</span>
+            </a>
+            <a href="mailto:contact@ecms.edu.vn" className="ant-btn ant-btn-lg lp-btn-ghost">
+              <SendOutlined /> <span>Gửi email</span>
+            </a>
+          </div>
+        </div>
+      </section>
     </div>
   );
 }

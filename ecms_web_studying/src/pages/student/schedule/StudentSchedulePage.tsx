@@ -29,7 +29,6 @@ import {
   BookOutlined,
   UserOutlined,
   PlayCircleOutlined,
-  InfoCircleOutlined,
 } from '@ant-design/icons';
 import dayjs, { type Dayjs } from 'dayjs';
 import 'dayjs/locale/vi';

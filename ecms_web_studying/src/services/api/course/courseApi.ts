@@ -11,12 +11,22 @@ import type {
   CourseReviewRequest,
   CourseCopyRequest,
   EnrolledCourseResponse, // 🆕 Import type cho API my-enrolled
+  CategoryCourseCountResponse,
 } from '../../types/course';
 
 export const courseApi = {
   search: async (params: Record<string, unknown>): Promise<PageResponse<CourseResponse>> => {
     const { data } = await api.get<RequestResponse<PageResponse<CourseResponse>>>(
       API_ENDPOINT.COURSES, { params });
+    return data.data;
+  },
+
+  /** Số lượng khóa học theo danh mục (badge ở trang danh mục). */
+  categoryCounts: async (
+    params?: Record<string, unknown>,
+  ): Promise<CategoryCourseCountResponse[]> => {
+    const { data } = await api.get<RequestResponse<CategoryCourseCountResponse[]>>(
+      API_ENDPOINT.COURSE_CATEGORY_COUNTS, { params });
     return data.data;
   },
 

@@ -338,7 +338,7 @@ const CourseLearnPage = () => {
               title: 'Ngày học',
               dataIndex: 'sessionDate',
               render: (val: string | null) =>
-                val ? dayjs(val).format('DD/MM/YYYY') : '—',
+                val ? dayjs(val).format('DD/MM/YYYY') : 'Chưa cập nhật',
             },
             {
               title: 'Điểm danh',
@@ -469,7 +469,7 @@ const CourseLearnPage = () => {
         <Form form={leaveForm} layout="vertical" onFinish={submitLeaveRequest}>
           <div className="mb-3">
             <span className="text-slate-500">
-              Buổi học: {leaveTarget?.sessionTitle || (leaveTarget ? `Buổi #${leaveTarget.sessionNumber ?? leaveTarget.sessionId}` : '—')}
+              Buổi học: {leaveTarget?.sessionTitle || (leaveTarget ? `Buổi #${leaveTarget.sessionNumber ?? leaveTarget.sessionId}` : 'Chưa chọn buổi học')}
               {leaveTarget?.sessionDate ? ` · ${dayjs(leaveTarget.sessionDate).format('DD/MM/YYYY')}` : ''}
             </span>
           </div>

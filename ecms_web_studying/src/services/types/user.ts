@@ -9,16 +9,6 @@ export interface LoginRequest {
   password: string;
 }
 
-export interface RegisterRequest {
-  email: string;
-  password: string;
-  confirmPassword: string;
-  fullName: string;
-  phone?: string;
-  roleCode?: string;
-  agreedToTerms: boolean;
-}
-
 export interface ChangePasswordRequest {
   oldPassword: string;
   newPassword: string;
@@ -61,14 +51,6 @@ export interface LoginResponse {
   accessToken: string;
   refreshToken: string;
   expiresAt: string;
-}
-
-export interface RegisterResponse {
-  accountId: number;
-  email: string;
-  fullName: string;
-  roleCode: string;
-  message: string;
 }
 
 export interface UserInfo {

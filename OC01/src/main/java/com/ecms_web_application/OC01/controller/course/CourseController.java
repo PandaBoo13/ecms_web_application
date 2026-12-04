@@ -6,6 +6,7 @@ package com.ecms_web_application.OC01.controller.course;
 import com.ecms_web_application.OC01.config.SecurityUtils;
 import com.ecms_web_application.OC01.dto.request.course.*;
 import com.ecms_web_application.OC01.dto.response.RequestResponse;
+import com.ecms_web_application.OC01.dto.response.course.CategoryCourseCountResponse;
 import com.ecms_web_application.OC01.dto.response.course.CourseDetailResponse;
 import com.ecms_web_application.OC01.dto.response.course.CourseResponse;
 import com.ecms_web_application.OC01.dto.response.course.EnrolledCourseResponse;
@@ -46,9 +47,23 @@ public class CourseController {
 
         Sort sort = "asc".equalsIgnoreCase(sortDir)
                 ? Sort.by(sortBy).ascending() : Sort.by(sortBy).descending();
+        // Thêm id làm tie-breaker để phân trang ổn định khi sortBy có nhiều giá trị trùng
+        // (ví dụ createdAt của dữ liệu seed trùng nhau) — tránh trùng sót giữa các trang.
+        if (!"id".equals(sortBy)) {
+            sort = sort.and(Sort.by("id").ascending());
+        }
         Pageable pageable = PageRequest.of(page, size, sort);
         Page<CourseResponse> data = courseService.search(status, type, teacherId, categoryId, search, pageable);
         return ResponseEntity.ok(new RequestResponse(data, "Lấy danh sách khóa học thành công"));
+    }
+
+    // Đếm số khóa học theo danh mục — phải nằm trước /{id}
+    @GetMapping("/category-counts")
+    public ResponseEntity<RequestResponse> categoryCounts(
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String type) {
+        List<CategoryCourseCountResponse> data = courseService.countByCategory(status, type);
+        return ResponseEntity.ok(new RequestResponse(data, "Lấy số lượng khóa học theo danh mục thành công"));
     }
 
     // 🆕 BẮT BUỘC PHẢI NẰM TRÊN HÀM /{id}

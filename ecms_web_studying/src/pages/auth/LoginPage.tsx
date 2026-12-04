@@ -5,6 +5,7 @@ import { Link, useNavigate, useLocation } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { loginSchema } from '@/utils/validators';
+import { useTranslation } from '@/hooks/useTranslation';
 import type { LoginRequest } from '@/services/types/user';
 
 const { Title, Text } = Typography;
@@ -18,6 +19,8 @@ const STORAGE_KEY_EMAIL = 'ecms_student_saved_email';
 
 const LoginPage = () => {
   const { login, isStudent, isAdmin, isInstructor } = useAuth();
+  const { isEn } = useTranslation();
+  const copy = (vi: string, en: string) => isEn ? en : vi;
   const navigate = useNavigate();
   const location = useLocation();
   const [form] = Form.useForm<LoginFormValues>();
@@ -65,7 +68,7 @@ const LoginPage = () => {
       // Validate trước
       const parsed = loginSchema.safeParse(cleanValues);
       if (!parsed.success) {
-        setError(parsed.error.issues[0].message);
+        setError(copy(parsed.error.issues[0].message, 'Please check your email and password.'));
         return;
       }
 
@@ -87,7 +90,7 @@ const LoginPage = () => {
       }
     } catch (err) {
       const e = err as { message?: string };
-      const message = e?.message || 'Đăng nhập thất bại';
+      const message = isEn ? 'Login failed. Check your email and password, then try again.' : e?.message || 'Đăng nhập thất bại';
       setError(message);
       toast.error(message);
     } finally {
@@ -130,7 +133,7 @@ const LoginPage = () => {
           boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)',
         }}
       >
-        Quay lại trang chủ
+        {copy('Quay lại trang chủ', 'Back to home')}
       </Button>
 
       <Card style={{ width: '100%', maxWidth: 420, boxShadow: '0 20px 60px rgba(0,0,0,0.3)', borderRadius: 12 }}>
@@ -138,7 +141,7 @@ const LoginPage = () => {
           <Title level={2} style={{ marginBottom: 4 }}>
             ECMS
           </Title>
-          <Text type="secondary">Cổng học tập học viên</Text>
+          <Text type="secondary">{copy('Cổng học tập học viên', 'Student learning portal')}</Text>
         </div>
 
         {error && (
@@ -165,8 +168,8 @@ const LoginPage = () => {
             name="email"
             normalize={(val) => (val ? String(val).trim().toLowerCase() : '')}
             rules={[
-              { required: true, message: 'Vui lòng nhập email' },
-              { type: 'email', message: 'Email không hợp lệ' },
+              { required: true, message: copy('Vui lòng nhập email', 'Please enter your email') },
+              { type: 'email', message: copy('Email không hợp lệ', 'Please enter a valid email') },
             ]}
           >
             <Input prefix={<MailOutlined style={{ color: '#94a3b8' }} />} placeholder="Email" />
@@ -174,9 +177,9 @@ const LoginPage = () => {
 
           <Form.Item
             name="password"
-            rules={[{ required: true, message: 'Vui lòng nhập mật khẩu' }]}
+            rules={[{ required: true, message: copy('Vui lòng nhập mật khẩu', 'Please enter your password') }]}
           >
-            <Input.Password prefix={<LockOutlined style={{ color: '#94a3b8' }} />} placeholder="Mật khẩu" />
+            <Input.Password prefix={<LockOutlined style={{ color: '#94a3b8' }} />} placeholder={copy('Mật khẩu', 'Password')} />
           </Form.Item>
 
           <div
@@ -188,19 +191,19 @@ const LoginPage = () => {
             }}
           >
             <Form.Item name="remember" valuePropName="checked" noStyle>
-              <Checkbox>Ghi nhớ đăng nhập</Checkbox>
+              <Checkbox>{copy('Ghi nhớ đăng nhập', 'Remember me')}</Checkbox>
             </Form.Item>
 
             <Link to="/forgot-password">
               <Text type="secondary" style={{ fontSize: 13, color: '#1677ff' }}>
-                Quên mật khẩu?
+                {copy('Quên mật khẩu?', 'Forgot password?')}
               </Text>
             </Link>
           </div>
 
           <Form.Item style={{ marginBottom: 0 }}>
             <Button type="primary" htmlType="submit" loading={loading} block>
-              Đăng nhập
+              {copy('Đăng nhập', 'Log in')}
             </Button>
           </Form.Item>
         </Form>
@@ -213,13 +216,13 @@ const LoginPage = () => {
             onClick={() => navigate('/')}
             style={{ color: '#64748b', fontSize: 14, padding: 0 }}
           >
-            Quay lại trang chủ ECMS
+            {copy('Quay lại trang chủ ECMS', 'Back to ECMS home')}
           </Button>
         </div>
 
         <div style={{ textAlign: 'center', marginTop: 16 }}>
           <Text type="secondary" style={{ fontSize: 12 }}>
-            © 2026 ECMS Cổng học tập
+            © 2026 ECMS {copy('Cổng học tập', 'Learning portal')}
           </Text>
         </div>
       </Card>

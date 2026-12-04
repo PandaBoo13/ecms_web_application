@@ -25,6 +25,15 @@ public interface LeadRepository extends IRepository<Lead, Long> {
 
     Optional<Lead> findByPhone(String phone);
 
+    @Query(value = """
+        SELECT * FROM leads
+        WHERE (:email <> '' AND LOWER(email) = LOWER(:email))
+           OR (:phoneLast9 <> '' AND RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 9) = :phoneLast9)
+        ORDER BY created_at DESC
+        LIMIT 10
+        """, nativeQuery = true)
+    List<Lead> findPublicLookupMatches(@Param("email") String email, @Param("phoneLast9") String phoneLast9);
+
     boolean existsByEmail(String email);
 
     boolean existsByPhone(String phone);

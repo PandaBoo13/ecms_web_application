@@ -1,955 +1,852 @@
-import { useEffect, useState } from 'react';
-import { useParams, useNavigate, Link } from 'react-router-dom';
+import { useEffect, useState, type ReactNode } from 'react';
+import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Button } from 'antd';
 import {
-  Typography,
-  Card,
-  Row,
-  Col,
-  Tag,
-  Button,
-  Space,
-  Spin,
-  Empty,
-  Breadcrumb,
-  Tabs,
-  Descriptions,
-  List,
-  Collapse,
-  Divider,
-} from 'antd';
-import {
-  CalendarOutlined,
-  ClockCircleOutlined,
-  CheckCircleOutlined,
-  SendOutlined,
-  UserOutlined,
-  HomeOutlined,
-  BookOutlined,
-  DollarOutlined,
+  ArrowLeftOutlined,
   AuditOutlined,
-  PhoneOutlined,
+  BookOutlined,
+  CalendarOutlined,
+  CheckCircleFilled,
+  ClockCircleOutlined,
+  CreditCardOutlined,
   FileTextOutlined,
+  GlobalOutlined,
+  HomeOutlined,
+  LinkOutlined,
+  PhoneOutlined,
+  PictureOutlined,
   PlayCircleOutlined,
   QuestionCircleOutlined,
+  ReadOutlined,
+  SendOutlined,
+  SoundOutlined,
   TeamOutlined,
-  ArrowLeftOutlined,
-  CreditCardOutlined,
-  SafetyCertificateOutlined,
+  UserOutlined,
 } from '@ant-design/icons';
 import toast from 'react-hot-toast';
-import { useAuth } from '@/hooks/useAuth';
 
 import { courseApi, resourceApi, sessionApi } from '@/services/api/course';
 import { enrollmentApi } from '@/services/api/enrollment';
-// Nếu báo lỗi không tìm thấy, đổi thành import từ thư mục file tương ứng
-
+import { useAuth } from '@/hooks/useAuth';
+import { useTranslation } from '@/hooks/useTranslation';
+import { useLocaleStore } from '@/stores/localeStore';
+import { translate } from '@/locales';
+import { translatePublicCategory } from '@/locales/publicEn';
 import type {
   CourseDetailResponse,
   ResourceTreeResponse,
-  SessionResponse,
   ResourceType,
+  SessionResponse,
 } from '@/services/types/course';
 
 import MoneyDisplay from '@/components/common/MoneyDisplay';
 import DateDisplay from '@/components/common/DateDisplay';
-import StatusTag from '@/components/common/StatusTag';
 import LeadRegistrationModal from '@/components/lead/LeadRegistrationModal';
 import LeadRegistrationForm from '@/components/lead/LeadRegistrationForm';
 import FloatingLeadButton from '@/components/lead/FloatingLeadButton';
+import './landing.css';
+import './course-detail.css';
 
-const { Title, Paragraph, Text } = Typography;
+type PurchaseStatus = 'CHECKING' | 'AVAILABLE' | 'OWNED' | 'IN_PROGRESS';
+type TabKey = 'overview' | 'curriculum' | 'schedule' | 'process';
+type TranslateFn = (key: string, defaultText?: string) => string;
 
-const DAY_LABELS = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+interface CourseDetailData {
+  id: number;
+  course: CourseDetailResponse | null;
+  resourceTree: ResourceTreeResponse[];
+  sessions: SessionResponse[];
+}
 
-const RESOURCE_ICON_MAP: Record<ResourceType, React.ReactNode> = {
-  CHAPTER: <BookOutlined style={{ color: '#1677ff' }} />,
-  LESSON: <FileTextOutlined style={{ color: '#52c41a' }} />,
-  VIDEO: <PlayCircleOutlined style={{ color: '#faad14' }} />,
-  PDF: <FileTextOutlined style={{ color: '#ff4d4f' }} />,
-  SLIDE: <FileTextOutlined style={{ color: '#13c2c2' }} />,
-  AUDIO: <FileTextOutlined style={{ color: '#eb2f96' }} />,
-  QUIZ: <QuestionCircleOutlined style={{ color: '#722ed1' }} />,
-  ASSIGNMENT: <FileTextOutlined style={{ color: '#fa8c16' }} />,
-  LINK: <FileTextOutlined style={{ color: '#1890ff' }} />,
-  DOCUMENT: <FileTextOutlined style={{ color: '#595959' }} />,
-  IMAGE: <FileTextOutlined style={{ color: '#52c41a' }} />,
+const DAY_LABELS_VI = ['Chủ nhật', 'Thứ 2', 'Thứ 3', 'Thứ 4', 'Thứ 5', 'Thứ 6', 'Thứ 7'];
+const DAY_LABELS_EN = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+
+const RESOURCE_ICON: Record<ResourceType, ReactNode> = {
+  CHAPTER: <BookOutlined />,
+  LESSON: <ReadOutlined />,
+  VIDEO: <PlayCircleOutlined />,
+  PDF: <FileTextOutlined />,
+  SLIDE: <FileTextOutlined />,
+  AUDIO: <SoundOutlined />,
+  QUIZ: <QuestionCircleOutlined />,
+  ASSIGNMENT: <FileTextOutlined />,
+  LINK: <LinkOutlined />,
+  DOCUMENT: <FileTextOutlined />,
+  IMAGE: <PictureOutlined />,
 };
+
+const clock = (value?: string) => {
+  if (!value) return '';
+  const index = value.indexOf('T');
+  const raw = index >= 0 ? value.slice(index + 1) : value;
+  return raw.slice(0, 5);
+};
+
+const localDate = (value?: string) => {
+  if (!value) return null;
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(value);
+  const date = match
+    ? new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+    : new Date(value);
+  return Number.isNaN(date.getTime()) ? null : date;
+};
+
+const dateParts = (value: string | undefined, isEn: boolean) => {
+  const date = localDate(value);
+  if (!date) return null;
+  const locale = isEn ? 'en-US' : 'vi-VN';
+  return {
+    day: new Intl.DateTimeFormat(locale, { day: '2-digit' }).format(date),
+    month: new Intl.DateTimeFormat(locale, { month: 'short' }).format(date),
+    weekday: new Intl.DateTimeFormat(locale, { weekday: 'short' }).format(date),
+  };
+};
+
+const countResources = (items: ResourceTreeResponse[]): number =>
+  items.reduce((total, item) => total + 1 + countResources(item.children ?? []), 0);
+
+interface CurriculumListProps {
+  items: ResourceTreeResponse[];
+  depth?: number;
+  t: TranslateFn;
+}
+
+function CurriculumList({ items, depth = 0, t }: CurriculumListProps) {
+  return (
+    <ul className={depth === 0 ? 'cd-chapters' : 'cd-lessons'}>
+      {items.map((item) => (
+        <CurriculumNode key={item.id} item={item} depth={depth} t={t} />
+      ))}
+    </ul>
+  );
+}
+
+interface CurriculumNodeProps {
+  item: ResourceTreeResponse;
+  depth: number;
+  t: TranslateFn;
+}
+
+function CurriculumNode({ item, depth, t }: CurriculumNodeProps) {
+  const [open, setOpen] = useState(depth === 0);
+  const children = item.children ?? [];
+  const hasChildren = children.length > 0;
+  const icon = RESOURCE_ICON[item.resourceType] ?? <FileTextOutlined />;
+
+  if (hasChildren) {
+    return (
+      <li className="cd-chapter">
+        <button
+          type="button"
+          className={`cd-chapter-head${open ? ' is-open' : ''}`}
+          onClick={() => setOpen((value) => !value)}
+          aria-expanded={open}
+        >
+          <span className="cd-chapter-icon">{icon}</span>
+          <span className="cd-chapter-copy">
+            <strong>{item.title}</strong>
+            <em>
+              {children.length} {t('detail.lessonsCount', 'bài học')}
+            </em>
+          </span>
+          <span className={`cd-chapter-toggle${open ? ' is-open' : ''}`} aria-hidden="true" />
+        </button>
+        {open && <CurriculumList items={children} depth={depth + 1} t={t} />}
+      </li>
+    );
+  }
+
+  return (
+    <li className="cd-lesson">
+      <span className="cd-lesson-icon">{icon}</span>
+      <span className="cd-lesson-title">{item.title}</span>
+      <span className="cd-lesson-meta">
+        {item.isFreePreview && <span className="cd-chip cd-chip--free">{t('detail.preview', 'Học thử')}</span>}
+        {item.isRequired && <span className="cd-chip cd-chip--required">{t('detail.required', 'Bắt buộc')}</span>}
+        {item.duration ? (
+          <span className="cd-lesson-time">
+            <ClockCircleOutlined /> {item.duration} {t('detail.minutes', 'phút')}
+          </span>
+        ) : null}
+      </span>
+    </li>
+  );
+}
 
 export default function CourseDetailPage() {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
   const { isAuthenticated } = useAuth();
+  const { t, isEn } = useTranslation();
+  const dayLabels = isEn ? DAY_LABELS_EN : DAY_LABELS_VI;
 
-  const [course, setCourse] = useState<CourseDetailResponse | null>(null);
-  const [resourceTree, setResourceTree] = useState<ResourceTreeResponse[]>([]);
-  const [sessions, setSessions] = useState<SessionResponse[]>([]);
-  const [loading, setLoading] = useState(true);
+  const numericId = Number(id);
+  const validId = Number.isInteger(numericId) && numericId > 0;
+
+  const [data, setData] = useState<CourseDetailData | null>(null);
+  const [activeTab, setActiveTab] = useState<TabKey>('overview');
   const [consultModalOpen, setConsultModalOpen] = useState(false);
-  const [purchaseStatus, setPurchaseStatus] = useState<'CHECKING' | 'AVAILABLE' | 'OWNED' | 'IN_PROGRESS'>('CHECKING');
+  const [enrollment, setEnrollment] = useState<{ courseId: number; status: PurchaseStatus } | null>(null);
+  const loading = validId && data?.id !== numericId;
+  const course = validId && data?.id === numericId ? data.course : null;
+  const resourceTree = validId && data?.id === numericId ? data.resourceTree : [];
+  const sessions = validId && data?.id === numericId ? data.sessions : [];
+
+  useEffect(() => {
+    if (!validId) return;
+    let active = true;
+    Promise.allSettled([
+      courseApi.getById(numericId),
+      resourceApi.getTree(numericId),
+      sessionApi.list(numericId),
+    ]).then(([courseRes, treeRes, sessionsRes]) => {
+      if (!active) return;
+      if (courseRes.status === 'rejected') {
+        toast.error(translate(useLocaleStore.getState().locale, 'detail.errorNotFound', 'Không tìm thấy thông tin khóa học'));
+      }
+      setData({
+        id: numericId,
+        course: courseRes.status === 'fulfilled' ? courseRes.value : null,
+        resourceTree: treeRes.status === 'fulfilled' && treeRes.value ? treeRes.value : [],
+        sessions: sessionsRes.status === 'fulfilled' && sessionsRes.value ? sessionsRes.value : [],
+      });
+    });
+    return () => {
+      active = false;
+    };
+  }, [validId, numericId]);
+
+  useEffect(() => {
+    if (!course || !isAuthenticated) return;
+    let active = true;
+    const courseId = course.id;
+    enrollmentApi
+      .myEnrollments({ courseId, page: 0, size: 50 })
+      .then((res) => {
+        if (!active) return;
+        const enrolled = (res.content ?? []).some(
+          (item) => item.courseId === courseId && item.status !== 'TERMINATED',
+        );
+        let status: PurchaseStatus = 'AVAILABLE';
+        if (enrolled) {
+          status = course.courseType === 'ONLINE'
+            ? 'OWNED'
+            : course.status === 'FINISHED'
+              ? 'AVAILABLE'
+              : 'IN_PROGRESS';
+        }
+        setEnrollment({ courseId, status });
+      })
+      .catch(() => {
+        if (active) setEnrollment({ courseId, status: 'AVAILABLE' });
+      });
+    return () => {
+      active = false;
+    };
+  }, [course, isAuthenticated]);
+
+  const purchaseStatus: PurchaseStatus = !course || !isAuthenticated
+    ? 'AVAILABLE'
+    : enrollment?.courseId === course.id
+      ? enrollment.status
+      : 'CHECKING';
 
   const handleBuyOnlineCourse = () => {
     if (!course) return;
     if (course.courseType === 'ONLINE' && purchaseStatus === 'OWNED') {
-      toast('Bạn đã mua khóa học này.', { icon: '✅' });
+      toast(t('detail.alreadyOwned', 'Bạn đã mua khóa học này.'), { icon: '✅' });
       navigate(`/student/courses/${course.id}/learn`);
       return;
     }
     if (course.courseType === 'OFFLINE' && purchaseStatus === 'IN_PROGRESS') {
-      toast('Bạn đang trong thời gian học khóa này, chưa thể mua lại.', { icon: '⏳' });
+      toast(t('detail.cannotRepurchase', 'Bạn đang trong thời gian học khóa này, chưa thể mua lại.'), { icon: '⏳' });
       return;
     }
     navigate(`/checkout/${course.id}`);
   };
 
-  useEffect(() => {
-    if (!id || isNaN(Number(id))) {
-      setLoading(false);
-      return;
-    }
-
-    const courseId = Number(id);
-    setLoading(true);
-
-    Promise.allSettled([
-      courseApi.getById(courseId),
-      resourceApi.getTree(courseId),
-      sessionApi.list(courseId),
-    ])
-      .then(([courseRes, treeRes, sessionsRes]) => {
-        if (courseRes.status === 'fulfilled') {
-          setCourse(courseRes.value);
-        } else {
-          toast.error('Không tìm thấy thông tin khóa học');
-        }
-
-        if (treeRes.status === 'fulfilled' && treeRes.value) {
-          setResourceTree(treeRes.value);
-        }
-
-        if (sessionsRes.status === 'fulfilled' && sessionsRes.value) {
-          setSessions(sessionsRes.value);
-        }
-      })
-      .catch((err) => {
-        console.error('Lỗi khi tải dữ liệu khóa học:', err);
-        toast.error('Lỗi tải dữ liệu khóa học');
-      })
-      .finally(() => {
-        setLoading(false);
-      });
-  }, [id]);
-
-  useEffect(() => {
-    let active = true;
-    const courseId = Number(id);
-    if (!course || !isAuthenticated || !Number.isInteger(courseId) || courseId <= 0) {
-      setPurchaseStatus('AVAILABLE');
-      return () => { active = false; };
-    }
-
-    setPurchaseStatus('CHECKING');
-    enrollmentApi.myEnrollments({ courseId, page: 0, size: 50 })
-      .then((res) => {
-        const enrolled = (res.content ?? []).some(
-          (enrollment) => enrollment.courseId === courseId && enrollment.status !== 'TERMINATED',
-        );
-        if (!active) return;
-        if (!enrolled) {
-          setPurchaseStatus('AVAILABLE');
-        } else if (course.courseType === 'ONLINE') {
-          setPurchaseStatus('OWNED');
-        } else {
-          setPurchaseStatus(course.status === 'FINISHED' ? 'AVAILABLE' : 'IN_PROGRESS');
-        }
-      })
-      .catch(() => {
-        // Không có bản ghi ghi danh nghĩa là tài khoản chưa sở hữu khóa học.
-        if (active) setPurchaseStatus('AVAILABLE');
-      });
-
-    return () => { active = false; };
-  }, [course, id, isAuthenticated]);
-
   if (loading) {
     return (
-      <div style={{ textAlign: 'center', padding: '120px 24px' }}>
-        <Spin size="large" />
-        <Paragraph type="secondary" style={{ marginTop: 16, fontSize: 16 }}>
-          Đang tải toàn bộ thông tin khóa học...
-        </Paragraph>
+      <div className="cd-page">
+        <div className="cd-skeleton">
+          <div className="cd-skeleton-crumb" />
+          <div className="cd-skeleton-hero">
+            <div className="cd-skeleton-copy">
+              <span />
+              <span />
+              <span />
+              <span />
+            </div>
+            <div className="cd-skeleton-cover" />
+          </div>
+          <div className="cd-skeleton-grid">
+            <div className="cd-skeleton-panel" />
+            <div className="cd-skeleton-panel" />
+          </div>
+        </div>
       </div>
     );
   }
 
   if (!course) {
     return (
-      <div style={{ padding: '80px 24px', maxWidth: 600, margin: '0 auto', textAlign: 'center' }}>
-        <Empty description="Khóa học không tồn tại hoặc đã ngừng phát hành">
-          <Button type="primary" onClick={() => navigate('/courses')}>
-            Quay lại danh mục khóa học
-          </Button>
-        </Empty>
+      <div className="cd-page">
+        <div className="cd-state">
+          <span className="cd-state-icon" aria-hidden="true">
+            <BookOutlined />
+          </span>
+          <h1>{t('detail.notFoundTitle', 'Không tìm thấy khóa học')}</h1>
+          <p>{t('detail.notFound', 'Khóa học không tồn tại hoặc đã ngừng phát hành')}</p>
+          <div className="cd-state-actions">
+            <Button type="primary" onClick={() => navigate('/courses')}>
+              {t('detail.browseCourses', 'Quay lại danh mục khóa học')}
+            </Button>
+            <Button onClick={() => navigate('/contact')}>{t('detail.contactUs', 'Liên hệ tư vấn')}</Button>
+          </div>
+        </div>
       </div>
     );
   }
 
-  // Render resource tree recursively in Collapse accordion
-  const renderResourceItems = (items: ResourceTreeResponse[]) => {
-    return items.map((item) => {
-      const hasChildren = item.children && item.children.length > 0;
-      return {
-        key: String(item.id),
-        label: (
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', width: '100%' }}>
-            <Space>
-              {RESOURCE_ICON_MAP[item.resourceType] || <FileTextOutlined />}
-              <span style={{ fontWeight: item.resourceType === 'CHAPTER' ? 600 : 400 }}>
-                {item.title}
-              </span>
-              {item.isFreePreview && <Tag color="green">Học thử</Tag>}
-              {item.isRequired && <Tag color="blue">Bắt buộc</Tag>}
-            </Space>
-            {item.duration && (
-              <Text type="secondary" style={{ fontSize: 12 }}>
-                <ClockCircleOutlined style={{ marginRight: 4 }} />
-                {item.duration} phút
-              </Text>
-            )}
-          </div>
-        ),
-        children: hasChildren ? (
-          <div style={{ paddingLeft: 12 }}>
-            <Collapse
-              ghost
-              items={renderResourceItems(item.children || [])}
-            />
-          </div>
-        ) : (
-          <div style={{ fontSize: 13, color: '#64748b' }}>
-            {item.resourceType} • Bài học trong chương trình đào tạo
-          </div>
-        ),
-      };
+  const categoryLabel = course.categoryName
+    ? (isEn ? translatePublicCategory(course.categoryName) : course.categoryName)
+    : null;
+  const typeLabel = course.courseType === 'ONLINE' ? 'ONLINE' : 'OFFLINE';
+  const scheduleLabel = (course.scheduleDays ?? [])
+    .map((day) => dayLabels[day - 1] || `${t('detail.day', 'Ngày')} ${day}`)
+    .join(' · ');
+  const timeLabel = course.sessionStartTime
+    ? `${clock(course.sessionStartTime)}${course.sessionEndTime ? ` – ${clock(course.sessionEndTime)}` : ''}`
+    : '';
+  const discount = !course.isFree && course.oldPrice && course.oldPrice > course.price
+    ? Math.round(((course.oldPrice - course.price) / course.oldPrice) * 100)
+    : 0;
+
+  const buyLabel = purchaseStatus === 'OWNED'
+    ? t('detail.owned', 'Đã mua khóa học · Vào học ngay')
+    : purchaseStatus === 'IN_PROGRESS'
+      ? t('detail.inProgress', 'Đang trong thời gian khóa học')
+      : course.isFree
+        ? t('detail.startFree', 'Vào học ngay miễn phí')
+        : t('detail.buyNow', 'Mua khóa học ngay');
+
+  const buyDisabled = (isAuthenticated && purchaseStatus === 'CHECKING')
+    || (course.courseType === 'OFFLINE' && purchaseStatus === 'IN_PROGRESS');
+
+  const specs: { label: string; value: ReactNode }[] = [
+    { label: t('detail.courseCode', 'Mã khóa học'), value: course.code },
+    {
+      label: t('detail.category', 'Danh mục đào tạo'),
+      value: categoryLabel || t('detail.uncategorized', 'Chưa phân loại'),
+    },
+    {
+      label: t('detail.format', 'Hình thức đào tạo'),
+      value: course.courseType === 'ONLINE' ? 'ONLINE' : 'OFFLINE',
+    },
+    {
+      label: t('detail.learningMode', 'Chế độ học tập'),
+      value: course.learningMode === 'SEQUENTIAL'
+        ? t('detail.sequential', 'Học theo lộ trình tuần tự')
+        : t('detail.selfPaced', 'Học tự do theo tiến độ'),
+    },
+    {
+      label: t('detail.progressMethod', 'Cách tính tiến độ'),
+      value: course.progressType === 'SESSION_BASED'
+        ? t('detail.sessionBased', 'Theo từng buổi học')
+        : t('detail.resourceBased', 'Theo hoàn thành bài học (Resource)'),
+    },
+    {
+      label: t('detail.room', 'Phòng học'),
+      value: course.roomName || (course.courseType === 'ONLINE'
+        ? t('detail.onlineRoom', 'Phòng học trực tuyến')
+        : t('detail.noRoom', 'Chưa xếp phòng')),
+    },
+    {
+      label: t('detail.instructor', 'Giảng viên chính'),
+      value: course.teacherName || t('detail.instructorTeam', 'Đội ngũ giáo viên ECMS'),
+    },
+    {
+      label: t('detail.minStudents', 'Số học viên tối thiểu'),
+      value: `${course.minStudents || 1} ${t('detail.students', 'học viên')}`,
+    },
+    {
+      label: t('detail.maxStudents', 'Số học viên tối đa'),
+      value: `${course.maxStudents || 25} ${t('detail.students', 'học viên')}`,
+    },
+    { label: t('detail.start', 'Ngày bắt đầu'), value: <DateDisplay value={course.startDate} format="short" /> },
+    { label: t('detail.end', 'Ngày kết thúc dự kiến'), value: <DateDisplay value={course.endDate} format="short" /> },
+  ];
+
+  if (course.courseType === 'OFFLINE' && course.totalSessionsExpected) {
+    specs.push({
+      label: t('detail.totalSessions', 'Tổng số buổi dự kiến'),
+      value: `${course.totalSessionsExpected} ${t('detail.sessions', 'buổi')}`,
     });
-  };
+  }
+  if (scheduleLabel) {
+    specs.push({ label: t('detail.weeklySchedule', 'Lịch học trong tuần'), value: scheduleLabel });
+  }
+  if (timeLabel) {
+    specs.push({ label: t('detail.time', 'Khung giờ học'), value: timeLabel });
+  }
+
+  const processSteps = [
+    { title: t('detail.step1', 'Bước 1: Đăng ký tư vấn trực tuyến'), body: t('detail.step1Description', 'Khách hàng điền thông tin đăng ký quan tâm khóa học. Hệ thống tự động chuẩn hóa email, số điện thoại và chuyển hồ sơ vào hàng đợi ở trạng thái NEW.') },
+    { title: t('detail.step2', 'Bước 2: Tư vấn viên liên hệ & kiểm tra đầu vào'), body: t('detail.step2Description', 'Tư vấn viên liên hệ trong 24 giờ để xếp lịch làm bài kiểm tra trình độ miễn phí. Kết quả làm bài giúp xác định đúng trình độ và lớp học phù hợp.') },
+    { title: t('detail.step3', 'Bước 3: Xác nhận ghi danh & đóng cọc'), body: t('detail.step3Description', 'Hệ thống kiểm tra sĩ số lớp cho học viên. Bộ phận học phí phát hành hóa đơn tiền cọc để khách hoàn tất thanh toán.') },
+    { title: t('detail.step4', 'Bước 4: Cấp mã học viên & tài khoản'), body: t('detail.step4Description', 'Khi đóng cọc thành công, hệ thống tự động sinh mã học viên, kích hoạt trạng thái ACTIVE và gửi tài khoản qua email để học viên bắt đầu học tập.') },
+  ];
+
+  const includes = [
+    t('detail.include1', 'Lộ trình học theo chuẩn quốc tế CEFR'),
+    t('detail.include2', 'Kiểm tra đánh giá đầu vào & xếp lớp miễn phí'),
+    t('detail.include3', 'Giảng viên đạt chuẩn IELTS 8.0+ & CELTA'),
+    t('detail.include4', 'Kho tài liệu bài giảng & video học trực tuyến'),
+    t('detail.include5', 'Cấp mã học viên & theo dõi kết quả học tập'),
+  ];
+
+  const tabs: { key: TabKey; label: string; count?: number }[] = [
+    { key: 'overview', label: t('detail.overview', 'Tổng quan') },
+    { key: 'curriculum', label: t('detail.resourcesTab', 'Đề cương'), count: countResources(resourceTree) || course.resources?.length },
+    { key: 'schedule', label: t('detail.sessionsTabShort', 'Lịch học'), count: sessions.length },
+    { key: 'process', label: t('detail.enrollmentProcess', 'Quy trình') },
+  ];
+
+  const renderOverview = () => (
+    <div className="cd-stack">
+      <section className="cd-block">
+        <header className="cd-block-head">
+          <span className="cd-block-index">01</span>
+          <div>
+            <h2>{t('detail.objectives', 'Mục tiêu & Nội dung khóa học')}</h2>
+            <p>{t('detail.objectivesLead', 'Những gì bạn sẽ học và cách khóa học được thiết kế để đưa bạn tới mục tiêu.')}</p>
+          </div>
+        </header>
+        <p className="cd-prose">
+          {course.description || t('detail.defaultDescription', 'Khóa học cung cấp lộ trình bài bản, toàn diện giúp học viên nâng cao năng lực tiếng Anh theo chuẩn quốc tế.')}
+        </p>
+      </section>
+
+      {course.outcomes && course.outcomes.length > 0 && (
+        <section className="cd-block">
+          <header className="cd-block-head">
+            <span className="cd-block-index">02</span>
+            <div>
+              <h2>{t('detail.outcomes', 'Chuẩn đầu ra cam kết')}</h2>
+              <p>{t('detail.outcomesLead', 'Các năng lực cụ thể bạn sẽ đạt được sau khi hoàn thành khóa học.')}</p>
+            </div>
+          </header>
+          <ol className="cd-outcomes">
+            {course.outcomes.map((outcome, index) => (
+              <li key={outcome}>
+                <span className="cd-outcome-index">{String(index + 1).padStart(2, '0')}</span>
+                <span className="cd-outcome-text">{outcome}</span>
+                <CheckCircleFilled className="cd-outcome-check" aria-hidden="true" />
+              </li>
+            ))}
+          </ol>
+        </section>
+      )}
+
+      <section className="cd-block">
+        <header className="cd-block-head">
+          <span className="cd-block-index">{course.outcomes && course.outcomes.length > 0 ? '03' : '02'}</span>
+          <div>
+            <h2>{t('detail.specifications', 'Thông số khóa học')}</h2>
+            <p>{t('detail.specsLead', 'Thông tin vận hành lớp học, lịch trình và đội ngũ giảng dạy.')}</p>
+          </div>
+        </header>
+        <dl className="cd-specs">
+          {specs.map((spec) => (
+            <div className="cd-spec" key={spec.label}>
+              <dt>{spec.label}</dt>
+              <dd>{spec.value}</dd>
+            </div>
+          ))}
+        </dl>
+      </section>
+    </div>
+  );
+
+  const renderCurriculum = () => (
+    <div className="cd-stack">
+      <section className="cd-block">
+        <header className="cd-block-head">
+          <span className="cd-block-index">01</span>
+          <div>
+            <h2>{t('detail.curriculum', 'Chương trình đào tạo chi tiết')}</h2>
+            <p>{t('detail.curriculumDescription', 'Chương trình được biên soạn chuẩn hóa theo từng chương và bài học, kết hợp video, bài đọc và trắc nghiệm thực hành.')}</p>
+          </div>
+        </header>
+
+        {resourceTree.length > 0 ? (
+          <div className="cd-curriculum">
+            <div className="cd-curriculum-bar">
+              <span>
+                <BookOutlined /> {resourceTree.length} {t('detail.chaptersCount', 'chương')}
+              </span>
+              <span>
+                <ReadOutlined /> {countResources(resourceTree)} {t('detail.lessonsCount', 'bài học')}
+              </span>
+            </div>
+            <CurriculumList items={resourceTree} t={t} />
+          </div>
+        ) : course.resources && course.resources.length > 0 ? (
+          <ul className="cd-chapters">
+            {course.resources.map((resource) => (
+              <li className="cd-lesson" key={resource.id}>
+                <span className="cd-lesson-icon">
+                  {RESOURCE_ICON[resource.resourceType] ?? <FileTextOutlined />}
+                </span>
+                <span className="cd-lesson-title">{resource.title}</span>
+                <span className="cd-lesson-meta">
+                  {resource.isFreePreview && <span className="cd-chip cd-chip--free">{t('detail.preview', 'Học thử')}</span>}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <div className="cd-empty-note">
+            <BookOutlined />
+            <p>{t('detail.emptyCurriculum', 'Đề cương chi tiết đang được cập nhật bởi ban chuyên môn')}</p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+
+  const renderSchedule = () => (
+    <div className="cd-stack">
+      <section className="cd-block">
+        <header className="cd-block-head">
+          <span className="cd-block-index">01</span>
+          <div>
+            <h2>{t('detail.sessionSchedule', 'Lịch trình các buổi học')}</h2>
+            <p>{t('detail.sessionDescription', 'Thời gian cụ thể của từng buổi học, giảng viên đứng lớp và phòng học.')}</p>
+          </div>
+        </header>
+
+        {sessions.length > 0 ? (
+          <ol className="cd-timeline">
+            {sessions.map((session) => {
+              const parts = dateParts(session.sessionDate, isEn);
+              const teacher = session.effectiveTeacherName || session.teacherName;
+              const room = session.effectiveRoomName || session.roomName;
+              return (
+                <li className="cd-session" key={session.id}>
+                  <div className="cd-session-date">
+                    {parts ? (
+                      <>
+                        <strong>{parts.day}</strong>
+                        <span>{parts.month}</span>
+                        <em>{parts.weekday}</em>
+                      </>
+                    ) : (
+                      <strong>--</strong>
+                    )}
+                  </div>
+                  <div className="cd-session-body">
+                    <div className="cd-session-top">
+                      <h3>{session.title || `${t('detail.sessionNumber', 'Buổi')} ${session.sessionNumber}`}</h3>
+                      <span className={`cd-chip cd-chip--status cd-status-${session.status.toLowerCase()}`}>
+                        {t(`status.${session.status}`, session.status)}
+                      </span>
+                    </div>
+                    <div className="cd-session-meta">
+                      <span>
+                        <ClockCircleOutlined /> {clock(session.startTime)} – {clock(session.endTime)}
+                      </span>
+                      {teacher && (
+                        <span>
+                          <UserOutlined /> {teacher}
+                        </span>
+                      )}
+                      {room && (
+                        <span>
+                          <HomeOutlined /> {room}
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <span className="cd-session-number">#{session.sessionNumber}</span>
+                </li>
+              );
+            })}
+          </ol>
+        ) : (
+          <div className="cd-empty-note">
+            <CalendarOutlined />
+            <p>{t('detail.emptySessions', 'Lịch các buổi học chi tiết sẽ được công bố khi mở lớp')}</p>
+          </div>
+        )}
+      </section>
+    </div>
+  );
+
+  const renderProcess = () => (
+    <div className="cd-stack">
+      <section className="cd-block">
+        <header className="cd-block-head">
+          <span className="cd-block-index">01</span>
+          <div>
+            <h2>{t('detail.enrollmentTitle', 'Từ khách tiềm năng đến học viên chính thức')}</h2>
+            <p>{t('detail.enrollmentLead', 'Bốn bước rõ ràng để bạn bắt đầu học đúng lớp, đúng trình độ.')}</p>
+          </div>
+        </header>
+        <ol className="cd-process">
+          {processSteps.map((step, index) => (
+            <li className="cd-process-step" key={step.title}>
+              <span className="cd-process-num">{String(index + 1).padStart(2, '0')}</span>
+              <div>
+                <h3>{step.title}</h3>
+                <p>{step.body}</p>
+              </div>
+            </li>
+          ))}
+        </ol>
+      </section>
+    </div>
+  );
 
   return (
-    <div style={{ background: '#f8fafc', minHeight: '100vh', paddingBottom: 64 }}>
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* 1. TOP HEADER & BREADCRUMB */}
-      {/* ══════════════════════════════════════════════════════════════ */}
-      <section
-        style={{
-          background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #2563eb 100%)',
-          color: '#ffffff',
-          padding: '40px 24px 48px',
-        }}
-      >
-        <div style={{ maxWidth: 1200, margin: '0 auto' }}>
-          <Breadcrumb
-            style={{ marginBottom: 20 }}
-            items={[
-              {
-                title: (
-                  <Link to="/" style={{ color: '#93c5fd' }}>
-                    <HomeOutlined /> Trang chủ
-                  </Link>
-                ),
-              },
-              {
-                title: (
-                  <Link to="/courses" style={{ color: '#93c5fd' }}>
-                    Khóa học
-                  </Link>
-                ),
-              },
-              {
-                title: <span style={{ color: '#ffffff' }}>{course.title}</span>,
-              },
-            ]}
-          />
+    <div className="cd-page">
+      <div className="cd-crumb-bar">
+        <nav className="cd-crumb" aria-label={t('detail.breadcrumbAria', 'Đường dẫn')}>
+          <Link to="/">{t('detail.home', 'Trang chủ')}</Link>
+          <span aria-hidden="true">/</span>
+          <Link to="/courses">{t('detail.courses', 'Khóa học')}</Link>
+          <span aria-hidden="true">/</span>
+          <span aria-current="page">{course.title}</span>
+        </nav>
+        <button type="button" className="cd-back" onClick={() => navigate('/courses')}>
+          <ArrowLeftOutlined /> {t('detail.backToCatalog', 'Quay lại danh mục')}
+        </button>
+      </div>
 
-          <Button
-            type="link"
-            icon={<ArrowLeftOutlined />}
-            onClick={() => navigate('/courses')}
-            style={{ color: '#bfdbfe', padding: 0, marginBottom: 12 }}
-          >
-            Quay lại danh mục
-          </Button>
+      <section className="cd-hero">
+        <span className="cd-hero-grid" aria-hidden="true" />
+        <span className="cd-hero-orbit" aria-hidden="true" />
+        <div className="cd-hero-inner">
+          <div className="cd-hero-copy">
+            <div className="cd-tags">
+              <span className={`cd-chip cd-chip--type ${course.courseType === 'ONLINE' ? 'is-online' : 'is-offline'}`}>
+                {course.courseType === 'ONLINE' ? <GlobalOutlined /> : <HomeOutlined />}
+                {typeLabel}
+              </span>
+              {categoryLabel && <span className="cd-chip cd-chip--category">{categoryLabel}</span>}
+              {course.isFree && <span className="cd-chip cd-chip--free">{t('detail.free', 'Miễn phí')}</span>}
+              <span className="cd-chip cd-chip--code">{course.displayCode || course.code}</span>
+            </div>
 
-          <Row gutter={[32, 24]} align="middle">
-            <Col xs={24} lg={16}>
-              <Space wrap size={8} style={{ marginBottom: 12 }}>
-                <Tag color={course.courseType === 'ONLINE' ? 'blue' : 'green'} style={{ fontWeight: 600 }}>
-                  {course.courseType}
-                </Tag>
-                {course.categoryName && <Tag color="cyan">{course.categoryName}</Tag>}
-                {course.isFree && <Tag color="gold">Miễn phí</Tag>}
-                <Tag color="purple">Mã: {course.displayCode || course.code}</Tag>
-                {course.status && <StatusTag status={course.status} />}
-              </Space>
+            <h1 className="cd-title">{course.title}</h1>
+            <p className="cd-lead">
+              {course.shortDescription || t('detail.defaultDescription', 'Khóa học cung cấp lộ trình bài bản, toàn diện giúp học viên nâng cao năng lực tiếng Anh theo chuẩn quốc tế.')}
+            </p>
 
-              <Title
-                style={{
-                  color: '#ffffff',
-                  fontSize: 'clamp(26px, 4vw, 36px)',
-                  fontWeight: 800,
-                  marginBottom: 16,
-                  lineHeight: 1.3,
-                }}
-              >
-                {course.title}
-              </Title>
-
-              <Paragraph
-                style={{
-                  color: '#cbd5e1',
-                  fontSize: 16,
-                  lineHeight: 1.6,
-                  marginBottom: 24,
-                  maxWidth: 720,
-                }}
-              >
-                {course.shortDescription || 'Khóa học cung cấp lộ trình bài bản, toàn diện giúp học viên nâng cao năng lực tiếng Anh theo chuẩn quốc tế.'}
-              </Paragraph>
-
-              {/* Quick info badges */}
-              <div
-                style={{
-                  display: 'flex',
-                  gap: 24,
-                  flexWrap: 'wrap',
-                  color: '#e2e8f0',
-                  fontSize: 14,
-                }}
-              >
-                <div>
-                  <UserOutlined style={{ marginRight: 6, color: '#60a5fa' }} />
-                  Giảng viên: <strong>{course.teacherName || 'Chuyên gia ECMS'}</strong>
-                </div>
-                <div>
-                  <CalendarOutlined style={{ marginRight: 6, color: '#60a5fa' }} />
-                  Khai giảng: <strong>{course.startDate ? new Date(course.startDate).toLocaleDateString('vi-VN') : 'Liên tục mở lớp'}</strong>
-                </div>
-                <div>
-                  <TeamOutlined style={{ marginRight: 6, color: '#60a5fa' }} />
-                  Sĩ số: <strong>{course.currentStudents} / {course.maxStudents || '—'} học viên</strong>
-                </div>
-                <div>
-                  <AuditOutlined style={{ marginRight: 6, color: '#4ade80' }} />
-                  Kiểm tra đầu vào: <strong style={{ color: '#4ade80' }}>Miễn phí 100%</strong>
-                </div>
+            <div className="cd-facts">
+              <div className="cd-fact">
+                <span className="cd-fact-icon"><UserOutlined /></span>
+                <span className="cd-fact-copy">
+                  <em>{t('detail.teacher', 'Giảng viên')}</em>
+                  <strong>{course.teacherName || t('detail.teacherDefault', 'Chuyên gia ECMS')}</strong>
+                </span>
               </div>
-            </Col>
-          </Row>
+              <div className="cd-fact">
+                <span className="cd-fact-icon"><CalendarOutlined /></span>
+                <span className="cd-fact-copy">
+                  <em>{t('detail.startDate', 'Khai giảng')}</em>
+                  <strong>
+                    {course.startDate
+                      ? new Intl.DateTimeFormat(isEn ? 'en-US' : 'vi-VN', { dateStyle: 'medium' }).format(localDate(course.startDate) ?? new Date())
+                      : t('detail.continuous', 'Liên tục mở lớp')}
+                  </strong>
+                </span>
+              </div>
+              <div className="cd-fact">
+                <span className="cd-fact-icon"><TeamOutlined /></span>
+                <span className="cd-fact-copy">
+                  <em>{t('detail.classSize', 'Sĩ số')}</em>
+                  <strong>
+                    {course.currentStudents}/{course.maxStudents || '∞'} {t('detail.students', 'học viên')}
+                  </strong>
+                </span>
+              </div>
+              <div className="cd-fact">
+                <span className="cd-fact-icon"><AuditOutlined /></span>
+                <span className="cd-fact-copy">
+                  <em>{t('detail.placement', 'Kiểm tra đầu vào')}</em>
+                  <strong>{t('detail.free100', 'Miễn phí 100%')}</strong>
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="cd-hero-media">
+            <div className="cd-cover">
+              {course.thumbnailUrl ? (
+                <img src={course.thumbnailUrl} alt={course.title} />
+              ) : (
+                <span className="cd-cover-fallback">
+                  <BookOutlined />
+                  <strong>ECMS</strong>
+                </span>
+              )}
+              <span className="cd-cover-tag">{typeLabel}</span>
+            </div>
+          </div>
         </div>
       </section>
 
-      {/* ══════════════════════════════════════════════════════════════ */}
-      {/* 2. BODY CONTENT: TABS & STICKY SIDEBAR */}
-      {/* ══════════════════════════════════════════════════════════════ */}
-      <div style={{ maxWidth: 1200, margin: '-24px auto 0', padding: '0 24px' }}>
-        <Row gutter={[32, 32]}>
-          {/* CỘT TRÁI: NỘI DUNG CHI TIẾT TẤT CẢ THÔNG TIN KHÓA HỌC */}
-          <Col xs={24} lg={16}>
-            <Card
-              style={{
-                borderRadius: 16,
-                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
-                border: '1px solid #e2e8f0',
-                marginBottom: 32,
-              }}
-            >
-              <Tabs
-                defaultActiveKey="overview"
-                size="large"
-                items={[
-                  // TAB 1: TỔNG QUAN & THÔNG TIN TOÀN DIỆN
-                  {
-                    key: 'overview',
-                    label: (
-                      <span>
-                        <BookOutlined /> Tổng quan khóa học
-                      </span>
-                    ),
-                    children: (
-                      <div style={{ paddingTop: 8 }}>
-                        {course.description && (
-                          <div style={{ marginBottom: 28 }}>
-                            <Title level={4} style={{ color: '#0f172a' }}>
-                              Mục tiêu & Nội dung khóa học
-                            </Title>
-                            <Paragraph
-                              style={{
-                                whiteSpace: 'pre-line',
-                                fontSize: 15,
-                                color: '#334155',
-                                lineHeight: 1.8,
-                              }}
-                            >
-                              {course.description}
-                            </Paragraph>
-                          </div>
-                        )}
-
-                        {course.outcomes && course.outcomes.length > 0 && (
-                          <div style={{ marginBottom: 28 }}>
-                            <Title level={4} style={{ color: '#0f172a' }}>
-                              Chuẩn đầu ra cam kết (Learning Outcomes)
-                            </Title>
-                            <List
-                              dataSource={course.outcomes}
-                              renderItem={(outcome) => (
-                                <List.Item style={{ padding: '8px 0', border: 'none' }}>
-                                  <Space align="start">
-                                    <CheckCircleOutlined style={{ color: '#16a34a', marginTop: 4 }} />
-                                    <span style={{ fontSize: 14, color: '#334155' }}>{outcome}</span>
-                                  </Space>
-                                </List.Item>
-                              )}
-                            />
-                          </div>
-                        )}
-
-                        <Title level={4} style={{ color: '#0f172a', marginBottom: 16 }}>
-                          Bảng thông số kỹ thuật khóa học
-                        </Title>
-                        <Descriptions
-                          bordered
-                          size="middle"
-                          column={{ xs: 1, sm: 2 }}
-                          style={{ marginBottom: 28 }}
-                        >
-                          <Descriptions.Item label="Mã khóa học">{course.code}</Descriptions.Item>
-                          <Descriptions.Item label="Mã hiển thị">{course.displayCode || course.code}</Descriptions.Item>
-                          <Descriptions.Item label="Danh mục đào tạo">{course.categoryName || 'Chưa phân loại'}</Descriptions.Item>
-                          <Descriptions.Item label="Hình thức đào tạo">
-                            <Tag color={course.courseType === 'ONLINE' ? 'blue' : 'green'}>
-                              {course.courseType === 'ONLINE' ? 'Trực tuyến (Online LMS/Zoom)' : 'Trực tiếp tại trung tâm (Offline)'}
-                            </Tag>
-                          </Descriptions.Item>
-                          <Descriptions.Item label="Chế độ học tập">
-                            {course.learningMode === 'SEQUENTIAL' ? 'Học theo lộ trình tuần tự' : 'Học tự do theo tiến độ'}
-                          </Descriptions.Item>
-                          <Descriptions.Item label="Cách tính tiến độ">
-                            {course.progressType === 'SESSION_BASED' ? 'Theo từng buổi học (Session)' : 'Theo hoàn thành bài học (Resource)'}
-                          </Descriptions.Item>
-                          <Descriptions.Item label="Phòng học">
-                            {course.roomName || (course.courseType === 'ONLINE' ? 'Phòng học trực tuyến' : 'Chưa xếp phòng')}
-                          </Descriptions.Item>
-                          <Descriptions.Item label="Giảng viên chính">
-                            {course.teacherName || 'Đội ngũ giáo viên ECMS'}
-                          </Descriptions.Item>
-                          <Descriptions.Item label="Số học viên tối thiểu">{course.minStudents || 1} học viên</Descriptions.Item>
-                          <Descriptions.Item label="Số học viên tối đa">{course.maxStudents || 25} học viên</Descriptions.Item>
-                          <Descriptions.Item label="Ngày bắt đầu">
-                            <DateDisplay value={course.startDate} format="short" />
-                          </Descriptions.Item>
-                          <Descriptions.Item label="Ngày kết thúc dự kiến">
-                            <DateDisplay value={course.endDate} format="short" />
-                          </Descriptions.Item>
-
-                          {/* 🆕 Hiển thị tổng số buổi dự kiến cho khóa OFFLINE */}
-                          {course.courseType === 'OFFLINE' && course.totalSessionsExpected && (
-                            <Descriptions.Item label="Tổng số buổi dự kiến" span={2}>
-                              <strong>{course.totalSessionsExpected} buổi</strong>
-                            </Descriptions.Item>
-                          )}
-
-                          {course.scheduleDays && course.scheduleDays.length > 0 && (
-                            <Descriptions.Item label="Lịch học trong tuần" span={2}>
-                              <Space size={6}>
-                                {course.scheduleDays.map((d) => (
-                                  <Tag key={d} color="blue">
-                                    {DAY_LABELS[d - 1] || `Ngày ${d}`}
-                                  </Tag>
-                                ))}
-                              </Space>
-                            </Descriptions.Item>
-                          )}
-
-                          {course.sessionStartTime && (
-                            <Descriptions.Item label="Khung giờ học" span={2}>
-                              <ClockCircleOutlined style={{ marginRight: 6 }} />
-                              {course.sessionStartTime} — {course.sessionEndTime || '21:00'}
-                            </Descriptions.Item>
-                          )}
-                        </Descriptions>
-                      </div>
-                    ),
-                  },
-
-                  // TAB 2: ĐỀ CƯƠNG BÀI HỌC & TÀI NGUYÊN (RESOURCES)
-                  {
-                    key: 'curriculum',
-                    label: (
-                      <span>
-                        <FileTextOutlined /> Đề cương bài học ({resourceTree.length || course.resources?.length || 0})
-                      </span>
-                    ),
-                    children: (
-                      <div style={{ paddingTop: 8 }}>
-                        <Title level={4} style={{ color: '#0f172a', marginBottom: 8 }}>
-                          Chương trình đào tạo chi tiết
-                        </Title>
-                        <Paragraph type="secondary" style={{ marginBottom: 20 }}>
-                          Chương trình được biên soạn chuẩn hóa theo từng chương và bài học, kết hợp video, bài đọc và trắc nghiệm thực hành.
-                        </Paragraph>
-
-                        {resourceTree.length > 0 ? (
-                          <Collapse
-                            defaultActiveKey={[String(resourceTree[0]?.id)]}
-                            items={renderResourceItems(resourceTree)}
-                            style={{ background: '#fff', borderRadius: 8 }}
-                          />
-                        ) : course.resources && course.resources.length > 0 ? (
-                          <List
-                            bordered
-                            dataSource={course.resources}
-                            renderItem={(res) => (
-                              <List.Item
-                                actions={[
-                                  res.isFreePreview ? (
-                                    <Tag color="green" key="preview">
-                                      Học thử
-                                    </Tag>
-                                  ) : (
-                                    <Tag key="normal">Bài học</Tag>
-                                  ),
-                                ]}
-                              >
-                                <Space>
-                                  {RESOURCE_ICON_MAP[res.resourceType] || <FileTextOutlined />}
-                                  <Text strong={res.resourceType === 'CHAPTER'}>{res.title}</Text>
-                                </Space>
-                              </List.Item>
-                            )}
-                          />
-                        ) : (
-                          <Empty description="Đề cương chi tiết đang được cập nhật bởi ban chuyên môn" />
-                        )}
-                      </div>
-                    ),
-                  },
-
-                  // TAB 3: LỊCH CÁC BUỔI HỌC (SESSIONS)
-                  {
-                    key: 'sessions',
-                    label: (
-                      <span>
-                        <CalendarOutlined /> Lịch các buổi học ({sessions.length})
-                      </span>
-                    ),
-                    children: (
-                      <div style={{ paddingTop: 8 }}>
-                        <Title level={4} style={{ color: '#0f172a', marginBottom: 8 }}>
-                          Lịch trình các buổi học
-                        </Title>
-                        <Paragraph type="secondary" style={{ marginBottom: 20 }}>
-                          Thời gian cụ thể của từng buổi học, giảng viên đứng lớp và phòng học.
-                        </Paragraph>
-
-                        {sessions.length > 0 ? (
-                          <List
-                            itemLayout="horizontal"
-                            dataSource={sessions}
-                            renderItem={(session) => (
-                              <List.Item
-                                style={{
-                                  background: '#fff',
-                                  padding: '16px',
-                                  borderRadius: 8,
-                                  marginBottom: 12,
-                                  border: '1px solid #e2e8f0',
-                                }}
-                              >
-                                <List.Item.Meta
-                                  avatar={
-                                    <div
-                                      style={{
-                                        width: 44,
-                                        height: 44,
-                                        borderRadius: 8,
-                                        background: '#eff6ff',
-                                        color: '#2563eb',
-                                        display: 'flex',
-                                        alignItems: 'center',
-                                        justifyContent: 'center',
-                                        fontWeight: 700,
-                                        fontSize: 16,
-                                      }}
-                                    >
-                                      #{session.sessionNumber}
-                                    </div>
-                                  }
-                                  title={
-                                    <Space wrap>
-                                      <Text strong style={{ fontSize: 15 }}>
-                                        {session.title || `Buổi học số ${session.sessionNumber}`}
-                                      </Text>
-                                      <StatusTag status={session.status} />
-                                    </Space>
-                                  }
-                                  description={
-                                    <div style={{ marginTop: 6, display: 'flex', gap: 16, flexWrap: 'wrap', fontSize: 13 }}>
-                                      <span>
-                                        <CalendarOutlined style={{ marginRight: 4 }} />
-                                        {session.sessionDate}
-                                      </span>
-                                      <span>
-                                        <ClockCircleOutlined style={{ marginRight: 4 }} />
-                                        {session.startTime} - {session.endTime}
-                                      </span>
-                                      {session.effectiveTeacherName && (
-                                        <span>
-                                          <UserOutlined style={{ marginRight: 4 }} />
-                                          {session.effectiveTeacherName}
-                                        </span>
-                                      )}
-                                      {session.effectiveRoomName && (
-                                        <span>
-                                          <HomeOutlined style={{ marginRight: 4 }} />
-                                          {session.effectiveRoomName}
-                                        </span>
-                                      )}
-                                    </div>
-                                  }
-                                />
-                              </List.Item>
-                            )}
-                          />
-                        ) : (
-                          <Empty description="Lịch các buổi học chi tiết sẽ được công bố khi mở lớp" />
-                        )}
-                      </div>
-                    ),
-                  },
-
-                  // TAB 4: QUY TRÌNH TIẾP NHẬN LEAD & STUDENT
-                  {
-                    key: 'process',
-                    label: (
-                      <span>
-                        <AuditOutlined /> Quy trình ghi danh
-                      </span>
-                    ),
-                    children: (
-                      <div style={{ paddingTop: 8 }}>
-                        <Title level={4} style={{ color: '#0f172a', marginBottom: 16 }}>
-                          Quy trình từ Khách tiềm năng (Lead) đến Học viên chính thức (Student)
-                        </Title>
-
-                        <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
-                          <Card size="small" style={{ borderLeft: '4px solid #3b82f6' }}>
-                            <Title level={5} style={{ margin: 0, color: '#1d4ed8' }}>
-                              Bước 1: Đăng ký tư vấn trực tuyến (Form Web)
-                            </Title>
-                            <Paragraph style={{ margin: '6px 0 0', color: '#475569', fontSize: 14 }}>
-                              Khách hàng điền thông tin đăng ký quan tâm khóa học. Hệ thống tự động chuẩn hóa email, số điện thoại và chuyển hồ sơ vào hàng đợi (Queue) ở trạng thái <strong>NEW</strong>.
-                            </Paragraph>
-                          </Card>
-
-                          <Card size="small" style={{ borderLeft: '4px solid #10b981' }}>
-                            <Title level={5} style={{ margin: 0, color: '#059669' }}>
-                              Bước 2: Tư vấn viên liên hệ & Đánh giá đầu vào (Placement Test)
-                            </Title>
-                            <Paragraph style={{ margin: '6px 0 0', color: '#475569', fontSize: 14 }}>
-                              Tư vấn viên liên hệ trong 24 giờ để xếp lịch làm bài kiểm tra trình độ miễn phí. Kết quả làm bài sẽ giúp xác định đúng trình độ và lớp học phù hợp.
-                            </Paragraph>
-                          </Card>
-
-                          <Card size="small" style={{ borderLeft: '4px solid #f59e0b' }}>
-                            <Title level={5} style={{ margin: 0, color: '#d97706' }}>
-                              Bước 3: Xác nhận ghi danh (Enrollment) & Đóng cọc (Tuition)
-                            </Title>
-                            <Paragraph style={{ margin: '6px 0 0', color: '#475569', fontSize: 14 }}>
-                              Hệ thống kiểm tra sĩ số lớp cho học viên. Bộ phận học phí phát hành hóa đơn tiền cọc để khách hoàn tất thanh toán.
-                            </Paragraph>
-                          </Card>
-
-                          <Card size="small" style={{ borderLeft: '4px solid #8b5cf6' }}>
-                            <Title level={5} style={{ margin: 0, color: '#7c3aed' }}>
-                              Bước 4: Cấp mã học viên (Student) & Tài khoản đăng nhập
-                            </Title>
-                            <Paragraph style={{ margin: '6px 0 0', color: '#475569', fontSize: 14 }}>
-                              Khi đóng cọc thành công, hệ thống tự động sinh mã học viên dạng <strong>STD + yyyyMM + 4 số</strong>, kích hoạt trạng thái <strong>ACTIVE</strong> và gửi tài khoản qua email để học viên bắt đầu học tập.
-                            </Paragraph>
-                          </Card>
-                        </div>
-                      </div>
-                    ),
-                  },
-                ]}
-              />
-            </Card>
-
-            {/* 1. KHỐI MUA & THANH TOÁN TRỰC TUYẾN */}
-            <Card
-              id="checkout-box"
-              style={{
-                borderRadius: 16,
-                border: '1px solid #86efac',
-                background: 'linear-gradient(135deg, #f0fdf4 0%, #ffffff 100%)',
-                boxShadow: '0 4px 16px rgba(16, 185, 129, 0.1)',
-                marginBottom: 24,
-              }}
-            >
-              <Row gutter={[24, 24]} align="middle">
-                <Col xs={24} md={16}>
-                  <Tag color="success" style={{ marginBottom: 8, fontSize: 12, padding: '2px 8px' }}>
-                    {course.courseType === 'ONLINE' ? 'KHÓA HỌC TRỰC TUYẾN (ONLINE) — VÀO HỌC NGAY' : 'KHÓA HỌC TRỰC TIẾP (OFFLINE) — THANH TOÁN MUA NGAY'}
-                  </Tag>
-                  <Title level={4} style={{ margin: '4px 0 8px', color: '#0f172a' }}>
-                    Đăng Ký & Mua Khóa Học Trực Tuyến
-                  </Title>
-                  <Paragraph type="secondary" style={{ marginBottom: 12, fontSize: 14 }}>
-                    Thanh toán trực tuyến an toàn qua VNPAY, mở quyền truy cập hoặc ghi danh nhanh chóng mà không cần chờ gọi điện xác nhận.
-                  </Paragraph>
-                  <Space size={16} wrap>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#16a34a', fontSize: 13 }}>
-                      <CheckCircleOutlined /> Kích hoạt tự động
-                    </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#16a34a', fontSize: 13 }}>
-                      <SafetyCertificateOutlined /> Bảo mật cổng VNPAY
-                    </span>
-                    <span style={{ display: 'flex', alignItems: 'center', gap: 6, color: '#16a34a', fontSize: 13 }}>
-                      <PlayCircleOutlined /> Linh hoạt tiện lợi
-                    </span>
-                  </Space>
-                </Col>
-                <Col xs={24} md={8} style={{ textAlign: 'center' }}>
-                  <div style={{ marginBottom: 8 }}>
-                    <Text type="secondary" style={{ fontSize: 13 }}>Học phí:</Text>
-                    <div style={{ fontSize: 26, fontWeight: 700, color: '#10b981' }}>
-                      <MoneyDisplay value={course.isFree ? 0 : course.price} />
-                    </div>
-                  </div>
-                  <Button
-                    type="primary"
-                    size="large"
-                    icon={course.isFree ? <PlayCircleOutlined /> : <CreditCardOutlined />}
-                    onClick={handleBuyOnlineCourse}
-                    disabled={(isAuthenticated && purchaseStatus === 'CHECKING')
-                      || (course.courseType === 'OFFLINE' && purchaseStatus === 'IN_PROGRESS')}
-                    block
-                    style={{
-                      height: 48,
-                      fontSize: 16,
-                      fontWeight: 700,
-                      background: purchaseStatus === 'IN_PROGRESS'
-                        ? '#94a3b8'
-                        : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                      borderColor: purchaseStatus === 'IN_PROGRESS' ? '#94a3b8' : '#059669',
-                      boxShadow: purchaseStatus === 'IN_PROGRESS' ? 'none' : '0 4px 14px rgba(16, 185, 129, 0.35)',
-                    }}
-                  >
-                    {purchaseStatus === 'OWNED'
-                      ? 'Đã mua khóa học · Vào học ngay'
-                      : purchaseStatus === 'IN_PROGRESS'
-                        ? 'Đang trong thời gian khóa học'
-                      : course.isFree
-                        ? 'Vào học ngay miễn phí'
-                        : 'Thanh toán & Mua ngay'}
-                  </Button>
-                </Col>
-              </Row>
-            </Card>
-
-            {/* 2. KHỐI ĐĂNG KÝ TƯ VẤN TRỰC TIẾP */}
-            <Card
-              id="consult-form"
-              title={
-                <div>
-                  <Title level={4} style={{ margin: 0, color: '#0f172a' }}>
-                    Hoặc Đăng Ký Nhận Tư Vấn Chi Tiết
-                  </Title>
-                  <Text type="secondary" style={{ fontSize: 13 }}>
-                    Chuyên viên ECMS sẽ gọi điện tư vấn chi tiết lộ trình, giải đáp thắc mắc và hỗ trợ xếp lớp phù hợp nhất với bạn
-                  </Text>
-                </div>
-              }
-              style={{
-                borderRadius: 16,
-                border: '1px solid #cbd5e1',
-                boxShadow: '0 4px 12px rgba(0, 0, 0, 0.05)',
-              }}
-            >
-              <LeadRegistrationForm initialCourseId={course.id} />
-            </Card>
-          </Col>
-
-          {/* CỘT PHẢI: STICKY SIDEBAR (THÔNG TIN HỌC PHÍ, CTA ĐĂNG KÝ TƯ VẤN) */}
-          <Col xs={24} lg={8}>
-            <div style={{ position: 'sticky', top: 90 }}>
-              <Card
-                style={{
-                  borderRadius: 16,
-                  overflow: 'hidden',
-                  border: '1px solid #e2e8f0',
-                  boxShadow: '0 10px 25px -5px rgba(0, 0, 0, 0.1)',
-                }}
-                cover={
-                  course.thumbnailUrl ? (
-                    <img
-                      src={course.thumbnailUrl}
-                      alt={course.title}
-                      style={{ height: 200, objectFit: 'cover' }}
-                    />
-                  ) : (
-                    <div
-                      style={{
-                        height: 200,
-                        background: 'linear-gradient(135deg, #1e3a8a 0%, #2563eb 100%)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'center',
-                        color: '#fff',
-                        fontSize: 56,
-                      }}
-                    >
-                      <BookOutlined />
-                    </div>
-                  )
-                }
+      <div className="cd-shell">
+        <div className="cd-layout">
+          <div className="cd-main">
+            <div className="cd-tabs-slot">
+              <div
+                className="cd-tabs"
+                role="tablist"
+                aria-label={t('detail.tabsAria', 'Nội dung khóa học')}
               >
-                {/* Giá tiền */}
-                <div style={{ marginBottom: 20 }}>
-                  <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
-                    <DollarOutlined /> Học phí khóa học
-                  </Text>
-                  <div style={{ display: 'flex', alignItems: 'baseline', gap: 12, marginTop: 4 }}>
-                    <Text strong style={{ fontSize: 28, color: '#1677ff' }}>
-                      <MoneyDisplay value={course.isFree ? 0 : course.price} />
-                    </Text>
-                    {course.oldPrice && course.oldPrice > course.price && (
-                      <Text delete type="secondary" style={{ fontSize: 16 }}>
-                        <MoneyDisplay value={course.oldPrice} />
-                      </Text>
-                    )}
-                  </div>
-                </div>
-
-                {/* Nút hành động chính (Áp dụng cho CẢ Online và Offline) */}
-                <Space direction="vertical" size={12} style={{ width: '100%', marginBottom: 24 }}>
-                  <Button
-                    type="primary"
-                    size="large"
-                    icon={course.isFree ? <PlayCircleOutlined /> : <CreditCardOutlined />}
-                    block
-                    style={{
-                      height: 50,
-                      fontSize: 16,
-                      fontWeight: 700,
-                      background: purchaseStatus === 'IN_PROGRESS'
-                        ? '#94a3b8'
-                        : 'linear-gradient(135deg, #10b981 0%, #059669 100%)',
-                      borderColor: purchaseStatus === 'IN_PROGRESS' ? '#94a3b8' : '#059669',
-                      boxShadow: purchaseStatus === 'IN_PROGRESS' ? 'none' : '0 4px 14px rgba(16, 185, 129, 0.35)',
-                    }}
-                    onClick={handleBuyOnlineCourse}
-                    disabled={(isAuthenticated && purchaseStatus === 'CHECKING')
-                      || (course.courseType === 'OFFLINE' && purchaseStatus === 'IN_PROGRESS')}
+                {tabs.map((tab) => (
+                  <button
+                    type="button"
+                    key={tab.key}
+                    role="tab"
+                    aria-selected={activeTab === tab.key}
+                    className={`cd-tab${activeTab === tab.key ? ' is-active' : ''}`}
+                    onClick={() => setActiveTab(tab.key)}
                   >
-                    {purchaseStatus === 'OWNED'
-                      ? 'Đã mua khóa học · Vào học ngay'
-                      : purchaseStatus === 'IN_PROGRESS'
-                        ? 'Đang trong thời gian khóa học'
-                      : course.isFree
-                        ? 'Vào học ngay miễn phí'
-                        : 'Mua khóa học ngay'}
-                  </Button>
-
-                  <Button
-                    type="default"
-                    size="large"
-                    icon={<SendOutlined />}
-                    block
-                    style={{
-                      height: 48,
-                      fontSize: 16,
-                      fontWeight: 600,
-                      borderColor: '#1677ff',
-                      color: '#1677ff',
-                    }}
-                    onClick={() => setConsultModalOpen(true)}
-                  >
-                    Đăng ký nhận tư vấn ngay
-                  </Button>
-
-                  {course.courseType === 'OFFLINE' && (
-                    <Button
-                      size="large"
-                      icon={<AuditOutlined />}
-                      block
-                      style={{
-                        height: 48,
-                        fontSize: 15,
-                        fontWeight: 600,
-                        borderColor: '#0284c7',
-                        color: '#0284c7',
-                      }}
-                      onClick={() => setConsultModalOpen(true)}
-                    >
-                      Đăng ký kiểm tra trình độ đầu vào
-                    </Button>
-                  )}
-                </Space>
-
-                <Divider style={{ margin: '16px 0' }} />
-
-                {/* Cam kết của khóa học */}
-                <Title level={5} style={{ marginBottom: 12, color: '#0f172a' }}>
-                  Khóa học này bao gồm:
-                </Title>
-                <ul style={{ listStyle: 'none', padding: 0, margin: 0, fontSize: 14, color: '#475569' }}>
-                  <li style={{ padding: '6px 0', display: 'flex', gap: 8 }}>
-                    <CheckCircleOutlined style={{ color: '#16a34a', marginTop: 4 }} />
-                    <span>Lộ trình học theo chuẩn quốc tế CEFR</span>
-                  </li>
-                  <li style={{ padding: '6px 0', display: 'flex', gap: 8 }}>
-                    <CheckCircleOutlined style={{ color: '#16a34a', marginTop: 4 }} />
-                    <span>Kiểm tra đánh giá đầu vào & xếp lớp miễn phí</span>
-                  </li>
-                  <li style={{ padding: '6px 0', display: 'flex', gap: 8 }}>
-                    <CheckCircleOutlined style={{ color: '#16a34a', marginTop: 4 }} />
-                    <span>Giảng viên đạt chuẩn IELTS 8.0+ & CELTA</span>
-                  </li>
-                  <li style={{ padding: '6px 0', display: 'flex', gap: 8 }}>
-                    <CheckCircleOutlined style={{ color: '#16a34a', marginTop: 4 }} />
-                    <span>Kho tài liệu bài giảng & video học trực tuyến</span>
-                  </li>
-                  <li style={{ padding: '6px 0', display: 'flex', gap: 8 }}>
-                    <CheckCircleOutlined style={{ color: '#16a34a', marginTop: 4 }} />
-                    <span>Cấp mã học viên & theo dõi kết quả học tập</span>
-                  </li>
-                </ul>
-
-                {/* Hỗ trợ nhanh */}
-                <div
-                  style={{
-                    marginTop: 20,
-                    padding: 12,
-                    background: '#eff6ff',
-                    borderRadius: 8,
-                    textAlign: 'center',
-                  }}
-                >
-                  <Text type="secondary" style={{ fontSize: 13, display: 'block' }}>
-                    Cần hỗ trợ tư vấn gấp?
-                  </Text>
-                  <Text strong style={{ fontSize: 16, color: '#1d4ed8' }}>
-                    <PhoneOutlined style={{ marginRight: 6 }} />
-                    1900 8888 - 028 1234 5678
-                  </Text>
-                </div>
-              </Card>
+                    {tab.label}
+                    {typeof tab.count === 'number' && tab.count > 0 && <span className="cd-tab-count">{tab.count}</span>}
+                  </button>
+                ))}
+              </div>
             </div>
-          </Col>
-        </Row>
+
+            <div className="cd-panel" role="tabpanel">
+              {activeTab === 'overview' && renderOverview()}
+              {activeTab === 'curriculum' && renderCurriculum()}
+              {activeTab === 'schedule' && renderSchedule()}
+              {activeTab === 'process' && renderProcess()}
+            </div>
+
+            <section className="cd-consult">
+              <div className="cd-consult-copy">
+                <h2>{t('detail.consultTitle', 'Hoặc đăng ký nhận tư vấn chi tiết')}</h2>
+                <p>
+                  {t('detail.consultDescription', 'Chuyên viên ECMS sẽ gọi điện tư vấn chi tiết lộ trình, giải đáp thắc mắc và hỗ trợ xếp lớp phù hợp nhất với bạn.')}
+                </p>
+                <ul className="cd-consult-points">
+                  <li><CheckCircleFilled /> {t('detail.consultPoint1', 'Xác định trình độ miễn phí')}</li>
+                  <li><CheckCircleFilled /> {t('detail.consultPoint2', 'Gợi ý lộ trình theo mục tiêu')}</li>
+                  <li><CheckCircleFilled /> {t('detail.consultPoint3', 'Phản hồi trong 24 giờ')}</li>
+                </ul>
+                <a className="cd-consult-phone" href="tel:19008888">
+                  <PhoneOutlined /> 1900 8888
+                </a>
+              </div>
+              <div className="cd-consult-form">
+                <LeadRegistrationForm initialCourseId={course.id} />
+              </div>
+            </section>
+          </div>
+
+          <aside className="cd-side">
+            <div className="cd-dock">
+              <div className="cd-dock-head">
+                <span className={`cd-chip cd-chip--type ${course.courseType === 'ONLINE' ? 'is-online' : 'is-offline'}`}>
+                  {typeLabel}
+                </span>
+                {categoryLabel && <span className="cd-dock-cat">{categoryLabel}</span>}
+              </div>
+
+              <div className="cd-price-block">
+                <span className="cd-price-label">{t('detail.tuitionTitle', 'Học phí khóa học')}</span>
+                <div className="cd-price-row">
+                  <strong className="cd-price">
+                    <MoneyDisplay value={course.isFree ? 0 : course.price} />
+                  </strong>
+                  {discount > 0 && <span className="cd-discount">-{discount}%</span>}
+                </div>
+                {!course.isFree && course.oldPrice && course.oldPrice > course.price && (
+                  <del className="cd-price-old">
+                    <MoneyDisplay value={course.oldPrice} showFree={false} />
+                  </del>
+                )}
+              </div>
+
+              <div className="cd-dock-actions">
+                <Button
+                  type="primary"
+                  size="large"
+                  block
+                  icon={course.isFree ? <PlayCircleOutlined /> : <CreditCardOutlined />}
+                  onClick={handleBuyOnlineCourse}
+                  disabled={buyDisabled}
+                  className="cd-buy-btn"
+                >
+                  {buyLabel}
+                </Button>
+                <Button
+                  size="large"
+                  block
+                  icon={<SendOutlined />}
+                  onClick={() => setConsultModalOpen(true)}
+                  className="cd-consult-btn"
+                >
+                  {t('detail.consultNow', 'Đăng ký nhận tư vấn ngay')}
+                </Button>
+                {course.courseType === 'OFFLINE' && (
+                  <Button
+                    size="large"
+                    block
+                    icon={<AuditOutlined />}
+                    onClick={() => setConsultModalOpen(true)}
+                    className="cd-test-btn"
+                  >
+                    {t('detail.registerTest', 'Đăng ký kiểm tra trình độ đầu vào')}
+                  </Button>
+                )}
+              </div>
+
+              <div className="cd-dock-includes">
+                <h3>{t('detail.includes', 'Khóa học này bao gồm:')}</h3>
+                <ul>
+                  {includes.map((item) => (
+                    <li key={item}>
+                      <CheckCircleFilled aria-hidden="true" />
+                      <span>{item}</span>
+                    </li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="cd-dock-help">
+                <span>{t('detail.quickHelp', 'Cần hỗ trợ tư vấn gấp?')}</span>
+                <a href="tel:19008888">
+                  <PhoneOutlined /> 1900 8888 – 028 1234 5678
+                </a>
+              </div>
+            </div>
+          </aside>
+        </div>
       </div>
 
-      {/* MODAL ĐĂNG KÝ TƯ VẤN NHANH */}
+      <div className="cd-buybar">
+        <div className="cd-buybar-price">
+          <span>{t('detail.tuition', 'Học phí')}</span>
+          <strong><MoneyDisplay value={course.isFree ? 0 : course.price} /></strong>
+        </div>
+        <Button
+          type="primary"
+          size="large"
+          icon={course.isFree ? <PlayCircleOutlined /> : <CreditCardOutlined />}
+          onClick={handleBuyOnlineCourse}
+          disabled={buyDisabled}
+        >
+          {purchaseStatus === 'OWNED' ? t('detail.ownedShort', 'Vào học') : t('detail.buyShort', 'Mua ngay')}
+        </Button>
+      </div>
+
       <LeadRegistrationModal
         open={consultModalOpen}
         initialCourseId={course.id}
@@ -957,7 +854,6 @@ export default function CourseDetailPage() {
         onClose={() => setConsultModalOpen(false)}
       />
 
-      {/* FLOATING ACTION BUTTON (Nút tư vấn nhanh) */}
       <FloatingLeadButton onClick={() => setConsultModalOpen(true)} />
     </div>
   );

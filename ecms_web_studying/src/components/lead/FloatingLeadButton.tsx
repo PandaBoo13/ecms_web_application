@@ -1,50 +1,36 @@
-import { Button, Badge } from 'antd';
-import { CustomerServiceOutlined } from '@ant-design/icons';
+import { Badge, Button } from 'antd';
+import { useTranslation } from '@/hooks/useTranslation';
 
 interface FloatingLeadButtonProps {
   onClick: () => void;
 }
 
 export default function FloatingLeadButton({ onClick }: FloatingLeadButtonProps) {
+  const { t } = useTranslation();
+
   return (
-    <div
-      style={{
-        position: 'fixed',
-        bottom: 28,
-        right: 28,
-        zIndex: 999,
-        display: 'flex',
-        alignItems: 'center',
-      }}
-    >
-      <Badge count="Hot" offset={[-10, 0]} color="#ef4444">
+    <div className="floating-lead">
+      <Badge count="Hot" offset={[-10, 0]} color="#dc2626">
         <Button
           type="primary"
           shape="round"
           size="large"
-          icon={<CustomerServiceOutlined style={{ fontSize: 20 }} />}
+          className="floating-lead-btn"
           onClick={onClick}
           style={{
             height: 52,
-            padding: '0 24px',
+            padding: '0 26px',
             fontSize: 15,
             fontWeight: 700,
-            background: 'linear-gradient(135deg, #2563eb 0%, #1d4ed8 100%)',
-            borderColor: '#2563eb',
-            boxShadow: '0 10px 25px -3px rgba(37, 99, 235, 0.4), 0 4px 6px -2px rgba(37, 99, 235, 0.2)',
-            display: 'flex',
-            alignItems: 'center',
-            gap: 8,
+            background: 'var(--ecms-ink, #23262f)',
+            borderColor: 'rgba(255, 255, 255, 0.75)',
+            boxShadow: '0 18px 32px -18px rgba(35, 38, 47, 0.55)',
             cursor: 'pointer',
-            transition: 'all 0.3s ease',
           }}
-          className="hover:scale-105 active:scale-95"
         >
-          <span className="hidden sm:inline">Nhận tư vấn & Test miễn phí</span>
-          <span className="sm:hidden">Tư vấn</span>
+          {t('home.hero.cta', 'Nhận tư vấn ngay')}
         </Button>
       </Badge>
     </div>
   );
 }
-

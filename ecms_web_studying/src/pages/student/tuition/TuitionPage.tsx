@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Alert, Button, Space, Table, Tag, Tooltip, Typography } from 'antd';
-import { FilePdfOutlined, CreditCardOutlined, PlayCircleOutlined, CheckCircleOutlined } from '@ant-design/icons';
+import { FilePdfOutlined, CreditCardOutlined, CheckCircleOutlined } from '@ant-design/icons';
 import type { ColumnsType, TablePaginationConfig } from 'antd/es/table';
 import dayjs from 'dayjs';
 import toast from 'react-hot-toast';
@@ -81,9 +81,9 @@ export default function TuitionPage() {
     </Text> },
     { title: 'Ngày', dataIndex: 'createdAt', render: (value: string, row: InvoiceResponse) =>
       dayjs(row.type === 'REFUND' ? row.paidAt || value : value).format('DD/MM/YYYY HH:mm') },
-    { title: 'Hạn thanh toán', dataIndex: 'dueAt', render: (value?: string) => value ? dayjs(value).format('DD/MM/YYYY HH:mm') : '—' },
+    { title: 'Hạn thanh toán', dataIndex: 'dueAt', render: (value?: string) => value ? dayjs(value).format('DD/MM/YYYY HH:mm') : 'Chưa cập nhật' },
     { title: 'Phương thức', dataIndex: 'paymentMethod', render: (value: keyof typeof paymentMethodLabels | null | undefined, row: InvoiceResponse) =>
-      value ? `${row.type === 'REFUND' ? 'Hoàn tiền: ' : ''}${paymentMethodLabels[value]}` : '—' },
+      value ? `${row.type === 'REFUND' ? 'Hoàn tiền: ' : ''}${paymentMethodLabels[value]}` : 'Chưa ghi nhận' },
     {
       title: 'Trạng thái',
       dataIndex: 'status',
@@ -115,16 +115,6 @@ export default function TuitionPage() {
         {row.type === 'REFUND' && <Text type="secondary">
           Hoàn tiền cho hóa đơn {row.originalInvoiceCode || 'gốc'}
         </Text>}
-        {row.type === 'TUITION_PAYMENT' && row.status === 'PAID' && (
-          <Button
-            size="small"
-            icon={<PlayCircleOutlined />}
-            onClick={() => navigate('/student/my-courses')}
-            style={{ color: '#16a34a', borderColor: '#86efac' }}
-          >
-            Vào học ngay
-          </Button>
-        )}
         {row.type === 'TUITION_PAYMENT' && row.status === 'OVERDUE' && row.courseType === 'ONLINE' && <Button type="primary" size="small"
           onClick={() => void payInvoice(row)}>Tiếp tục thanh toán</Button>}
         {row.type === 'TUITION_PAYMENT' && row.status === 'OVERDUE' && row.courseType === 'OFFLINE' && <Text type="secondary">
@@ -154,7 +144,7 @@ export default function TuitionPage() {
         type="success"
         showIcon
         icon={<CheckCircleOutlined />}
-        message="Thanh toán thành công! Khóa học trực tuyến của bạn đã được ghi danh tự động. Bấm 'Vào học ngay' để bắt đầu."
+        message="Thanh toán thành công! Khóa học trực tuyến của bạn đã được ghi danh tự động. Bạn có thể tìm khóa học trong mục Khóa học."
       />
     )}
     <div className="mb-4 flex justify-end">

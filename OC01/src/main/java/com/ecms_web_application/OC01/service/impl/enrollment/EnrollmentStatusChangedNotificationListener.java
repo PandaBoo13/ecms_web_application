@@ -109,8 +109,8 @@ public class EnrollmentStatusChangedNotificationListener {
                 ? "Học viên" : student.getFullName();
         String reason = event.reason() != null && !event.reason().isBlank()
                 ? " Lý do: " + event.reason() + "." : "";
-        send(enrollment, "Học viên đã nghỉ học",
-                studentName + " đã bị chuyển sang trạng thái nghỉ học khỏi khóa học '" + courseTitle + "'."
+        send(enrollment, "Ghi danh đã chấm dứt",
+                "Ghi danh của " + studentName + " đã chấm dứt khỏi khóa học '" + courseTitle + "'."
                         + reason,
                 List.of(instructorId), ADMIN_ENROLLMENT_URL + enrollment.getId(), "HIGH", event);
     }

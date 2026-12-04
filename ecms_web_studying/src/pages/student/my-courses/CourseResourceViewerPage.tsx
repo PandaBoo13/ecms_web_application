@@ -145,7 +145,7 @@ const CourseResourceViewerPage = () => {
 
         <div className="flex-1 min-h-0 bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
           <DocumentViewer 
-            fileUrl={currentResource.fileUrl || currentResource.url} 
+            fileUrl={currentResource.fileUrl} 
             fileName={currentResource.title} 
             className="h-full"
           />

@@ -43,7 +43,7 @@ const baselineOf = (records: AttendanceRecordResponse[]): Record<number, Attenda
 
 const statusLabelOf = (value: unknown): string => {
   const key = String(value ?? '') as AttendanceStatus;
-  return ATTENDANCE_STATUS_LABEL[key] ?? (value != null ? String(value) : '—');
+  return ATTENDANCE_STATUS_LABEL[key] ?? (value != null ? String(value) : 'Chưa điểm danh');
 };
 
 interface SessionAttendanceEditorProps {
@@ -244,7 +244,7 @@ export default function SessionAttendanceEditor({
     {
       title: 'Ghi chú', dataIndex: 'note',
       render: (note: string | null, row) => readOnly ? (
-        <Text type={note ? undefined : 'secondary'}>{note || '—'}</Text>
+        <Text type={note ? undefined : 'secondary'}>{note || 'Không có ghi chú'}</Text>
       ) : (
         <Input
           value={note ?? ''}

@@ -81,7 +81,6 @@ let failedQueue: QueueItem[] = [];
 // ══════════════════════════════════════════════════════════════
 const NO_REFRESH_URLS: string[] = [
   API_ENDPOINT.AUTH_LOGIN,
-  API_ENDPOINT.AUTH_REGISTER,
   API_ENDPOINT.AUTH_REFRESH_TOKEN,
   API_ENDPOINT.AUTH_LOGOUT,
   API_ENDPOINT.AUTH_FORGOT_PASSWORD,

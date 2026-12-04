@@ -4,6 +4,7 @@
 package com.ecms_web_application.OC01.service;
 
 import com.ecms_web_application.OC01.dto.request.course.*;
+import com.ecms_web_application.OC01.dto.response.course.CategoryCourseCountResponse;
 import com.ecms_web_application.OC01.dto.response.course.CourseDetailResponse;
 import com.ecms_web_application.OC01.dto.response.course.CourseResponse;
 import com.ecms_web_application.OC01.dto.response.course.EnrolledCourseResponse;
@@ -18,6 +19,12 @@ public interface CourseService {
     CourseDetailResponse getById(Long id);
     Page<CourseResponse> search(String status, String type, Long teacherId,
                                 Long categoryId, String search, Pageable pageable);
+
+    /**
+     * Đếm số khóa học theo danh mục, có thể lọc theo status và type.
+     * Dùng cho badge số lượng ở bộ lọc trang danh mục công khai.
+     */
+    List<CategoryCourseCountResponse> countByCategory(String status, String type);
     CourseResponse update(Long id, CourseUpdateRequest request);
     CourseResponse updateOfflineInfo(Long id, CourseOfflineInfoRequest request);
     CourseResponse submitForReview(Long id);

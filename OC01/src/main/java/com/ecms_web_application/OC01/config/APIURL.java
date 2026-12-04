@@ -29,7 +29,6 @@ public class APIURL {
 
                         // Auth — public endpoints
                         "/api/auth/login",
-                        "/api/auth/register",
                         "/api/auth/refresh-token",
                         "/api/auth/forgot-password",
                         "/api/auth/verify-otp",
@@ -53,6 +52,7 @@ public class APIURL {
                         "/api/leads",
                         "/api/public/tuition/checkout",
                         "/api/public/leads/register",
+                        "/api/public/leads/lookup",
                         "/api/tuition/payments/vnpay/ipn",
         };
 

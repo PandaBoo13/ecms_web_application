@@ -28,6 +28,15 @@ public interface StudentRepository extends IRepository<Student, Long> {
 
     Optional<Student> findByPhone(String phone);
 
+    @Query(value = """
+        SELECT * FROM students
+        WHERE (:email <> '' AND LOWER(email) = LOWER(:email))
+           OR (:phoneLast9 <> '' AND RIGHT(REGEXP_REPLACE(phone, '[^0-9]', '', 'g'), 9) = :phoneLast9)
+        ORDER BY created_at DESC
+        LIMIT 10
+        """, nativeQuery = true)
+    List<Student> findPublicLookupMatches(@Param("email") String email, @Param("phoneLast9") String phoneLast9);
+
     boolean existsByStudentCode(String studentCode);
 
     boolean existsByStudentCodeAndIdNot(String studentCode, Long id);

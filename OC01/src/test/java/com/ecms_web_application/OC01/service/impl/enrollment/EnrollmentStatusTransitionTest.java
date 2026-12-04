@@ -165,15 +165,15 @@ class EnrollmentStatusTransitionTest {
         stubBase(enrollment, course);
 
         TerminateEnrollmentRequest request = new TerminateEnrollmentRequest();
-        request.setReason("Học viên xin nghỉ học sau bảo lưu");
+        request.setReason("Học viên xin chấm dứt ghi danh sau bảo lưu");
 
         service.terminate(1L, request);
 
         assertEquals(EnrollmentStatus.TERMINATED, enrollment.getStatus());
-        assertEquals("Học viên xin nghỉ học sau bảo lưu", enrollment.getTerminationReason());
+        assertEquals("Học viên xin chấm dứt ghi danh sau bảo lưu", enrollment.getTerminationReason());
         assertNotNull(enrollment.getTerminatedAt());
         assertLog(EnrollmentStatus.RESERVED, EnrollmentStatus.TERMINATED,
-                "Học viên xin nghỉ học sau bảo lưu");
+                "Học viên xin chấm dứt ghi danh sau bảo lưu");
     }
 
     @Test
@@ -187,7 +187,7 @@ class EnrollmentStatusTransitionTest {
         ErrorHandler error = assertThrows(ErrorHandler.class, () -> service.terminate(1L, request));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatus());
-        assertEquals("Chỉ có thể chuyển ghi danh đang học hoặc bảo lưu sang nghỉ học", error.getMessage());
+        assertEquals("Chỉ có thể chuyển ghi danh đang học hoặc bảo lưu sang chấm dứt ghi danh", error.getMessage());
         assertEquals(EnrollmentStatus.PENDING, enrollment.getStatus());
         verify(enrollmentRepository, never()).save(any());
     }

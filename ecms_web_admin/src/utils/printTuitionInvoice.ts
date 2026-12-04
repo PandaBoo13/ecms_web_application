@@ -1,19 +1,23 @@
 import type { InvoiceResponse } from '@/services/types/tuition';
 
-const escapeHtml = (value: unknown): string => String(value ?? '—')
-  .replaceAll('&', '&amp;')
-  .replaceAll('<', '&lt;')
-  .replaceAll('>', '&gt;')
-  .replaceAll('"', '&quot;')
-  .replaceAll("'", '&#039;');
+const escapeHtml = (value: unknown): string => {
+  const text = value == null || (typeof value === 'string' && !value.trim())
+    ? 'Chưa có thông tin'
+    : String(value);
+  return text.replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;')
+    .replaceAll('"', '&quot;')
+    .replaceAll("'", '&#039;');
+};
 
 const formatMoney = (amount: number): string =>
   `${new Intl.NumberFormat('vi-VN', { maximumFractionDigits: 0 }).format(amount)} ₫`;
 
 const formatDate = (value: string | null): string => {
-  if (!value) return '—';
+  if (!value) return 'Chưa cập nhật';
   const date = new Date(value);
-  if (Number.isNaN(date.getTime())) return '—';
+  if (Number.isNaN(date.getTime())) return 'Ngày không hợp lệ';
   return new Intl.DateTimeFormat('vi-VN', {
     day: '2-digit', month: '2-digit', year: 'numeric',
     hour: '2-digit', minute: '2-digit',

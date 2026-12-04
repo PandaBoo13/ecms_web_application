@@ -1,5 +1,17 @@
 export type LeadStatus = 'NEW' | 'CONSULTED';
 
+export interface PublicStatusLookupResponse {
+  leads: Array<{ id: number; fullName: string; status: LeadStatus; createdAt: string }>;
+  students: Array<{
+    id: number;
+    studentCode: string;
+    fullName: string;
+    status: string;
+    hasAccount: boolean;
+    createdAt: string;
+  }>;
+}
+
 export type InteractionResult =
   | 'INTERESTED'
   | 'CONSIDERING'

@@ -127,7 +127,7 @@ public class JwtFilter extends OncePerRequestFilter {
 
         // 5. Non-public: bắt buộc token
         if (tokenOpt.isEmpty()) {
-            log.warn("🛡️ 401 {} {} — Access token not found", method, path);
+            log.debug("🛡️ 401 {} {} — Access token not found", method, path);
             sendErrorResponse(response, HttpStatus.UNAUTHORIZED, "Access token not found");
             return;
         }
@@ -145,7 +145,6 @@ public class JwtFilter extends OncePerRequestFilter {
     private boolean isAuthPath(String path) {
         String[] authPaths = {
                 "/api/auth/login",
-                "/api/auth/register",
                 "/api/auth/refresh-token",
                 "/api/auth/forgot-password",
                 "/api/auth/verify-otp",

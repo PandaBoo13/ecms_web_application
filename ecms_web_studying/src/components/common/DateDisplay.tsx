@@ -1,4 +1,5 @@
 import { formatDate, formatDateTime, formatRelative } from '@/utils/format';
+import { useLocaleStore } from '@/stores/localeStore';
 
 interface Props {
   value?: string | Date | null;
@@ -6,7 +7,8 @@ interface Props {
 }
 
 const DateDisplay = ({ value, format = 'short' }: Props) => {
-  if (!value) return <span>—</span>;
+  const locale = useLocaleStore((state) => state.locale);
+  if (!value) return <span>{locale === 'en' ? 'Not available' : 'Chưa cập nhật'}</span>;
 
   const text =
     format === 'long' ? formatDateTime(value) : format === 'relative' ? formatRelative(value) : formatDate(value);

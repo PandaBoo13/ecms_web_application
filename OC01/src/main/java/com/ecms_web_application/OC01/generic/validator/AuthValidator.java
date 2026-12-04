@@ -7,7 +7,6 @@ import com.ecms_web_application.OC01.dto.request.auth.*;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 
 import java.time.LocalDateTime;
-import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -15,7 +14,7 @@ import java.util.regex.Pattern;
  * AUTH VALIDATOR - KIỂM TRA DỮ LIỆU XÁC THỰC
  * ============================================================
  * Chức năng:
- * - Validate đăng ký / đăng nhập
+ * - Validate đăng nhập
  * - Validate đổi mật khẩu
  * - Validate quên mật khẩu / OTP / reset password
  *
@@ -49,31 +48,11 @@ public class AuthValidator {
     private static final Pattern AVATAR_URL_PATTERN =
             Pattern.compile("^(https?://\\S+|data:image/\\S+|/\\S*)$", Pattern.CASE_INSENSITIVE);
 
-    /**
-     * ⚠️ ECMS: Chỉ cho phép đăng ký role STUDENT.
-     * INSTRUCTOR do ADMIN tạo để kiểm soát chất lượng giảng viên.
-     */
-    private static final Set<String> ALLOWED_REGISTER_ROLES = Set.of("STUDENT");
-
     private static final String RESET_PASSWORD_ROLE = "RESET_PASSWORD";
 
     // ============================================================
     // VALIDATE TỔNG HỢP
     // ============================================================
-
-    /** Validate toàn bộ request đăng ký */
-    public void validateForRegister(RegisterRequest request, boolean emailExists) {
-        validateEmail(request.getEmail());
-        if (emailExists) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Email đã được đăng ký");
-        }
-        validatePassword(request.getPassword());
-        validateConfirmPassword(request.getPassword(), request.getConfirmPassword());
-        validateFullName(request.getFullName());
-        validatePhone(request.getPhone());
-        validateRegisterRole(request.getRoleCode());
-        validateAgreedToTerms(request.getAgreedToTerms());
-    }
 
     /** Validate request đăng nhập */
     public void validateForLogin(String email, String password) {
@@ -166,22 +145,6 @@ public class AuthValidator {
     // ============================================================
     // VALIDATE ENUM / ROLE
     // ============================================================
-
-    public void validateRegisterRole(String roleCode) {
-        if (roleCode == null || roleCode.isBlank()) {
-            return; // null → service tự gán STUDENT
-        }
-        String normalized = roleCode.toUpperCase();
-        if (!ALLOWED_REGISTER_ROLES.contains(normalized)) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Loại tài khoản không hợp lệ");
-        }
-    }
-
-    public void validateAgreedToTerms(Boolean agreedToTerms) {
-        if (agreedToTerms == null || !agreedToTerms) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng đồng ý với điều khoản sử dụng");
-        }
-    }
 
     /** Validate request cập nhật profile */
     public void validateForUpdateProfile(UpdateProfileRequest request,

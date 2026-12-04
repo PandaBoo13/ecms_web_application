@@ -45,6 +45,7 @@ public interface CourseRepository extends IRepository<Course, Long> {
   @Query(value = """
         SELECT c FROM Course c
         LEFT JOIN FETCH c.teacher t
+        LEFT JOIN FETCH t.userProfile
         LEFT JOIN FETCH c.category cat
         LEFT JOIN FETCH c.room r
         WHERE c.deletedAt IS NULL
@@ -57,6 +58,7 @@ public interface CourseRepository extends IRepository<Course, Long> {
               OR LOWER(c.title) LIKE LOWER(CONCAT('%', :search, '%'))
               OR LOWER(c.code) LIKE LOWER(CONCAT('%', :search, '%'))
               OR LOWER(COALESCE(c.displayCode, '')) LIKE LOWER(CONCAT('%', :search, '%'))
+              OR LOWER(COALESCE(c.shortDescription, '')) LIKE LOWER(CONCAT('%', :search, '%'))
           )
     """, countQuery = """
         SELECT COUNT(c) FROM Course c
@@ -73,6 +75,7 @@ public interface CourseRepository extends IRepository<Course, Long> {
               OR LOWER(c.title) LIKE LOWER(CONCAT('%', :search, '%'))
               OR LOWER(c.code) LIKE LOWER(CONCAT('%', :search, '%'))
               OR LOWER(COALESCE(c.displayCode, '')) LIKE LOWER(CONCAT('%', :search, '%'))
+              OR LOWER(COALESCE(c.shortDescription, '')) LIKE LOWER(CONCAT('%', :search, '%'))
           )
     """)
   Page<Course> searchCourses(
@@ -83,9 +86,28 @@ public interface CourseRepository extends IRepository<Course, Long> {
           @Param("search") String search,
           Pageable pageable);
 
+  /**
+   * Đếm số khóa học theo danh mục (dùng cho badge bộ lọc ở trang danh mục).
+   * Trả về các row: [categoryId, categoryName, count].
+   */
+  @Query("""
+          SELECT c.category.id, c.category.name, COUNT(c)
+          FROM Course c
+          WHERE c.deletedAt IS NULL
+            AND c.category IS NOT NULL
+            AND (:status IS NULL OR c.status = :status)
+            AND (:type IS NULL OR c.courseType = :type)
+          GROUP BY c.category.id, c.category.name
+          ORDER BY c.category.name ASC
+      """)
+  List<Object[]> countCoursesByCategory(
+          @Param("status") CourseStatus status,
+          @Param("type") CourseType type);
+
   @Query("""
           SELECT c FROM Course c
           LEFT JOIN FETCH c.teacher t
+          LEFT JOIN FETCH t.userProfile
           LEFT JOIN FETCH c.category cat
           LEFT JOIN FETCH c.room r
           WHERE c.id = :id AND c.deletedAt IS NULL

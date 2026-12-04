@@ -189,6 +189,20 @@ public class CourseServiceImpl implements CourseService {
         });
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public List<CategoryCourseCountResponse> countByCategory(String status, String type) {
+        CourseStatus st = StringUtils.hasText(status) ? CourseStatus.valueOf(status.toUpperCase()) : null;
+        CourseType tp = StringUtils.hasText(type) ? CourseType.valueOf(type.toUpperCase()) : null;
+
+        return courseRepository.countCoursesByCategory(st, tp).stream()
+                .map(row -> new CategoryCourseCountResponse(
+                        (Long) row[0],
+                        (String) row[1],
+                        ((Number) row[2]).longValue()))
+                .toList();
+    }
+
     // ============================================================
     // UPDATE (nội dung — chỉ DRAFT)
     // ============================================================
