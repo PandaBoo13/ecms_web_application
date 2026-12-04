@@ -78,7 +78,7 @@ const valuesEn = [
 
 const steps = [
   ['01', 'Đánh giá đầu vào', 'Kiểm tra miễn phí để xác định trình độ và khoảng cách tới mục tiêu.'],
-  ['02', 'Xây lộ trình', 'Tư vấn viên đề xuất lớp học, nhịp học và gói phù hợp.'],
+  ['02', 'Xây lộ trình', 'Tư vấn viên đề xuất khóa học, nhịp học và gói phù hợp.'],
   ['03', 'Học & phản hồi', 'Giảng viên theo sát, chữa bài chi tiết và điều chỉnh phương pháp.'],
   ['04', 'Chạm mục tiêu', 'Đánh giá cuối kỳ, nhận phản hồi và định hướng bước tiếp theo.'],
 ];
@@ -249,7 +249,7 @@ export default function AboutPage() {
             <div>
               <Title level={2} className="lp-section-title">{isEn ? 'What ECMS stands for every day' : 'Điều ECMS giữ vững mỗi ngày'}</Title>
               <Paragraph className="lp-section-desc">
-                {isEn ? 'These are more than promises—they shape how we design our courses, classes, and your learning experience.' : 'Không chỉ là khẩu hiệu — đó là cách chúng tôi thiết kế khóa học, lớp học và trải nghiệm của bạn.'}
+                {isEn ? 'These are more than promises—they shape how we design our courses and your learning experience.' : 'Không chỉ là khẩu hiệu — đó là cách chúng tôi thiết kế các khóa học và trải nghiệm của bạn.'}
               </Paragraph>
             </div>
           </div>

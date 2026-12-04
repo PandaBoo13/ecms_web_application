@@ -28,7 +28,7 @@ const { Title, Paragraph, Text } = Typography;
 const features = [
   {
     title: 'Khóa học đa dạng',
-    desc: 'Lớp học trực tuyến & trực tiếp tại trung tâm với giáo trình chuẩn quốc tế.',
+    desc: 'Khóa học trực tuyến và trực tiếp tại trung tâm với giáo trình chuẩn quốc tế.',
   },
   {
     title: 'Giảng viên chuẩn quốc tế',
@@ -54,8 +54,8 @@ const routeStops = [
     desc: 'Khách hoàn thành bài kiểm tra; hệ thống tự động gợi ý trình độ tương ứng dựa trên điểm số.',
   },
   {
-    title: 'Tư vấn lộ trình học tối ưu & xếp lớp',
-    desc: 'Tư vấn viên giới thiệu lớp học, học phí và kiểm tra sĩ số lớp để hoàn tất đăng ký nhập học.',
+    title: 'Tư vấn lộ trình & đề xuất khóa học',
+    desc: 'Tư vấn viên giới thiệu khóa học, học phí và kiểm tra chỉ tiêu tuyển sinh để hoàn tất đăng ký.',
   },
 ];
 
@@ -269,7 +269,7 @@ export default function HomePage() {
             </Title>
 
             <Paragraph className="stage-lead">
-              {t('home.hero.description', 'Lộ trình học tập cá nhân hóa được thiết kế dựa trên kết quả bài kiểm tra trình độ đầu vào. Đội ngũ tư vấn viên đồng hành 24/7 giúp bạn chọn đúng lớp, đúng mục tiêu với chi phí tối ưu.')}
+              {t('home.hero.description', 'Lộ trình học tập cá nhân hóa được thiết kế dựa trên kết quả bài kiểm tra trình độ đầu vào. Đội ngũ tư vấn viên đồng hành 24/7 giúp bạn chọn đúng khóa học, đúng mục tiêu với chi phí tối ưu.')}
             </Paragraph>
 
             <div className="stage-actions">
@@ -336,14 +336,14 @@ export default function HomePage() {
         </div>
       </div>
 
-      {/* LỚP HỌC ĐANG MỞ ------------------------------------------------ */}
+      {/* KHÓA HỌC ĐANG MỞ ---------------------------------------------- */}
       <section id="open-classes-section" className="class-section">
         <HomeSparkles />
         <HomeEducationIcon kind="book" />
         <div className="class-head">
           <div>
             <Title level={2} className="class-title">
-              {t('home.classes.title', 'Lớp học đang mở')}
+              {t('home.classes.title', 'Khóa học đang mở')}
             </Title>
             <Paragraph type="secondary" className="class-lead">
               {t('home.classes.description', 'Khám phá các khóa học được thiết kế sát thực tế, đáp ứng mọi nhu cầu từ học sinh đến người đi làm.')}
@@ -568,7 +568,7 @@ export default function HomePage() {
               {t('home.gate.title', 'Bạn đã là học viên của ECMS?')}
             </Title>
             <Paragraph className="gate-lead">
-              {t('home.gate.description', 'Sau khi hoàn tất đóng cọc thành công, hệ thống đã cấp cho bạn tài khoản học viên với tên đăng nhập là email. Đăng nhập ngay để vào lớp học, làm bài tập và theo dõi điểm số.')}
+              {t('home.gate.description', 'Sau khi hoàn tất đóng cọc thành công, hệ thống đã cấp cho bạn tài khoản học viên với tên đăng nhập là email. Đăng nhập ngay để truy cập khóa học, làm bài tập và theo dõi điểm số.')}
             </Paragraph>
           </div>
 

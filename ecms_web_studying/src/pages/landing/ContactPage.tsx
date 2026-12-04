@@ -73,13 +73,13 @@ const promises = [
   'Được xếp lịch kiểm tra trình độ đầu vào miễn phí.',
   'Nhận lộ trình học phù hợp với mục tiêu và thời gian.',
   'Được tư vấn gói học, học phí và ưu đãi hiện hành.',
-  'Hỗ trợ chọn lớp theo lịch và hình thức học phù hợp.',
+  'Hỗ trợ chọn khóa học phù hợp với lịch và hình thức học.',
 ];
 const promisesEn = [
   'Book a free placement test.',
   'Get a learning roadmap tailored to your goals and schedule.',
   'Learn about plans, tuition, and current offers.',
-  'Find a class that fits your schedule and preferred format.',
+  'Find a course that fits your schedule and preferred format.',
 ];
 
 const faqs = [

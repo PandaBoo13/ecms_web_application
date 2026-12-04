@@ -468,7 +468,7 @@ export default function CourseCatalogPage() {
               <span className="cc-hero-highlight">{t('catalog.heroTitle2', 'đi đúng lộ trình.')}</span>
             </Title>
             <Paragraph className="cc-hero-lead">
-              {t('catalog.heroLead', 'Hàng trăm lớp học được thiết kế theo mục tiêu riêng. Lọc theo hình thức, chủ đề hoặc tìm kiếm để tìm khóa phù hợp — và nhận tư vấn lộ trình miễn phí từ ECMS.')}
+              {t('catalog.heroLead', 'Hàng trăm khóa học được thiết kế theo mục tiêu riêng. Lọc theo hình thức, chủ đề hoặc tìm kiếm để chọn khóa phù hợp — và nhận tư vấn lộ trình miễn phí từ ECMS.')}
             </Paragraph>
 
             <div className="cc-search">

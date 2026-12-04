@@ -390,14 +390,14 @@ export default function CourseDetailPage() {
 
   const processSteps = [
     { title: t('detail.step1', 'Bước 1: Đăng ký tư vấn trực tuyến'), body: t('detail.step1Description', 'Khách hàng điền thông tin đăng ký quan tâm khóa học. Hệ thống tự động chuẩn hóa email, số điện thoại và chuyển hồ sơ vào hàng đợi ở trạng thái NEW.') },
-    { title: t('detail.step2', 'Bước 2: Tư vấn viên liên hệ & kiểm tra đầu vào'), body: t('detail.step2Description', 'Tư vấn viên liên hệ trong 24 giờ để xếp lịch làm bài kiểm tra trình độ miễn phí. Kết quả làm bài giúp xác định đúng trình độ và lớp học phù hợp.') },
-    { title: t('detail.step3', 'Bước 3: Xác nhận ghi danh & đóng cọc'), body: t('detail.step3Description', 'Hệ thống kiểm tra sĩ số lớp cho học viên. Bộ phận học phí phát hành hóa đơn tiền cọc để khách hoàn tất thanh toán.') },
+    { title: t('detail.step2', 'Bước 2: Tư vấn viên liên hệ & kiểm tra đầu vào'), body: t('detail.step2Description', 'Tư vấn viên liên hệ trong 24 giờ để xếp lịch làm bài kiểm tra trình độ miễn phí. Kết quả giúp tư vấn viên đề xuất khóa học phù hợp với trình độ của bạn.') },
+    { title: t('detail.step3', 'Bước 3: Xác nhận ghi danh & đóng cọc'), body: t('detail.step3Description', 'Hệ thống kiểm tra chỉ tiêu tuyển sinh của khóa học. Bộ phận học phí phát hành hóa đơn tiền cọc để khách hoàn tất thanh toán.') },
     { title: t('detail.step4', 'Bước 4: Cấp mã học viên & tài khoản'), body: t('detail.step4Description', 'Khi đóng cọc thành công, hệ thống tự động sinh mã học viên, kích hoạt trạng thái ACTIVE và gửi tài khoản qua email để học viên bắt đầu học tập.') },
   ];
 
   const includes = [
     t('detail.include1', 'Lộ trình học theo chuẩn quốc tế CEFR'),
-    t('detail.include2', 'Kiểm tra đánh giá đầu vào & xếp lớp miễn phí'),
+    t('detail.include2', 'Kiểm tra đầu vào & tư vấn khóa học phù hợp'),
     t('detail.include3', 'Giảng viên đạt chuẩn IELTS 8.0+ & CELTA'),
     t('detail.include4', 'Kho tài liệu bài giảng & video học trực tuyến'),
     t('detail.include5', 'Cấp mã học viên & theo dõi kết quả học tập'),
@@ -451,7 +451,7 @@ export default function CourseDetailPage() {
           <span className="cd-block-index">{course.outcomes && course.outcomes.length > 0 ? '03' : '02'}</span>
           <div>
             <h2>{t('detail.specifications', 'Thông số khóa học')}</h2>
-            <p>{t('detail.specsLead', 'Thông tin vận hành lớp học, lịch trình và đội ngũ giảng dạy.')}</p>
+            <p>{t('detail.specsLead', 'Thông tin khóa học, lịch trình và đội ngũ giảng dạy.')}</p>
           </div>
         </header>
         <dl className="cd-specs">
@@ -574,7 +574,7 @@ export default function CourseDetailPage() {
         ) : (
           <div className="cd-empty-note">
             <CalendarOutlined />
-            <p>{t('detail.emptySessions', 'Lịch các buổi học chi tiết sẽ được công bố khi mở lớp')}</p>
+            <p>{t('detail.emptySessions', 'Lịch các buổi học chi tiết sẽ được công bố trước ngày khai giảng khóa học.')}</p>
           </div>
         )}
       </section>
@@ -588,7 +588,7 @@ export default function CourseDetailPage() {
           <span className="cd-block-index">01</span>
           <div>
             <h2>{t('detail.enrollmentTitle', 'Từ khách tiềm năng đến học viên chính thức')}</h2>
-            <p>{t('detail.enrollmentLead', 'Bốn bước rõ ràng để bạn bắt đầu học đúng lớp, đúng trình độ.')}</p>
+            <p>{t('detail.enrollmentLead', 'Bốn bước rõ ràng để bạn chọn đúng khóa học, đúng trình độ.')}</p>
           </div>
         </header>
         <ol className="cd-process">
@@ -656,7 +656,7 @@ export default function CourseDetailPage() {
                   <strong>
                     {course.startDate
                       ? new Intl.DateTimeFormat(isEn ? 'en-US' : 'vi-VN', { dateStyle: 'medium' }).format(localDate(course.startDate) ?? new Date())
-                      : t('detail.continuous', 'Liên tục mở lớp')}
+                      : t('detail.continuous', 'Tuyển sinh liên tục')}
                   </strong>
                 </span>
               </div>
@@ -731,7 +731,7 @@ export default function CourseDetailPage() {
               <div className="cd-consult-copy">
                 <h2>{t('detail.consultTitle', 'Hoặc đăng ký nhận tư vấn chi tiết')}</h2>
                 <p>
-                  {t('detail.consultDescription', 'Chuyên viên ECMS sẽ gọi điện tư vấn chi tiết lộ trình, giải đáp thắc mắc và hỗ trợ xếp lớp phù hợp nhất với bạn.')}
+                  {t('detail.consultDescription', 'Chuyên viên ECMS sẽ gọi điện tư vấn chi tiết lộ trình, giải đáp thắc mắc và gợi ý khóa học phù hợp nhất với bạn.')}
                 </p>
                 <ul className="cd-consult-points">
                   <li><CheckCircleFilled /> {t('detail.consultPoint1', 'Xác định trình độ miễn phí')}</li>

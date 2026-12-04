@@ -192,7 +192,7 @@ export default function OnlineCheckoutPage() {
   const validateEmail = (_: unknown, value?: string) => {
     const trimmed = value ? value.trim() : '';
     if (!trimmed) {
-      return Promise.reject(new Error(copy('Vui lòng nhập Email để nhận hóa đơn và thông tin lớp', 'checkout.emailRequired')));
+      return Promise.reject(new Error(copy('Vui lòng nhập Email để nhận hóa đơn và thông tin khóa học', 'checkout.emailRequired')));
     }
     const normalized = normalizeEmail(trimmed);
     if (!EMAIL_REGEX.test(normalized)) {
@@ -628,7 +628,7 @@ export default function OnlineCheckoutPage() {
                 </dl>
                 <p className="ck-instruction-note">
                   {copy(
-                    'Chuyên viên học vụ sẽ liên hệ xác nhận và gửi thông tin lớp học ngay sau khi nhận được chuyển khoản.',
+                    'Chuyên viên học vụ sẽ liên hệ xác nhận và gửi thông tin khóa học ngay sau khi nhận được chuyển khoản.',
                     'checkout.bankNote',
                   )}
                 </p>
@@ -778,7 +778,7 @@ export default function OnlineCheckoutPage() {
                   <h2>{copy('Thông tin đăng ký', 'checkout.formTitle')}</h2>
                   <p>
                     {copy(
-                      'Thông tin được dùng để tạo hồ sơ học viên, xuất hóa đơn và liên hệ xếp lớp.',
+                      'Thông tin được dùng để tạo hồ sơ học viên, xuất hóa đơn và hoàn tất đăng ký khóa học.',
                       'checkout.formSubtitle',
                     )}
                   </p>
@@ -818,7 +818,7 @@ export default function OnlineCheckoutPage() {
                     name="phone"
                     rules={[{ validator: validatePhone }]}
                     tooltip={copy(
-                      'Số điện thoại dùng để gửi mã xác nhận và liên hệ xếp lớp',
+                      'Số điện thoại dùng để gửi mã xác nhận và cập nhật đăng ký khóa học',
                       'checkout.phoneTooltip',
                     )}
                   >
@@ -1000,7 +1000,7 @@ export default function OnlineCheckoutPage() {
               </div>
 
               <div className="ck-hotline">
-                <span>{copy('Cần hỗ trợ thanh toán hoặc xếp lớp?', 'checkout.supportTitle')}</span>
+                <span>{copy('Cần hỗ trợ thanh toán hoặc đăng ký khóa học?', 'checkout.supportTitle')}</span>
                 <a href="tel:19006868">
                   <PhoneOutlined /> {copy('Hotline', 'checkout.hotline')} 1900 6868
                 </a>

@@ -55,7 +55,7 @@ const plans = [
     description: 'Kết hợp tự học và tương tác cùng giảng viên.',
     features: [
       'Toàn bộ quyền lợi gói Cơ bản',
-      'Lớp online tương tác cùng giảng viên',
+      'Khóa học trực tuyến tương tác cùng giảng viên',
       'Chấm chữa bài tập và bài viết chi tiết',
       'Báo cáo tiến độ định kỳ',
       'Cam kết đầu ra theo lộ trình',
@@ -86,12 +86,12 @@ const plansEn = [
   {
     name: 'Standard', subtitle: 'Blended Learning', price: '4,500,000 VND',
     description: 'Combine self-study with interactive sessions led by an instructor.',
-    features: ['Everything in the Basic plan', 'Interactive online classes with an instructor', 'Detailed feedback on exercises and writing', 'Regular progress reports', 'Learning outcome commitment based on your roadmap'], featured: true,
+    features: ['Everything in the Basic plan', 'Interactive online courses with an instructor', 'Detailed feedback on exercises and writing', 'Regular progress reports', 'Learning outcome commitment based on your roadmap'], featured: true,
   },
   {
     name: 'Intensive', subtitle: 'Offline & 1-1 Coaching', price: '8,500,000 VND',
     description: 'Focused one-on-one coaching for clear goals and faster progress.',
-    features: ['Everything in the Standard plan', 'In-person classes at the center', 'One-on-one coaching and in-depth guidance', 'Personalized study plan', 'Support with international certificate applications'], featured: false,
+    features: ['Everything in the Standard plan', 'In-person courses at the center', 'One-on-one coaching and in-depth guidance', 'Personalized study plan', 'Support with international certificate applications'], featured: false,
   },
 ];
 
@@ -113,7 +113,7 @@ const faqs = [
     key: '1',
     label: 'Học phí đã bao gồm tài liệu chưa?',
     children:
-      'Tùy từng gói đào tạo. Gói Cơ bản bao gồm tài liệu và video online; các gói Tiêu chuẩn và Chuyên sâu có thêm tài liệu lớp học, chữa bài chi tiết và hỗ trợ cá nhân hóa.',
+      'Tùy từng gói đào tạo. Gói Cơ bản bao gồm tài liệu và video online; các gói Tiêu chuẩn và Chuyên sâu có thêm tài liệu khóa học, chữa bài chi tiết và hỗ trợ cá nhân hóa.',
   },
   {
     key: '2',
@@ -135,7 +135,7 @@ const faqs = [
   },
 ];
 const faqsEn = [
-  { key: '1', label: 'Are learning materials included in the tuition?', children: 'It depends on the program. The Basic plan includes online materials and videos. Standard and Intensive plans also include class materials, detailed feedback, and personalized support.' },
+  { key: '1', label: 'Are learning materials included in the tuition?', children: 'It depends on the program. The Basic plan includes online materials and videos. Standard and Intensive plans also include course materials, detailed feedback, and personalized support.' },
   { key: '2', label: 'Can I pay the tuition in installments?', children: 'ECMS offers flexible options depending on the program. Leave your details and an advisor can check current offers and suitable payment options.' },
   { key: '3', label: 'How do I know which plan to choose?', children: 'Take our free placement test. An advisor will recommend a suitable plan based on your results, goals, and schedule.' },
   { key: '4', label: 'What if I do not meet the learning outcomes?', children: 'Plans with a learning outcome commitment may include additional classes or coaching, subject to each program’s terms.' },
