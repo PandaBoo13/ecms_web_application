@@ -64,14 +64,10 @@ public class RolePermissionServiceImpl implements RolePermissionService {
         if (permissionIds == null || permissionIds.isEmpty()) return;
 
         List<Permission> permissions = permissionRepository.findAllById(permissionIds);
-        if (permissions.size() != permissionIds.size()) {
-            Set<Long> found = permissions.stream().map(Permission::getId).collect(Collectors.toSet());
-            List<Long> missing = permissionIds.stream().filter(id -> !found.contains(id)).toList();
-            throw new ErrorHandler(HttpStatus.NOT_FOUND, "Permission không tồn tại: " + missing);
-        }
+        if (permissions.isEmpty()) return;
 
         Map<Long, RolePermission> existingMap = rolePermissionRepository.findByRole_Id(roleId).stream()
-                .collect(Collectors.toMap(rp -> rp.getPermission().getId(), rp -> rp));
+                .collect(Collectors.toMap(rp -> rp.getPermission().getId(), rp -> rp, (k1, k2) -> k1));
 
         List<RolePermission> toSave = new ArrayList<>();
         for (Permission p : permissions) {
@@ -104,21 +100,17 @@ public class RolePermissionServiceImpl implements RolePermissionService {
 
         if (permissionIds != null && !permissionIds.isEmpty()) {
             List<Permission> permissions = permissionRepository.findAllById(permissionIds);
-            if (permissions.size() != permissionIds.size()) {
-                Set<Long> found = permissions.stream().map(Permission::getId).collect(Collectors.toSet());
-                List<Long> missing = permissionIds.stream().filter(id -> !found.contains(id)).toList();
-                throw new ErrorHandler(HttpStatus.NOT_FOUND, "Permission không tồn tại: " + missing);
+            if (!permissions.isEmpty()) {
+                List<RolePermission> toSave = permissions.stream().map(p -> {
+                    RolePermission rp = new RolePermission();
+                    rp.setRole(role);
+                    rp.setPermission(p);
+                    rp.setIsEnabled(true);
+                    return rp;
+                }).toList();
+
+                rolePermissionRepository.saveAll(toSave);
             }
-
-            List<RolePermission> toSave = permissions.stream().map(p -> {
-                RolePermission rp = new RolePermission();
-                rp.setRole(role);
-                rp.setPermission(p);
-                rp.setIsEnabled(true);
-                return rp;
-            }).toList();
-
-            rolePermissionRepository.saveAll(toSave);
         }
 
         permissionManager.clearCacheByRole(roleId);

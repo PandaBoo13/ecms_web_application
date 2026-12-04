@@ -34,8 +34,10 @@ class Oc01ApplicationTests {
 
     @Test
     void testSearchLeads() {
+        java.time.LocalDateTime minDt = java.time.LocalDateTime.of(1970, 1, 1, 0, 0);
+        java.time.LocalDateTime maxDt = java.time.LocalDateTime.of(2999, 12, 31, 23, 59);
         Page<Lead> page1 = leadRepository.searchLeads(
-                null, null, null, null, null,
+                null, null, null, null, null, minDt, maxDt, null,
                 InvoiceType.TUITION_PAYMENT, List.of(InvoiceStatus.PENDING, InvoiceStatus.PAID, InvoiceStatus.OVERDUE),
                 null, PageRequest.of(0, 20, Sort.by("createdAt").descending())
         );
@@ -44,21 +46,21 @@ class Oc01ApplicationTests {
         assertFalse(page1.getContent().isEmpty());
 
         Page<Lead> pageNew = leadRepository.searchLeads(
-                "NEW", null, null, null, null,
+                "NEW", null, null, null, null, minDt, maxDt, null,
                 InvoiceType.TUITION_PAYMENT, List.of(InvoiceStatus.PENDING, InvoiceStatus.PAID, InvoiceStatus.OVERDUE),
                 null, PageRequest.of(0, 1)
         );
         assertNotNull(pageNew);
 
         Page<Lead> pageQueue = leadRepository.searchLeads(
-                null, null, null, true, null,
+                null, null, null, true, null, minDt, maxDt, null,
                 InvoiceType.TUITION_PAYMENT, List.of(InvoiceStatus.PENDING, InvoiceStatus.PAID, InvoiceStatus.OVERDUE),
                 null, PageRequest.of(0, 1)
         );
         assertNotNull(pageQueue);
 
         Page<Lead> pageConsulted = leadRepository.searchLeads(
-                "CONSULTED", null, null, null, null,
+                "CONSULTED", null, null, null, null, minDt, maxDt, null,
                 InvoiceType.TUITION_PAYMENT, List.of(InvoiceStatus.PENDING, InvoiceStatus.PAID, InvoiceStatus.OVERDUE),
                 null, PageRequest.of(0, 1)
         );
@@ -67,7 +69,7 @@ class Oc01ApplicationTests {
 
     @Test
     void testLeadServiceSearch() {
-        Page<LeadResponse> response = leadService.search(null, null, null, null, null, null, null, PageRequest.of(0, 20));
+        Page<LeadResponse> response = leadService.search(null, null, null, null, null, null, null, null, PageRequest.of(0, 20));
         assertNotNull(response);
         assertTrue(response.getTotalElements() > 0);
         assertFalse(response.getContent().isEmpty());

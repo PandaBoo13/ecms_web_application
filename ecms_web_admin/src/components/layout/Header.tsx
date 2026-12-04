@@ -18,10 +18,9 @@ const Header = () => {
   const screens = useBreakpoint();
   const isMobile = !screens.md; // < 768px
 
-  const isStaff =
+  const isConsultantStaff =
     user?.roleCode === 'LEAD' ||
-    user?.roleCode === 'CONSULTANT' ||
-    user?.roleCode === 'ADMIN';
+    user?.roleCode === 'CONSULTANT';
 
   return (
     <AntHeader
@@ -50,7 +49,7 @@ const Header = () => {
 
       {/* flexShrink: 0 để cụm bên phải không bị ép nhỏ lại */}
       <Space size={isMobile ? 4 : 12} align="center" style={{ flexShrink: 0 }}>
-        {isStaff && !isMobile && <ConsultantWorkStatusWidget />}
+        {isConsultantStaff && !isMobile && <ConsultantWorkStatusWidget />}
         <LanguageDropdown />
         <NotificationDropdown />
         <ChatWidget />

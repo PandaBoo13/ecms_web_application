@@ -194,6 +194,7 @@ export const API_ENDPOINT = {
   // ══════════════════════════════════════════════════════════════
   LEAD_PUBLIC_REGISTER: '/api/public/leads/register',
   LEAD_PUBLIC_LOOKUP: '/api/public/leads/lookup',
+  LEAD_PUBLIC_CHECK_CONTACT: '/api/public/leads/check-contact',
   LEADS: '/api/leads',
   LEAD_DETAIL: (id: number) => `/api/leads/${id}`,
   LEAD_FULL_DETAIL: (id: number) => `/api/leads/${id}/detail`,

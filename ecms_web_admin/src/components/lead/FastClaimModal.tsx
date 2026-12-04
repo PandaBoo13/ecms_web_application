@@ -31,15 +31,12 @@ export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange 
   const [claiming, setClaiming] = useState(false);
   const [currentWorkStatus, setCurrentWorkStatus] = useState<string>(workStatus || 'AVAILABLE');
 
-  // Cho phép TVV, Quản lý tư vấn và Admin đều có thể nhận và tương tác với sự kiện Fast-Claim
+  // Chỉ tư vấn viên mới nhận popup Fast-Claim (Admin & Manager chỉ quản lý, không trực tiếp nhận khách)
   const isConsultant =
     user?.roleCode === 'LEAD' ||
     user?.roleCode === 'CONSULTANT';
 
-  const canReceiveFastClaim =
-    isConsultant ||
-    user?.roleCode === 'ADMIN' ||
-    (user?.roleCode as string) === 'CONSULTANT_MANAGER';
+  const canReceiveFastClaim = isConsultant;
 
   // Đồng bộ prop workStatus
   useEffect(() => {

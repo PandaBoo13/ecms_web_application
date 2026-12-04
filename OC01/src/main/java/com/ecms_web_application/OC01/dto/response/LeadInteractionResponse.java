@@ -17,5 +17,6 @@ public class LeadInteractionResponse {
     private String rejectReason;
     private Long performedBy;
     private LocalDateTime createdAt;
+    private LocalDateTime nextFollowUpAt;
 }
 

@@ -28,6 +28,7 @@ public interface QuizAttemptRepository extends IRepository<QuizAttempt, Long> {
     Optional<QuizAttempt> findFirstByResource_IdAndEnrollment_IdOrderByAttemptNumberDesc(Long resourceId, Long enrollmentId);
 
     List<QuizAttempt> findByEnrollment_Id(Long enrollmentId);
+    List<QuizAttempt> findByEnrollment_IdInOrderBySubmittedAtDesc(java.util.Collection<Long> enrollmentIds);
 
     // ============================================================
     // [M9] Scheduler — tìm QUIZ_ATTEMPT hết giờ (IN_PROGRESS + đã quá cutoff)

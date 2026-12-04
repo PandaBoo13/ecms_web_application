@@ -1,14 +1,18 @@
-import { useEffect, useState, useMemo } from 'react';
-import { Form, Input, Button, Select, Checkbox, Typography, Modal, Tag } from 'antd';
+import { useEffect, useState, useMemo, useRef } from 'react';
+import { Form, Input, Button, Select, Checkbox, Typography, Modal, Tag, Alert } from 'antd';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   CheckCircleOutlined,
   ArrowRightOutlined,
   InfoCircleOutlined,
+  LoginOutlined,
+  WarningOutlined,
 } from '@ant-design/icons';
 import toast from 'react-hot-toast';
 import { useTranslation } from '@/hooks/useTranslation';
 import { translatePublicCategory } from '@/locales/publicEn';
 
+import { useAuth } from '@/hooks/useAuth';
 import { leadApi } from '@/services/api/leads';
 import { courseApi, categoryApi } from '@/services/api/course';
 import type { CourseResponse, CategoryResponse } from '@/services/types/course';
@@ -232,6 +236,9 @@ export default function LeadRegistrationForm({
   onSuccess,
 }: LeadRegistrationFormProps) {
   const { t, isEn } = useTranslation();
+  const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuthenticated, user } = useAuth();
   const [form] = Form.useForm<FormValues>();
   const [loading, setLoading] = useState(false);
   const [courses, setCourses] = useState<CourseResponse[]>(FALLBACK_COURSES);
@@ -246,6 +253,58 @@ export default function LeadRegistrationForm({
     courseName?: string;
     isPlacementTest?: boolean;
   } | null>(null);
+
+  // ── Kiểm tra SĐT / Email trùng học viên cũ ──
+  const [existingStudent, setExistingStudent] = useState<{ maskedName: string; studentStatus: string } | null>(null);
+  const checkContactDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Tự động điền thông tin cũ nếu khách đã đăng nhập
+  useEffect(() => {
+    if (!isAuthenticated || !user) return;
+    const authUser = user as { fullName?: string; email?: string; phone?: string };
+    const currentValues = form.getFieldsValue(['fullName', 'phone', 'email']);
+    form.setFieldsValue({
+      fullName: currentValues.fullName || authUser.fullName || undefined,
+      phone: currentValues.phone || authUser.phone || undefined,
+      email: currentValues.email || authUser.email || undefined,
+    });
+    setExistingStudent(null);
+  }, [isAuthenticated, user, form]);
+
+  const triggerCheckContact = (phone?: string, email?: string, immediate = false) => {
+    if (checkContactDebounceRef.current) clearTimeout(checkContactDebounceRef.current);
+    const hasPhone = Boolean(phone && phone.trim().length >= 9);
+    const hasEmail = Boolean(email && email.includes('@') && email.includes('.'));
+    if (!hasPhone && !hasEmail) {
+      setExistingStudent(null);
+      return;
+    }
+    const runCheck = async () => {
+      try {
+        const result = await leadApi.checkContact({
+          phone: hasPhone ? normalizePhone(phone!.trim()) : undefined,
+          email: hasEmail ? normalizeEmail(email!.trim()) : undefined,
+        });
+        if (result.isExistingStudent && result.maskedName) {
+          setExistingStudent({
+            maskedName: result.maskedName,
+            studentStatus: result.studentStatus || 'ACTIVE',
+          });
+        } else {
+          setExistingStudent(null);
+        }
+      } catch {
+        setExistingStudent(null);
+      }
+    };
+    if (immediate) {
+      void runCheck();
+    } else {
+      checkContactDebounceRef.current = setTimeout(() => {
+        void runCheck();
+      }, 350);
+    }
+  };
 
   // Theo dõi giá trị danh mục đã chọn từ Form store thông qua AntD useWatch
   const selectedCategory = Form.useWatch('categoryId', form) ?? 'ALL';
@@ -584,6 +643,16 @@ export default function LeadRegistrationForm({
             <Input
               placeholder="0912 345 678"
               size={compact ? 'middle' : 'large'}
+              onChange={(e) => {
+                if (!isAuthenticated) {
+                  triggerCheckContact(e.target.value, form.getFieldValue('email'));
+                }
+              }}
+              onBlur={(e) => {
+                if (!isAuthenticated) {
+                  triggerCheckContact(e.target.value, form.getFieldValue('email'), true);
+                }
+              }}
             />
           </Form.Item>
 
@@ -602,9 +671,44 @@ export default function LeadRegistrationForm({
             <Input
               placeholder="email@example.com"
               size={compact ? 'middle' : 'large'}
+              onChange={(e) => {
+                if (!isAuthenticated) {
+                  triggerCheckContact(form.getFieldValue('phone'), e.target.value);
+                }
+              }}
+              onBlur={(e) => {
+                if (!isAuthenticated) {
+                  triggerCheckContact(form.getFieldValue('phone'), e.target.value, true);
+                }
+              }}
             />
           </Form.Item>
         </div>
+
+        {existingStudent && !isAuthenticated && (
+          <Alert
+            type="warning"
+            showIcon
+            icon={<WarningOutlined />}
+            style={{ marginBottom: 14, borderRadius: 8 }}
+            message={
+              <span style={{ fontWeight: 600 }}>
+                Bạn đã từng học tại trung tâm ({existingStudent.maskedName})!
+              </span>
+            }
+            description="Đăng nhập bằng tài khoản học viên để hệ thống tự động điền thông tin cũ của bạn khi chọn khóa học cần tư vấn."
+            action={
+              <Button
+                size="small"
+                type="primary"
+                icon={<LoginOutlined />}
+                onClick={() => navigate('/login', { state: { from: location } })}
+              >
+                Đăng nhập ngay
+              </Button>
+            }
+          />
+        )}
 
         <div className="lead-form-hint">
           <InfoCircleOutlined aria-hidden="true" />

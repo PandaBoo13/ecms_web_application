@@ -12,6 +12,7 @@ interface Props {
 const STATUS_COLOR_MAP: Record<string, string> = {
   // Lead
   NEW: 'blue',
+  IN_PROGRESS: 'orange',
   CONSULTED: 'green',
   // Course
   DRAFT: 'default',

@@ -7,29 +7,23 @@ import com.ecms_web_application.OC01.dto.response.RequestResponse;
 import com.ecms_web_application.OC01.entity.Lead;
 import com.ecms_web_application.OC01.entity.Student;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
-import com.ecms_web_application.OC01.service.LeadService;
 import com.ecms_web_application.OC01.repository.LeadRepository;
 import com.ecms_web_application.OC01.repository.StudentRepository;
+import com.ecms_web_application.OC01.service.LeadService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.PostMapping;
-import org.springframework.web.bind.annotation.RequestBody;
-import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.bind.annotation.*;
 
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Optional;
 
 /**
- * Endpoint đăng ký tư vấn công khai (landing page — khách chưa đăng nhập).
- *
- * Form "Đăng ký tư vấn" trên studying web gọi endpoint này thay vì POST /api/leads
- * (endpoint admin yêu cầu đăng nhập + role), nhờ đó guest không bị 401
- * và không kích hoạt flow refresh-token vô nghĩa.
- *
- * Chỉ trả về id Lead mới — không lộ dữ liệu nội bộ (consultant, interactions...).
+ * Public endpoints for lead registration, status lookup, and existing-student hints.
  */
 @RestController
 @RequestMapping("/api/public/leads")
@@ -41,8 +35,7 @@ public class PublicLeadController {
     private final StudentRepository studentRepository;
 
     /**
-     * POST /api/public/leads/register — guest gửi form đăng ký tư vấn.
-     * Chỉ cần Email HOẶC Số điện thoại; status/channel/source do service tự gán.
+     * POST /api/public/leads/register — guest submits a consultation request.
      */
     @PostMapping("/register")
     public ResponseEntity<RequestResponse> register(
@@ -54,9 +47,8 @@ public class PublicLeadController {
     }
 
     /**
-     * POST /api/public/leads/lookup — tra cứu đúng hồ sơ theo email hoặc số điện thoại.
-     * Chỉ trả các trường cần cho màn hình trạng thái, không trả email, điện thoại,
-     * ghi chú hoặc dữ liệu nội bộ của tư vấn viên.
+     * POST /api/public/leads/lookup — find matching lead/student records by email or phone.
+     * Only public status fields are returned; private contact and consultant data are omitted.
      */
     @PostMapping("/lookup")
     public ResponseEntity<RequestResponse> lookup(@Valid @RequestBody PublicStatusLookupRequest request) {
@@ -106,5 +98,50 @@ public class PublicLeadController {
         return new PublicStatusLookupResponse.StudentRecord(
                 student.getId(), student.getStudentCode(), student.getFullName(), student.getStatus(),
                 student.getUserId() != null, student.getCreatedAt());
+    }
+
+    /**
+     * GET /api/public/leads/check-contact — detect a returning student without exposing full identity.
+     */
+    @GetMapping("/check-contact")
+    public ResponseEntity<RequestResponse> checkContact(
+            @RequestParam(required = false) String phone,
+            @RequestParam(required = false) String email
+    ) {
+        Optional<Student> found = Optional.empty();
+        if (phone != null && !phone.isBlank()) {
+            String normalizedPhone = phone.trim().replaceAll("[^0-9+]", "");
+            found = studentRepository.findByPhone(normalizedPhone);
+        }
+        if (found.isEmpty() && email != null && !email.isBlank()) {
+            found = studentRepository.findByEmailIgnoreCase(email.trim().toLowerCase(Locale.ROOT));
+        }
+
+        Map<String, Object> result = new LinkedHashMap<>();
+        if (found.isPresent()) {
+            Student student = found.get();
+            result.put("isExistingStudent", true);
+            result.put("maskedName", maskName(student.getFullName()));
+            result.put("studentStatus", student.getStatus() != null ? student.getStatus() : "ACTIVE");
+        } else {
+            result.put("isExistingStudent", false);
+        }
+        return ResponseEntity.ok(new RequestResponse(result, "OK"));
+    }
+
+    private String maskName(String fullName) {
+        if (fullName == null || fullName.isBlank()) return "***";
+        String[] parts = fullName.trim().split("\\s+");
+        StringBuilder masked = new StringBuilder();
+        for (int i = 0; i < parts.length; i++) {
+            String word = parts[i];
+            if (word.length() <= 1) {
+                masked.append(word);
+            } else {
+                masked.append(word.charAt(0)).append("*".repeat(Math.min(word.length() - 1, 3)));
+            }
+            if (i < parts.length - 1) masked.append(' ');
+        }
+        return masked.toString();
     }
 }

@@ -92,9 +92,10 @@ export default function AppRouter() {
             <Route path="/admin/reports" element={<ReportsPage />} />
           </Route>
 
-          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.ACCOUNTANT]} />}>
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER, ROLE.ACCOUNTANT]} />}>
             <Route path="/admin/tuition" element={<TuitionPage />} />
             <Route path="/admin/refunds" element={<RefundPage />} />
+            <Route path="/admin/tuition-enrollment" element={<Navigate to="/admin/tuition" replace />} />
           </Route>
 
           <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN]} />}>
@@ -104,7 +105,6 @@ export default function AppRouter() {
             <Route path="/admin/users/create" element={<UserCreatePage />} />
             <Route path="/admin/users/:id" element={<UserDetailPage />} />
             <Route path="/admin/enrollments" element={<EnrollmentPage />} />
-            <Route path="/admin/tuition-enrollment" element={<Navigate to="/admin/tuition" replace />} />
             {/* ⚠️ /admin/courses/create dành cho Admin, phải đứng TRƯỚC /:id */}
             <Route path="/admin/courses/create" element={<AdminCourseCreatePage />} />
             {/* 🆕 Request Management */}

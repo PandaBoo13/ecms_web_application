@@ -380,6 +380,15 @@ public class EmailServiceImpl implements EmailService {
     }
 
     @Override
+    public void sendGuardianReportEmail(String to, String guardianName, String studentName,
+                                        String studentCode, String subject, String bodyHtml) {
+        String greeting = "<p>Kính gửi Quý phụ huynh <strong>" + esc(guardianName) + "</strong>,</p>"
+                + "<p>Trung tâm ECMS xin gửi thông báo cập nhật tình hình của học viên <strong>"
+                + esc(studentName) + "</strong> (Mã HV: <b>" + esc(studentCode) + "</b>):</p>";
+        doSend(to, subject, buildHtml(subject, greeting + bodyHtml), false);
+    }
+
+    @Override
     public void sendEnrollmentHoldExpiredEmail(String to, String fullName, String courseName,
                                                LocalDate holdEndDate) {
         String effectiveName = fullName != null && !fullName.isBlank() ? fullName : "bạn";

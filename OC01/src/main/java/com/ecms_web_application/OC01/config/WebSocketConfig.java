@@ -184,6 +184,11 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             return afterUser.startsWith("queue/") || afterUser.startsWith("topic/");
         }
 
+        // Cho phép các chủ đề broadcast công khai hoặc phân phối Lead nội bộ
+        if (destination.startsWith("/topic/leads")) {
+            return true;
+        }
+
         Matcher mUser = USER_TOPIC_PATTERN.matcher(destination);
         if (mUser.matches()) {
             try {

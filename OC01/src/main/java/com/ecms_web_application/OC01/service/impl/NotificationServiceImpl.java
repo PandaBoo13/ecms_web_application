@@ -153,8 +153,15 @@ public class NotificationServiceImpl implements NotificationService {
                     return toIds(accountRepo.findByRoleCode("INSTRUCTOR"));
                 case "ALL_ADMINS":
                     return toIds(accountRepo.findByRoleCode("ADMIN"));
-                case "ALL_CONSULTANTS", "ALL_LEADS":
-                    return toIds(accountRepo.findByRoleCode("LEAD"));
+                case "CONSULTANT_ONLY", "ALL_CONSULTANTS", "ALL_LEADS":
+                    List<Account> consultantsOnly = new ArrayList<>(accountRepo.findByRoleCode("LEAD"));
+                    consultantsOnly.addAll(accountRepo.findByRoleCode("CONSULTANT"));
+                    boolean isLeadNotif = "LEAD".equalsIgnoreCase(request.getNotificationType());
+                    List<Account> activeConsultantsOnly = consultantsOnly.stream()
+                            .filter(a -> Boolean.TRUE.equals(a.getIsActive()) && a.getDeletedAt() == null)
+                            .filter(a -> !isLeadNotif || (a.getWorkStatus() == null || "AVAILABLE".equalsIgnoreCase(a.getWorkStatus())))
+                            .toList();
+                    return toIds(activeConsultantsOnly);
                 case "ADMIN_AND_CONSULTANT", "ALL_STAFF":
                     Set<Long> staffIds = new LinkedHashSet<>(toIds(accountRepo.findByRoleCode("ADMIN")));
                     List<Account> consultants = new ArrayList<>(accountRepo.findByRoleCode("LEAD"));

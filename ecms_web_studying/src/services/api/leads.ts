@@ -117,5 +117,20 @@ export const leadApi = {
   delete: async (id: number): Promise<void> => {
     await api.delete<RequestResponse<void>>(API_ENDPOINT.LEAD_DETAIL(id));
   },
+
+  /**
+   * Kiểm tra SĐT / email có trùng với học viên cũ không (không cần đăng nhập).
+   */
+  checkContact: async (params: { phone?: string; email?: string }): Promise<{
+    isExistingStudent: boolean;
+    maskedName?: string;
+    studentStatus?: string;
+  }> => {
+    const { data } = await api.get<RequestResponse<{ isExistingStudent: boolean; maskedName?: string; studentStatus?: string }>>(
+      API_ENDPOINT.LEAD_PUBLIC_CHECK_CONTACT,
+      { params }
+    );
+    return data.data;
+  },
 };
 

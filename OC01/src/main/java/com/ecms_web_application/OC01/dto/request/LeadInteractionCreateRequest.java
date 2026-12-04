@@ -4,6 +4,8 @@ import jakarta.validation.constraints.NotBlank;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDateTime;
+
 @Getter
 @Setter
 public class LeadInteractionCreateRequest {
@@ -17,5 +19,7 @@ public class LeadInteractionCreateRequest {
     private String result;
 
     private String rejectReason;
+
+    private LocalDateTime nextFollowUpAt;
 }
 
