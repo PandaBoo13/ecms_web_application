@@ -14,6 +14,7 @@ import {
 import { useNavigate } from 'react-router-dom';
 import LeadRegistrationModal from '@/components/lead/LeadRegistrationModal';
 import StudyMascot from '@/components/landing/StudyMascot';
+import { useTranslation } from '@/hooks/useTranslation';
 import heroImg from '@/assets/hero-about.svg';
 import './landing.css';
 
@@ -26,12 +27,25 @@ const tickerItems = [
   'Giảng viên chứng chỉ quốc tế',
   'Hỗ trợ học vụ 24/7',
 ];
+const tickerItemsEn = [
+  '4 years of learning together',
+  '8,000+ learners',
+  'Personalized learning paths',
+  'Internationally certified instructors',
+  'Academic support 24/7',
+];
 
 const stats = [
   ['4 năm', 'Kinh nghiệm đào tạo'],
   ['8000+', 'Học viên đã đồng hành'],
   ['50+', 'Giảng viên & trợ giảng'],
   ['95%', 'Học viên hài lòng'],
+];
+const statsEn = [
+  ['4 years', 'Years of teaching experience'],
+  ['8,000+', 'Learners supported'],
+  ['50+', 'Instructors & teaching assistants'],
+  ['95%', 'Learner satisfaction'],
 ];
 
 const values = [
@@ -56,6 +70,12 @@ const values = [
     desc: 'Mỗi giai đoạn có bài đánh giá, phản hồi cụ thể và hướng đi tiếp theo.',
   },
 ];
+const valuesEn = [
+  { title: 'The right roadmap', desc: 'Every learner has a unique starting point, goal, and pace—so learning stays focused.' },
+  { title: 'Quality you can trust', desc: 'Our programs follow international standards, stay current, and measure outcomes clearly.' },
+  { title: 'Dedicated support', desc: 'Advisors, academic staff, and instructors work together to keep you on track.' },
+  { title: 'Visible progress', desc: 'Every stage includes an assessment, clear feedback, and guidance on what comes next.' },
+];
 
 const steps = [
   ['01', 'Đánh giá đầu vào', 'Kiểm tra miễn phí để xác định trình độ và khoảng cách tới mục tiêu.'],
@@ -63,10 +83,20 @@ const steps = [
   ['03', 'Học & phản hồi', 'Giảng viên theo sát, chữa bài chi tiết và điều chỉnh phương pháp.'],
   ['04', 'Chạm mục tiêu', 'Đánh giá cuối kỳ, nhận phản hồi và định hướng bước tiếp theo.'],
 ];
+const stepsEn = [
+  ['01', 'Assess your starting point', 'Take a free test to identify your level and the gap between it and your goal.'],
+  ['02', 'Build your roadmap', 'An advisor recommends a class, study pace, and plan that fit your needs.'],
+  ['03', 'Learn and get feedback', 'Instructors follow your progress, give detailed feedback, and adjust the approach.'],
+  ['04', 'Reach your goal', 'Review your progress, get feedback, and plan your next step.'],
+];
 
 export default function AboutPage() {
+  const { isEn } = useTranslation();
   const navigate = useNavigate();
   const [leadOpen, setLeadOpen] = useState(false);
+  const localizedStats = isEn ? statsEn : stats;
+  const localizedValues = isEn ? valuesEn : values;
+  const localizedSteps = isEn ? stepsEn : steps;
 
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
@@ -98,21 +128,21 @@ export default function AboutPage() {
         <div className="lp-hero-inner">
           <div className="lp-hero-copy">
             <Title className="lp-hero-title">
-              Học tiếng Anh
+              {isEn ? 'Learn English' : 'Học tiếng Anh'}
               <br />
-              <span className="lp-highlight">có đích đến rõ ràng.</span>
+              <span className="lp-highlight">{isEn ? 'with a clear goal.' : 'có đích đến rõ ràng.'}</span>
             </Title>
             <Paragraph className="lp-hero-lead">
-              ECMS là nơi mỗi học viên bắt đầu từ đúng trình độ, đi theo lộ trình riêng và được đồng
-              hành đến khi chạm mục tiêu. Chúng tôi tin rằng sự tiến bộ bền vững đến từ phương pháp
-              đúng và sự quan sát sát sao.
+              {isEn
+                ? 'At ECMS, every learner starts at the right level, follows a personal roadmap, and receives support all the way to their goal. We believe lasting progress comes from the right approach and attentive guidance.'
+                : 'ECMS là nơi mỗi học viên bắt đầu từ đúng trình độ, đi theo lộ trình riêng và được đồng hành đến khi chạm mục tiêu. Chúng tôi tin rằng sự tiến bộ bền vững đến từ phương pháp đúng và sự quan sát sát sao.'}
             </Paragraph>
             <div className="lp-hero-actions">
               <Button type="primary" size="large" icon={<ArrowRightOutlined />} onClick={() => navigate('/courses')}>
-                Khám phá khóa học
+                {isEn ? 'Explore courses' : 'Khám phá khóa học'}
               </Button>
               <Button size="large" className="lp-btn-ghost" icon={<PhoneOutlined />} onClick={() => navigate('/contact')}>
-                Liên hệ tư vấn
+                {isEn ? 'Talk to an advisor' : 'Liên hệ tư vấn'}
               </Button>
             </div>
           </div>
@@ -126,16 +156,16 @@ export default function AboutPage() {
             </div>
             <div className="lp-art-card lp-art-note">
               <strong>8000+</strong>
-              <span>Học viên đã lựa chọn ECMS làm điểm khởi đầu.</span>
+              <span>{isEn ? 'Learners have chosen ECMS as their starting point.' : 'Học viên đã lựa chọn ECMS làm điểm khởi đầu.'}</span>
             </div>
             <div className="lp-art-card lp-art-chip">
-              <TeamOutlined /> Giảng viên & trợ giảng cùng đồng hành
+              <TeamOutlined /> {isEn ? 'Instructors and teaching assistants by your side' : 'Giảng viên & trợ giảng cùng đồng hành'}
             </div>
             <div className="lp-art-sticker">
               <b>A1 → C2</b>
-              LỘ TRÌNH
+              {isEn ? 'ROADMAP' : 'LỘ TRÌNH'}
               <br />
-              RÕ RÀNG
+              {isEn ? 'MADE CLEAR' : 'RÕ RÀNG'}
             </div>
           </div>
         </div>
@@ -145,7 +175,7 @@ export default function AboutPage() {
         <div className="lp-ticker-track">
           {[0, 1].map((group) => (
             <div className="lp-ticker-group" key={group}>
-              {tickerItems.map((item) => (
+              {(isEn ? tickerItemsEn : tickerItems).map((item) => (
                 <span className="lp-ticker-item" key={`${group}-${item}`}>
                   <span className="lp-ticker-star">✦</span>
                   {item}
@@ -159,7 +189,7 @@ export default function AboutPage() {
       <main className="lp-shell">
         <section className="lp-section lp-reveal">
           <div className="lp-stat-strip">
-            {stats.map(([value, label]) => (
+            {localizedStats.map(([value, label]) => (
               <div className="lp-stat-cell" key={label}>
                 <span className="lp-stat-value">{value}</span>
                 <span className="lp-stat-label">{label}</span>
@@ -171,27 +201,23 @@ export default function AboutPage() {
         <section className="lp-section lp-reveal">
           <div className="lp-section-head">
             <div>
-              <Title level={2} className="lp-section-title">Học đúng, không học dàn trải</Title>
+              <Title level={2} className="lp-section-title">{isEn ? 'Learn with focus, not by covering everything' : 'Học đúng, không học dàn trải'}</Title>
             </div>
           </div>
 
           <div className="lp-story-grid">
             <div className="lp-card lp-story-main">
               <p className="lp-story-quote">
-                “Không có lộ trình nào phù hợp cho tất cả. Mỗi người cần một điểm khởi đầu và một cách
-                đi riêng.”
+                {isEn ? '“There is no one-size-fits-all roadmap. Everyone needs their own starting point and way forward.”' : '“Không có lộ trình nào phù hợp cho tất cả. Mỗi người cần một điểm khởi đầu và một cách đi riêng.”'}
               </p>
               <Paragraph className="lp-story-body">
-                Nhiều người học tiếng Anh mất thời gian vì bắt đầu sai trình độ hoặc thiếu định hướng
-                rõ ràng. ECMS ra đời để thay đổi điều đó: lấy kết quả đánh giá đầu vào làm nền tảng,
-                sau đó thiết kế lộ trình phù hợp cho từng mục tiêu và thời gian biểu.
+                {isEn ? 'Many English learners lose time by starting at the wrong level or without clear direction. ECMS was created to change that: we use placement results as a starting point, then design a roadmap around each learner’s goals and schedule.' : 'Nhiều người học tiếng Anh mất thời gian vì bắt đầu sai trình độ hoặc thiếu định hướng rõ ràng. ECMS ra đời để thay đổi điều đó: lấy kết quả đánh giá đầu vào làm nền tảng, sau đó thiết kế lộ trình phù hợp cho từng mục tiêu và thời gian biểu.'}
               </Paragraph>
               <Paragraph className="lp-story-body">
-                Từ buổi học đầu tiên đến báo cáo tiến độ, học viên luôn biết mình đang ở đâu, cần làm
-                gì tiếp theo và vì sao lại học theo cách đó.
+                {isEn ? 'From the first class to each progress report, learners know where they are, what to do next, and why they are learning that way.' : 'Từ buổi học đầu tiên đến báo cáo tiến độ, học viên luôn biết mình đang ở đâu, cần làm gì tiếp theo và vì sao lại học theo cách đó.'}
               </Paragraph>
               <ul className="lp-check-list">
-                {['Xác định đúng trình độ hiện tại', 'Lộ trình theo mục tiêu cá nhân', 'Theo dõi tiến độ từng giai đoạn', 'Phản hồi và điều chỉnh liên tục'].map((item) => (
+                {(isEn ? ['Identify your current level', 'A roadmap built around your goals', 'Track progress at every stage', 'Ongoing feedback and adjustments'] : ['Xác định đúng trình độ hiện tại', 'Lộ trình theo mục tiêu cá nhân', 'Theo dõi tiến độ từng giai đoạn', 'Phản hồi và điều chỉnh liên tục']).map((item) => (
                   <li key={item}>
                     <CheckCircleFilled />
                     <Text>{item}</Text>
@@ -203,18 +229,16 @@ export default function AboutPage() {
             <div className="lp-mission-stack">
               <div className="lp-card lp-mission-card">
                 <span className="lp-mission-icon"><CompassOutlined /></span>
-                <Title level={4} className="lp-mission-title">Sứ mệnh</Title>
+                <Title level={4} className="lp-mission-title">{isEn ? 'Our mission' : 'Sứ mệnh'}</Title>
                 <Paragraph className="lp-mission-desc">
-                  Giúp người học tiếp cận tiếng Anh bằng lộ trình rõ ràng, phương pháp phù hợp và
-                  trải nghiệm học tập có động lực.
+                  {isEn ? 'Help learners improve their English through a clear roadmap, a suitable approach, and a motivating learning experience.' : 'Giúp người học tiếp cận tiếng Anh bằng lộ trình rõ ràng, phương pháp phù hợp và trải nghiệm học tập có động lực.'}
                 </Paragraph>
               </div>
               <div className="lp-card lp-mission-card lp-mission-card--sun">
                 <span className="lp-mission-icon"><BookOutlined /></span>
-                <Title level={4} className="lp-mission-title">Tầm nhìn</Title>
+                <Title level={4} className="lp-mission-title">{isEn ? 'Our vision' : 'Tầm nhìn'}</Title>
                 <Paragraph className="lp-mission-desc">
-                  Trở thành trung tâm đào tạo được tin chọn nhờ chất lượng giảng dạy, sự minh bạch
-                  và khả năng đồng hành lâu dài cùng học viên.
+                  {isEn ? 'Become a trusted learning center known for teaching quality, transparency, and lasting support for learners.' : 'Trở thành trung tâm đào tạo được tin chọn nhờ chất lượng giảng dạy, sự minh bạch và khả năng đồng hành lâu dài cùng học viên.'}
                 </Paragraph>
               </div>
             </div>
@@ -224,17 +248,16 @@ export default function AboutPage() {
         <section className="lp-section lp-reveal">
           <div className="lp-section-head lp-section-head--center">
             <div>
-              <Title level={2} className="lp-section-title">Điều ECMS giữ vững mỗi ngày</Title>
+              <Title level={2} className="lp-section-title">{isEn ? 'What ECMS stands for every day' : 'Điều ECMS giữ vững mỗi ngày'}</Title>
               <Paragraph className="lp-section-desc">
-                Không chỉ là khẩu hiệu — đó là cách chúng tôi thiết kế khóa học, lớp học và trải
-                nghiệm của bạn.
+                {isEn ? 'These are more than promises—they shape how we design our courses, classes, and your learning experience.' : 'Không chỉ là khẩu hiệu — đó là cách chúng tôi thiết kế khóa học, lớp học và trải nghiệm của bạn.'}
               </Paragraph>
             </div>
           </div>
           <div className="lp-notes">
-            {values.map((value) => (
+            {localizedValues.map((value, index) => (
               <article className="lp-note" key={value.title}>
-                <span className="lp-note-icon">{value.icon}</span>
+                <span className="lp-note-icon">{values[index].icon}</span>
                 <Title level={4} className="lp-note-title">{value.title}</Title>
                 <Paragraph className="lp-note-desc">{value.desc}</Paragraph>
               </article>
@@ -245,14 +268,14 @@ export default function AboutPage() {
         <section className="lp-section lp-reveal">
           <div className="lp-section-head">
             <div>
-              <Title level={2} className="lp-section-title">Hành trình học tập tại ECMS</Title>
+              <Title level={2} className="lp-section-title">{isEn ? 'Your learning journey at ECMS' : 'Hành trình học tập tại ECMS'}</Title>
               <Paragraph className="lp-section-desc">
-                Bốn bước rõ ràng để bạn bắt đầu đúng chỗ, học đúng cách và đạt mục tiêu.
+                {isEn ? 'Four clear steps to start at the right level, learn effectively, and reach your goal.' : 'Bốn bước rõ ràng để bạn bắt đầu đúng chỗ, học đúng cách và đạt mục tiêu.'}
               </Paragraph>
             </div>
           </div>
           <div className="lp-process">
-            {steps.map(([number, title, desc]) => (
+            {localizedSteps.map(([number, title, desc]) => (
               <article className="lp-step" key={number}>
                 <span className="lp-step-number">{number}</span>
                 <Title level={4} className="lp-step-title">{title}</Title>
@@ -266,18 +289,17 @@ export default function AboutPage() {
       <section className="lp-bottom-cta">
         <div className="lp-bottom-cta-inner">
           <div>
-            <Title level={2} className="lp-bottom-title">Sẵn sàng bắt đầu hành trình của bạn?</Title>
+            <Title level={2} className="lp-bottom-title">{isEn ? 'Ready to start your journey?' : 'Sẵn sàng bắt đầu hành trình của bạn?'}</Title>
             <Paragraph className="lp-bottom-desc">
-              Để lại thông tin để làm bài kiểm tra đầu vào miễn phí và nhận lộ trình được thiết kế
-              riêng cho bạn.
+              {isEn ? 'Leave your details to take a free placement test and receive a roadmap designed for you.' : 'Để lại thông tin để làm bài kiểm tra đầu vào miễn phí và nhận lộ trình được thiết kế riêng cho bạn.'}
             </Paragraph>
           </div>
           <div className="lp-bottom-actions">
             <Button type="primary" size="large" className="lp-btn-primary" onClick={() => setLeadOpen(true)}>
-              Đăng ký tư vấn
+              {isEn ? 'Request a consultation' : 'Đăng ký tư vấn'}
             </Button>
             <Button size="large" className="lp-btn-ghost" onClick={() => navigate('/contact')}>
-              Liên hệ ECMS
+              {isEn ? 'Contact ECMS' : 'Liên hệ ECMS'}
             </Button>
           </div>
         </div>

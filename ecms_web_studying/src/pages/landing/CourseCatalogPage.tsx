@@ -579,33 +579,44 @@ export default function CourseCatalogPage() {
                 <strong>{total}</strong>{' '}
                 {t('catalog.resultsLabel', 'khóa học phù hợp')}
               </div>
-              <div className="cc-sort">
-                <span>{t('catalog.sortBy', 'Sắp xếp')}</span>
-                <Dropdown
-                  menu={{
-                    items: SORT_VALUES.map((value) => ({
-                      key: value,
-                      label: <span className={`cc-sort-menu-item${sortBy === value ? ' is-active' : ''}`}>{sortLabel(value)}</span>,
-                      style: { padding: 2, backgroundColor: 'transparent' },
-                    })),
-                    selectedKeys: [sortBy],
-                    onClick: ({ key }) => handleSortChange(key as SortKey),
-                    style: {
-                      minWidth: 210,
-                      padding: 6,
-                      border: '1px solid #dbe6f3',
-                      borderRadius: 12,
-                      boxShadow: '0 18px 36px -20px rgba(35, 38, 47, 0.45)',
-                    },
-                  }}
-                  placement="bottomRight"
-                  trigger={['click']}
-                >
-                  <Button className="cc-sort-select" aria-label={`${t('catalog.sortBy', 'Sắp xếp')}: ${sortLabel(sortBy)}`}>
-                    <span>{sortLabel(sortBy)}</span>
-                    <DownOutlined />
-                  </Button>
-                </Dropdown>
+              <div className="cc-toolbar-controls">
+                <Input
+                  className="cc-toolbar-search"
+                  value={searchText}
+                  onChange={(event) => handleSearchChange(event.target.value)}
+                  placeholder={t('catalog.quickSearch', isEn ? 'Quick search courses...' : 'Tìm nhanh khóa học...')}
+                  prefix={<SearchOutlined />}
+                  allowClear
+                  aria-label={t('catalog.search', isEn ? 'Search courses by name or description' : 'Tìm kiếm khóa học theo tên hoặc nội dung')}
+                />
+                <div className="cc-sort">
+                  <span>{t('catalog.sortBy', 'Sắp xếp')}</span>
+                  <Dropdown
+                    menu={{
+                      items: SORT_VALUES.map((value) => ({
+                        key: value,
+                        label: <span className={`cc-sort-menu-item${sortBy === value ? ' is-active' : ''}`}>{sortLabel(value)}</span>,
+                        style: { padding: 2, backgroundColor: 'transparent' },
+                      })),
+                      selectedKeys: [sortBy],
+                      onClick: ({ key }) => handleSortChange(key as SortKey),
+                      style: {
+                        minWidth: 210,
+                        padding: 6,
+                        border: '1px solid #dbe6f3',
+                        borderRadius: 12,
+                        boxShadow: '0 18px 36px -20px rgba(35, 38, 47, 0.45)',
+                      },
+                    }}
+                    placement="bottomRight"
+                    trigger={['click']}
+                  >
+                    <Button className="cc-sort-select" aria-label={`${t('catalog.sortBy', 'Sắp xếp')}: ${sortLabel(sortBy)}`}>
+                      <span>{sortLabel(sortBy)}</span>
+                      <DownOutlined />
+                    </Button>
+                  </Dropdown>
+                </div>
               </div>
             </div>
 
@@ -691,7 +702,6 @@ export default function CourseCatalogPage() {
           <span className="cc-cta-glow" aria-hidden="true" />
           <div className="cc-cta-inner">
             <div className="cc-cta-copy">
-              <span className="cc-cta-kicker">{t('catalog.ctaKicker', 'Tư vấn lộ trình')}</span>
               <h2 className="cc-cta-title">{t('catalog.ctaTitle', 'Chưa chắc khóa nào phù hợp với bạn?')}</h2>
               <p className="cc-cta-desc">
                 {t('catalog.ctaDesc', 'Làm bài kiểm tra đầu vào miễn phí hoặc để lại số điện thoại — chuyên viên ECMS sẽ giúp bạn chọn đúng khóa và đúng lộ trình.')}

@@ -12,6 +12,7 @@ import {
 } from '@ant-design/icons';
 import LeadRegistrationForm from '@/components/lead/LeadRegistrationForm';
 import StudyMascot from '@/components/landing/StudyMascot';
+import { useTranslation } from '@/hooks/useTranslation';
 import heroImg from '@/assets/hero-contact.svg';
 import './landing.css';
 
@@ -23,6 +24,13 @@ const tickerItems = [
   'Kiểm tra đầu vào miễn phí',
   'Hotline 1900 8888',
   'Bảo mật thông tin',
+];
+const tickerItemsEn = [
+  'Response within 24 hours',
+  'Free learning roadmap consultation',
+  'Free placement test',
+  'Hotline 1900 8888',
+  'Your information stays private',
 ];
 
 const channels = [
@@ -55,12 +63,24 @@ const channels = [
     note: 'Chủ nhật: 8:00 - 17:30',
   },
 ];
+const channelsEn = [
+  { title: 'Consultation hotline', value: '1900 8888 - 028 1234 5678', note: 'Quick help with courses and tuition' },
+  { title: 'Academic support email', value: 'contact@ecms.edu.vn', note: 'Replies during business hours' },
+  { title: 'Main campus', value: 'District 9, Ho Chi Minh City', note: 'Visit us for one-on-one advice' },
+  { title: 'Opening hours', value: 'Mon - Sat: 8:00 AM - 9:00 PM', note: 'Sunday: 8:00 AM - 5:30 PM' },
+];
 
 const promises = [
   'Được xếp lịch kiểm tra trình độ đầu vào miễn phí.',
   'Nhận lộ trình học phù hợp với mục tiêu và thời gian.',
   'Được tư vấn gói học, học phí và ưu đãi hiện hành.',
   'Hỗ trợ chọn lớp theo lịch và hình thức học phù hợp.',
+];
+const promisesEn = [
+  'Book a free placement test.',
+  'Get a learning roadmap tailored to your goals and schedule.',
+  'Learn about plans, tuition, and current offers.',
+  'Find a class that fits your schedule and preferred format.',
 ];
 
 const faqs = [
@@ -83,8 +103,14 @@ const faqs = [
       'ECMS cam kết bảo mật thông tin và chỉ sử dụng cho mục đích tư vấn, chăm sóc học vụ theo yêu cầu của bạn.',
   },
 ];
+const faqsEn = [
+  { key: '1', label: 'What should I prepare for a consultation?', children: 'Just share your learning goals, expected schedule, and current level if you know it. If not, ECMS can guide you through a free placement test.' },
+  { key: '2', label: 'How soon will ECMS get back to me?', children: 'An advisor usually responds within one business day. If you need help sooner, call our hotline.' },
+  { key: '3', label: 'Will my personal information stay private?', children: 'ECMS keeps your information confidential and uses it only to provide the consultation and academic support you request.' },
+];
 
 export default function ContactPage() {
+  const { isEn } = useTranslation();
   useEffect(() => {
     if (window.matchMedia('(prefers-reduced-motion: reduce)').matches || !('IntersectionObserver' in window)) return;
     const elements = document.querySelectorAll<HTMLElement>('.lp-reveal');
@@ -115,20 +141,19 @@ export default function ContactPage() {
         <div className="lp-hero-inner">
           <div className="lp-hero-copy">
             <Title className="lp-hero-title">
-              Cần tư vấn?
+              {isEn ? 'Need advice?' : 'Cần tư vấn?'}
               <br />
-              <span className="lp-highlight">Chúng tôi ở đây.</span>
+              <span className="lp-highlight">{isEn ? 'We are here to help.' : 'Chúng tôi ở đây.'}</span>
             </Title>
             <Paragraph className="lp-hero-lead">
-              Dù bạn đang phân vân chọn khóa học, cần kiểm tra đầu vào hay muốn hỗ trợ học vụ, chỉ cần
-              một cuộc gọi hoặc một dòng tin nhắn — ECMS sẽ đồng hành cùng bạn.
+              {isEn ? 'Whether you are choosing a course, need a placement test, or want academic support, just call or send us a message—ECMS is here for you.' : 'Dù bạn đang phân vân chọn khóa học, cần kiểm tra đầu vào hay muốn hỗ trợ học vụ, chỉ cần một cuộc gọi hoặc một dòng tin nhắn — ECMS sẽ đồng hành cùng bạn.'}
             </Paragraph>
             <div className="lp-hero-actions">
               <a href="tel:19008888" className="ant-btn ant-btn-primary ant-btn-lg lp-btn-primary">
-                <PhoneOutlined /> <span>Gọi 1900 8888</span>
+                <PhoneOutlined /> <span>{isEn ? 'Call 1900 8888' : 'Gọi 1900 8888'}</span>
               </a>
               <a href="mailto:contact@ecms.edu.vn" className="ant-btn ant-btn-lg lp-btn-ghost">
-                <MailOutlined /> <span>Gửi email</span>
+                <MailOutlined /> <span>{isEn ? 'Email us' : 'Gửi email'}</span>
               </a>
             </div>
           </div>
@@ -142,14 +167,14 @@ export default function ContactPage() {
             </div>
             <div className="lp-art-card lp-art-note">
               <strong>24h</strong>
-              <span>Phản hồi yêu cầu tư vấn trong giờ làm việc.</span>
+              <span>{isEn ? 'We respond to consultation requests during business hours.' : 'Phản hồi yêu cầu tư vấn trong giờ làm việc.'}</span>
             </div>
             <div className="lp-art-card lp-art-chip">
-              <PhoneOutlined /> Kết nối trực tiếp với tư vấn viên ECMS
+              <PhoneOutlined /> {isEn ? 'Connect directly with an ECMS advisor' : 'Kết nối trực tiếp với tư vấn viên ECMS'}
             </div>
             <div className="lp-art-sticker">
-              <b>HỖ TRỢ</b>
-              HỌC VỤ
+              <b>{isEn ? 'LEARNER' : 'HỖ TRỢ'}</b>
+              {isEn ? 'SUPPORT' : 'HỌC VỤ'}
               <br />
               24/7
             </div>
@@ -161,7 +186,7 @@ export default function ContactPage() {
         <div className="lp-ticker-track">
           {[0, 1].map((group) => (
             <div className="lp-ticker-group" key={group}>
-              {tickerItems.map((item) => (
+              {(isEn ? tickerItemsEn : tickerItems).map((item) => (
                 <span className="lp-ticker-item" key={`${group}-${item}`}>
                   <span className="lp-ticker-star">✦</span>
                   {item}
@@ -176,16 +201,16 @@ export default function ContactPage() {
         <section className="lp-section lp-reveal">
           <div className="lp-section-head">
             <div>
-              <Title level={2} className="lp-section-title">Chọn cách kết nối thuận tiện nhất</Title>
+              <Title level={2} className="lp-section-title">{isEn ? 'Choose the easiest way to reach us' : 'Chọn cách kết nối thuận tiện nhất'}</Title>
               <Paragraph className="lp-section-desc">
-                Gọi điện, gửi email hoặc ghé trực tiếp trung tâm — đội ngũ ECMS luôn sẵn sàng hỗ trợ.
+                {isEn ? 'Call, email, or visit our center—the ECMS team is ready to help.' : 'Gọi điện, gửi email hoặc ghé trực tiếp trung tâm — đội ngũ ECMS luôn sẵn sàng hỗ trợ.'}
               </Paragraph>
             </div>
           </div>
           <div className="lp-channels">
-            {channels.map((channel) => (
-              <article className={`lp-channel lp-card ${channel.tone}`} key={channel.title}>
-                <span className="lp-channel-icon">{channel.icon}</span>
+            {(isEn ? channelsEn : channels).map((channel, index) => (
+              <article className={`lp-channel lp-card ${channels[index].tone}`} key={channel.title}>
+                <span className="lp-channel-icon">{channels[index].icon}</span>
                 <Text className="lp-channel-title">{channel.title}</Text>
                 <Text className="lp-channel-value">{channel.value}</Text>
                 <Text className="lp-channel-note">{channel.note}</Text>
@@ -197,9 +222,9 @@ export default function ContactPage() {
         <section className="lp-section lp-reveal">
           <div className="lp-section-head">
             <div>
-              <Title level={2} className="lp-section-title">Đăng ký tư vấn & kiểm tra đầu vào</Title>
+              <Title level={2} className="lp-section-title">{isEn ? 'Request a consultation & placement test' : 'Đăng ký tư vấn & kiểm tra đầu vào'}</Title>
               <Paragraph className="lp-section-desc">
-                Thông tin bạn gửi sẽ được tiếp nhận trực tiếp vào hệ thống tư vấn viên ECMS.
+                {isEn ? 'Your details will be sent directly to the ECMS advising team.' : 'Thông tin bạn gửi sẽ được tiếp nhận trực tiếp vào hệ thống tư vấn viên ECMS.'}
               </Paragraph>
             </div>
           </div>
@@ -207,9 +232,9 @@ export default function ContactPage() {
           <div className="lp-contact-grid">
             <Card className="lp-card lp-form-card">
               <div className="lp-form-header">
-                <Title level={3} className="lp-form-title">Để lại thông tin, chúng tôi sẽ tư vấn cho bạn</Title>
+                <Title level={3} className="lp-form-title">{isEn ? 'Leave your details and we will be in touch' : 'Để lại thông tin, chúng tôi sẽ tư vấn cho bạn'}</Title>
                 <Paragraph className="lp-form-desc">
-                  Chia sẻ mục tiêu và thời gian học — chúng tôi sẽ liên hệ để tư vấn cụ thể.
+                  {isEn ? 'Tell us about your goals and schedule, and we will contact you with tailored advice.' : 'Chia sẻ mục tiêu và thời gian học — chúng tôi sẽ liên hệ để tư vấn cụ thể.'}
                 </Paragraph>
               </div>
               <LeadRegistrationForm />
@@ -217,9 +242,9 @@ export default function ContactPage() {
 
             <div className="lp-side-stack">
               <div className="lp-card lp-side-card">
-                <Title level={4} style={{ marginTop: 0, marginBottom: 18 }}>Vì sao nên liên hệ sớm?</Title>
+                <Title level={4} style={{ marginTop: 0, marginBottom: 18 }}>{isEn ? 'Why reach out early?' : 'Vì sao nên liên hệ sớm?'}</Title>
                 <ul className="lp-promise-list">
-                  {promises.map((item) => (
+                  {(isEn ? promisesEn : promises).map((item) => (
                     <li key={item}>
                       <CheckCircleFilled />
                       <Text>{item}</Text>
@@ -234,18 +259,18 @@ export default function ContactPage() {
                   <div className="lp-map-pin"><EnvironmentOutlined /></div>
                   <div className="lp-map-label">
                     ECMS Campus
-                    <span>Q9, TP.HCM</span>
+                    <span>{isEn ? 'District 9, Ho Chi Minh City' : 'Q9, TP.HCM'}</span>
                   </div>
                 </div>
-                <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>Ghé trung tâm ECMS</Title>
+                <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>{isEn ? 'Visit the ECMS center' : 'Ghé trung tâm ECMS'}</Title>
                 <Paragraph type="secondary" style={{ marginBottom: 0, fontSize: 14 }}>
-                  Đến trực tiếp để được tư vấn 1-1, tham quan cơ sở và hướng dẫn kiểm tra đầu vào.
+                  {isEn ? 'Visit us for one-on-one advice, a tour of our facilities, and help with your placement test.' : 'Đến trực tiếp để được tư vấn 1-1, tham quan cơ sở và hướng dẫn kiểm tra đầu vào.'}
                 </Paragraph>
               </div>
 
               <div className="lp-card lp-side-card">
-                <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>Câu hỏi nhanh</Title>
-                <Collapse items={faqs} ghost className="lp-mini-faq" expandIconPlacement="end" />
+                <Title level={4} style={{ marginTop: 0, marginBottom: 8 }}>{isEn ? 'Quick questions' : 'Câu hỏi nhanh'}</Title>
+                <Collapse items={isEn ? faqsEn : faqs} ghost className="lp-mini-faq" expandIconPlacement="end" />
               </div>
             </div>
           </div>
@@ -255,18 +280,17 @@ export default function ContactPage() {
       <section className="lp-bottom-cta">
         <div className="lp-bottom-cta-inner">
           <div>
-            <Title level={2} className="lp-bottom-title">Bạn cần tư vấn ngay?</Title>
+            <Title level={2} className="lp-bottom-title">{isEn ? 'Need help now?' : 'Bạn cần tư vấn ngay?'}</Title>
             <Paragraph className="lp-bottom-desc">
-              Gọi hotline 1900 8888 hoặc gửi email contact@ecms.edu.vn để được hỗ trợ trực tiếp về
-              khóa học, lịch học và học phí.
+              {isEn ? 'Call 1900 8888 or email contact@ecms.edu.vn for direct help with courses, schedules, and tuition.' : 'Gọi hotline 1900 8888 hoặc gửi email contact@ecms.edu.vn để được hỗ trợ trực tiếp về khóa học, lịch học và học phí.'}
             </Paragraph>
           </div>
           <div className="lp-bottom-actions">
             <a href="tel:19008888" className="ant-btn ant-btn-primary ant-btn-lg lp-btn-primary">
-              <PhoneOutlined /> <span>Gọi ngay</span>
+              <PhoneOutlined /> <span>{isEn ? 'Call now' : 'Gọi ngay'}</span>
             </a>
             <a href="mailto:contact@ecms.edu.vn" className="ant-btn ant-btn-lg lp-btn-ghost">
-              <SendOutlined /> <span>Gửi email</span>
+              <SendOutlined /> <span>{isEn ? 'Send an email' : 'Gửi email'}</span>
             </a>
           </div>
         </div>
