@@ -11,7 +11,6 @@ import HomePage from '@/pages/landing/HomePage';
 import CourseCatalogPage from '@/pages/landing/CourseCatalogPage';
 import CourseDetailPage from '@/pages/landing/CourseDetailPage';
 import PricingPage from '@/pages/landing/PricingPage';
-import BlogPage from '@/pages/landing/BlogPage';
 import AboutPage from '@/pages/landing/AboutPage';
 import ContactPage from '@/pages/landing/ContactPage';
 import StudentDashboardPage from '@/pages/student/dashboard/StudentDashboardPage';
@@ -41,7 +40,6 @@ export default function AppRouter() {
         <Route path="/courses" element={<CourseCatalogPage />} />
         <Route path="/courses/:id" element={<CourseDetailPage />} />
         <Route path="/pricing" element={<PricingPage />} />
-        <Route path="/blog" element={<BlogPage />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/pay" element={<PaymentLinkPage />} />
