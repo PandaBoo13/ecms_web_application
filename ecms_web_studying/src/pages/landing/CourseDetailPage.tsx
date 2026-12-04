@@ -44,8 +44,6 @@ import DateDisplay from '@/components/common/DateDisplay';
 import LeadRegistrationModal from '@/components/lead/LeadRegistrationModal';
 import LeadRegistrationForm from '@/components/lead/LeadRegistrationForm';
 import FloatingLeadButton from '@/components/lead/FloatingLeadButton';
-import './landing.css';
-import './course-detail.css';
 
 type PurchaseStatus = 'CHECKING' | 'AVAILABLE' | 'OWNED' | 'IN_PROGRESS';
 type TabKey = 'overview' | 'curriculum' | 'schedule' | 'process';

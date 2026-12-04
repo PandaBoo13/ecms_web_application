@@ -30,8 +30,6 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { useLocaleStore } from '@/stores/localeStore';
 import { translate } from '@/locales';
 import { translatePublicCategory } from '@/locales/publicEn';
-import './landing.css';
-import './course-catalog.css';
 
 const { Title, Paragraph } = Typography;
 

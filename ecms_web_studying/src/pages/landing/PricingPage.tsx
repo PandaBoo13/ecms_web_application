@@ -16,7 +16,6 @@ import LeadRegistrationModal from '@/components/lead/LeadRegistrationModal';
 import StudyMascot from '@/components/landing/StudyMascot';
 import { useTranslation } from '@/hooks/useTranslation';
 import heroImg from '@/assets/hero-pricing.svg';
-import './landing.css';
 
 const { Title, Paragraph, Text } = Typography;
 

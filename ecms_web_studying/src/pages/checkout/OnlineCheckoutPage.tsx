@@ -44,7 +44,6 @@ import {
   EMAIL_REGEX,
 } from '@/utils/leadValidators';
 
-import '../landing/landing.css';
 import './online-checkout.css';
 
 type PurchaseStatus = 'CHECKING' | 'AVAILABLE' | 'OWNED' | 'IN_PROGRESS';

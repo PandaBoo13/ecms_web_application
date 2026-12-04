@@ -22,7 +22,6 @@ import FloatingLeadButton from '@/components/lead/FloatingLeadButton';
 import heroImg from '@/assets/hero-learning.png';
 import ecmsLogo from '@/assets/ecms-wordmark.svg';
 import { useTranslation } from '@/hooks/useTranslation';
-import './landing.css';
 
 const { Title, Paragraph, Text } = Typography;
 
