@@ -5,6 +5,7 @@ import lombok.Getter;
 import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 @Getter
@@ -16,7 +17,7 @@ public class CertificateTypeResponse {
     private String name;
     private String family;
     private Map<String, Object> scoreSchema;
-    private Map<String, Object> cefrMapping;
+    private List<Map<String, Object>> cefrMapping;
     private Integer validityMonths;
     private String issuerName;
     private Boolean isActive;

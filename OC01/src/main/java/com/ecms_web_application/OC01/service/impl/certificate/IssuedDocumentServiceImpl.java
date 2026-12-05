@@ -747,30 +747,23 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
             }
         }
 
-        String matchedLevel = null;
-        double highestThreshold = -1;
-        for (Map.Entry<String, Object> entry : certType.getCefrMapping().entrySet()) {
-            String level = entry.getKey();
-            Object rule = entry.getValue();
-            if (rule instanceof Map<?, ?> rangeMap) {
-                Object minObj = rangeMap.get("min");
-                Object maxObj = rangeMap.get("max");
-                double min = (minObj instanceof Number n) ? n.doubleValue() : 0.0;
-                double max = (maxObj instanceof Number n) ? n.doubleValue() : Double.MAX_VALUE;
-                if (total >= min && total <= max) {
-                    return level;
-                }
-            } else if (rule instanceof Number thresholdNum) {
-                double threshold = thresholdNum.doubleValue();
-                if (total >= threshold && threshold > highestThreshold) {
-                    highestThreshold = threshold;
-                    matchedLevel = level;
-                }
+        // cefrMapping: [{min, max, cefr}, ...] — tìm range chứa total
+        for (Map<String, Object> rule : certType.getCefrMapping()) {
+            if (rule == null) continue;
+            Object cefrObj = rule.get("cefr");
+            if (cefrObj == null) continue;
+
+            Object minObj = rule.get("min");
+            Object maxObj = rule.get("max");
+            double min = (minObj instanceof Number n) ? n.doubleValue() : 0.0;
+            double max = (maxObj instanceof Number n) ? n.doubleValue() : Double.MAX_VALUE;
+
+            if (total >= min && total <= max) {
+                return String.valueOf(cefrObj).trim().toUpperCase(Locale.ROOT);
             }
         }
-        return matchedLevel;
+        return null;
     }
-
     private Map<String, Object> buildSnapshotData(
             Student student, Course course, Enrollment enrollment,
             CertificateType certType, LocalDateTime issuedAt, LocalDateTime expiresAt) {

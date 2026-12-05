@@ -4,6 +4,7 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.util.List;
 import java.util.Map;
 
 @Getter
@@ -21,7 +22,7 @@ public class CertificateTypeUpdateRequest {
 
     private Map<String, Object> scoreSchema;
 
-    private Map<String, Object> cefrMapping;
+    private List<Map<String, Object>> cefrMapping;
 
     private Integer validityMonths;
 
