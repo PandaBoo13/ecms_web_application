@@ -59,6 +59,21 @@ public class Lead {
     @Column(name = "assigned_consultant_id")
     private Long assignedConsultantId;
 
+    @Column(name = "claimed_at")
+    private LocalDateTime claimedAt;
+
+    @Column(name = "next_follow_up_at")
+    private LocalDateTime nextFollowUpAt;
+
+    @Column(name = "follow_up_notified_at")
+    private LocalDateTime followUpNotifiedAt;
+
+    @Column(name = "lost_reason", length = 100)
+    private String lostReason;
+
+    @Column(name = "registration_count")
+    private Integer registrationCount = 1;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
 
@@ -100,13 +115,14 @@ public class Lead {
         LocalDateTime now = LocalDateTime.now();
         if (this.createdAt == null) this.createdAt = now;
         if (this.updatedAt == null) this.updatedAt = now;
-        if (this.status == null || this.status.isBlank()) this.status = "NEW";
+        if (this.status == null || this.status.isBlank()) {
+            this.status = this.assignedConsultantId != null ? "IN_PROGRESS" : "NEW";
+        }
 
-        // Check constraint: status = 'NEW' -> consulted_at must be NULL; status = 'CONSULTED' -> consulted_at must not be NULL
+        // Check constraint: status in ('NEW', 'IN_PROGRESS') -> consulted_at is NULL; status = 'CONSULTED' -> consulted_at is NOT NULL
         if ("CONSULTED".equalsIgnoreCase(this.status)) {
             if (this.consultedAt == null) this.consultedAt = now;
         } else {
-            this.status = "NEW";
             this.consultedAt = null;
         }
 
@@ -121,7 +137,6 @@ public class Lead {
         if ("CONSULTED".equalsIgnoreCase(this.status)) {
             if (this.consultedAt == null) this.consultedAt = LocalDateTime.now();
         } else {
-            this.status = "NEW";
             this.consultedAt = null;
         }
         if (this.interactions == null) this.interactions = new ArrayList<>();

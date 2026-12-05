@@ -6,6 +6,8 @@ import jakarta.validation.constraints.Size;
 import lombok.Getter;
 import lombok.Setter;
 
+import java.time.LocalDateTime;
+
 @Getter
 @Setter
 public class LeadUpdateRequest {
@@ -33,9 +35,13 @@ public class LeadUpdateRequest {
 
     private Long assignedConsultantId;
 
-    @Pattern(regexp = "^$|^(NEW|CONSULTED)$",
-            message = "Trạng thái Lead chỉ có thể là NEW hoặc CONSULTED")
+    @Pattern(regexp = "^$|^(NEW|IN_PROGRESS|CONSULTED)$",
+            message = "Trạng thái Lead chỉ có thể là NEW, IN_PROGRESS hoặc CONSULTED")
     private String status;
 
     private String note;
+
+    private LocalDateTime nextFollowUpAt;
+
+    private String lostReason;
 }

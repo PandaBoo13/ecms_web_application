@@ -233,13 +233,19 @@ const RoleManagePage = () => {
     try {
       const list = (await adminRolePermissionApi.list(role.id)) as unknown as AccountPermissionResponse[];
       activeIds = new Set(
-        list
+        (list || [])
           .filter((item) => item.isEnabled !== false)
-          .map((item) => item.permissionId || (item as unknown as { id: number }).id)
-          .filter(Boolean)
+          .map((item) => Number(item.permissionId ?? (item as unknown as { id: number }).id))
+          .filter((id) => !isNaN(id) && id > 0)
       );
     } catch {
-      activeIds = new Set();
+      const fallbackList = rolePermsMap[role.id] || [];
+      activeIds = new Set(
+        fallbackList
+          .filter((item) => item.isEnabled !== false)
+          .map((item) => Number(item.permissionId ?? (item as unknown as { id: number }).id))
+          .filter((id) => !isNaN(id) && id > 0)
+      );
     }
     setSelectedPermIds(activeIds);
     setView('edit');
@@ -304,35 +310,21 @@ const RoleManagePage = () => {
           code,
           description: desc,
         });
-        toast.success(`Cập nhật vai trò ${code} thành công`);
       } else {
         // Create new role
         targetRole = await adminRoleApi.create({
           code,
           description: desc,
         });
-        toast.success(`Tạo vai trò ${code} thành công`);
       }
 
-      // Sync permissions
+      // Sync permissions atomically
       const permIdsToAssign = Array.from(selectedPermIds);
       if (targetRole && targetRole.id) {
-        try {
-          if (editingRole) {
-            // Remove existing & assign new batch for clean sync
-            try {
-              await adminRolePermissionApi.removeAll(targetRole.id);
-            } catch {
-              // ignore if empty
-            }
-          }
-          if (permIdsToAssign.length > 0) {
-            await adminRolePermissionApi.assignBatch(targetRole.id, permIdsToAssign);
-          }
-        } catch (syncErr) {
-          console.warn('Sync permissions partial/fail:', syncErr);
-        }
+        await adminRolePermissionApi.sync(targetRole.id, permIdsToAssign);
       }
+
+      toast.success(editingRole ? `Cập nhật vai trò ${code} thành công` : `Tạo vai trò ${code} thành công`);
 
       await fetchRoles();
       setView('list');

@@ -47,5 +47,13 @@ public interface StudentService {
 
     List<AcademicHistoryResponse> getAcademicHistories(Long studentId);
 
+    java.util.Map<String, Object> notifyGuardians(Long studentId, String reportType, String customSubject, String customNote);
+
+    /**
+     * Gửi email hàng loạt cho toàn bộ học viên đang học trong một khóa học.
+     * Nếu học viên có người giám hộ có email → gửi cho người giám hộ, ngược lại fallback sang email học viên.
+     */
+    java.util.Map<String, Object> notifyBulkByCourse(Long courseId, String reportType, String customSubject, String customNote);
+
     void delete(Long id);
 }
