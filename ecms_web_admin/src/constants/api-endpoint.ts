@@ -81,6 +81,29 @@ QUESTIONS_IMPORT_TEMPLATE: (courseId: number) =>
   QUIZ_ATTEMPT_DETAIL: (courseId: number, id: number, attemptId: number) =>
     `/api/courses/${courseId}/quizzes/${id}/attempts/${attemptId}`,
 
+
+// ===== CERTIFICATE TYPES (LOẠI CHỨNG CHỈ) =====
+  CERTIFICATE_TYPES: '/api/certificate-types',
+  CERTIFICATE_TYPES_ACTIVE: '/api/certificate-types/active',
+  CERTIFICATE_TYPE_DETAIL: (id: number) => `/api/certificate-types/${id}`,
+  CERTIFICATE_TYPE_STATUS: (id: number) => `/api/certificate-types/${id}/status`,
+
+  // ===== ISSUED DOCUMENTS (VĂN BẰNG & BẢNG ĐIỂM ĐÃ CẤP) =====
+  ISSUED_DOCUMENTS: '/api/issued-documents',
+  ISSUED_DOCUMENT_DRAFT: '/api/issued-documents/draft',
+  ISSUED_DOCUMENT_DRAFT_DETAIL: (id: number) => `/api/issued-documents/${id}/draft`,
+  ISSUED_DOCUMENT_SUBMIT_APPROVAL: (id: number) => `/api/issued-documents/${id}/submit-approval`,
+  ISSUED_DOCUMENT_PUBLISH: (id: number) => `/api/issued-documents/${id}/publish`,
+  ISSUED_DOCUMENT_REVOKE: (id: number) => `/api/issued-documents/${id}/revoke`,
+  ISSUED_DOCUMENT_DETAIL: (id: number) => `/api/issued-documents/${id}`,
+  ISSUED_DOCUMENT_DOWNLOAD: (id: number) => `/api/issued-documents/${id}/download`,
+  ISSUED_DOCUMENTS_BY_COURSE: (courseId: number) => `/api/issued-documents/courses/${courseId}`,
+  ISSUED_DOCUMENTS_BULK_COURSE: (courseId: number) => `/api/issued-documents/courses/${courseId}/issue-bulk`,
+  ISSUED_DOCUMENTS_BY_STUDENT: (studentId: number) => `/api/issued-documents/students/${studentId}`,
+  ISSUED_DOCUMENTS_MY: '/api/issued-documents/my',
+  ISSUED_DOCUMENT_PUBLIC_VERIFY: (verificationCode: string) =>
+    `/api/issued-documents/public/verify/${verificationCode}`,
+
   // ══════════════════════════════════════════════════════════════
   // CATEGORIES
   // ══════════════════════════════════════════════════════════════
