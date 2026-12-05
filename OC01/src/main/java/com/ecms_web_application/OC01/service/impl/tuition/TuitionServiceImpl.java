@@ -369,11 +369,11 @@ public class TuitionServiceImpl implements TuitionService {
         if (lead.getStudentId() != null) {
             matchedStudent = studentRepository.findById(lead.getStudentId()).orElse(null);
         }
-        if (matchedStudent == null && lead.getEmail() != null && !lead.getEmail().isBlank()) {
-            matchedStudent = studentRepository.findByEmailIgnoreCase(lead.getEmail().trim()).orElse(null);
-        }
         if (matchedStudent == null && lead.getPhone() != null && !lead.getPhone().isBlank()) {
             matchedStudent = studentRepository.findByPhone(lead.getPhone().trim()).orElse(null);
+        }
+        if (matchedStudent == null && lead.getEmail() != null && !lead.getEmail().isBlank()) {
+            matchedStudent = studentRepository.findByEmailIgnoreCase(lead.getEmail().trim()).orElse(null);
         }
         if (matchedStudent != null) {
             if (enrollmentRepository.existsByCourseIdAndStudentIdAndStatusNot(
