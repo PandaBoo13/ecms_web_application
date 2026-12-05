@@ -6,6 +6,7 @@ import com.ecms_web_application.OC01.dto.request.course.*;
 import com.ecms_web_application.OC01.dto.request.request.RequestReviewRequest;
 import com.ecms_web_application.OC01.dto.response.course.*;
 import com.ecms_web_application.OC01.entity.*;
+import com.ecms_web_application.OC01.entity.certificate.CertificateType;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.course.CourseResource;
 import com.ecms_web_application.OC01.entity.course.Question;
@@ -55,6 +56,7 @@ public class CourseServiceImpl implements CourseService {
     private final RoomRepository roomRepository;
     private final QuestionRepository questionRepository;
     private final StudentRepository studentRepository;
+    private final CertificateTypeRepository certificateTypeRepository;
     private final AuditLogService auditLogService;
     private final SessionService sessionService;
     private final SessionRepository sessionRepository;
@@ -98,8 +100,14 @@ public class CourseServiceImpl implements CourseService {
         c.setDescription(request.getDescription());
         c.setThumbnailUrl(request.getThumbnailUrl());
         c.setOutcomes(request.getOutcomes());
-        c.setCertificateTypeId(request.getCertificateTypeId());
-        c.setCertificateConfig(request.getCertificateConfig());
+
+        if (request.getCertificateTypeId() != null) {
+            CertificateType certType = validateActiveCertificateType(request.getCertificateTypeId());
+            c.setCertificateTypeId(certType.getId());
+            c.setCertificateConfig(request.getCertificateConfig());
+        } else {
+            c.setCertificateConfig(request.getCertificateConfig());
+        }
 
         String learningMode = StringUtils.hasText(request.getLearningMode())
                 ? request.getLearningMode()
@@ -157,12 +165,12 @@ public class CourseServiceImpl implements CourseService {
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
         List<CourseResource> resources = resourceRepository.findByCourse_IdOrderByOrderIndexAsc(id);
         CourseDetailResponse response = mapper.toCourseDetailResponse(c, resources);
-        // Dùng đúng method đang trả về List<SessionResponse> trong SessionService (vd: listByCourse / getSessionsByCourse)
         response.setSessions(sessionService.listByCourse(id));
         response.setCurrentStudents((int) enrollmentRepository.countByCourseIdAndStatusIn(
                 id, STUDENT_COUNT_STATUSES));
         return response;
     }
+
     // ============================================================
     // SEARCH
     // ============================================================
@@ -227,8 +235,20 @@ public class CourseServiceImpl implements CourseService {
         if (request.getDescription() != null) c.setDescription(request.getDescription());
         if (request.getThumbnailUrl() != null) c.setThumbnailUrl(request.getThumbnailUrl());
         if (request.getOutcomes() != null) c.setOutcomes(request.getOutcomes());
-        if (request.getCertificateTypeId() != null) c.setCertificateTypeId(request.getCertificateTypeId());
-        if (request.getCertificateConfig() != null) c.setCertificateConfig(request.getCertificateConfig());
+
+        if (request.getCertificateTypeId() != null) {
+            if (request.getCertificateTypeId() <= 0) {
+                c.setCertificateTypeId(null);
+                c.setCertificateConfig(null);
+            } else {
+                CertificateType certType = validateActiveCertificateType(request.getCertificateTypeId());
+                c.setCertificateTypeId(certType.getId());
+            }
+        }
+        if (request.getCertificateConfig() != null && c.getCertificateTypeId() != null) {
+            c.setCertificateConfig(request.getCertificateConfig());
+        }
+
         if (request.getLearningMode() != null) c.setLearningMode(request.getLearningMode());
         if (request.getAllowedRoomIds() != null) c.setAllowedRoomIds(request.getAllowedRoomIds());
         if (request.getTotalSessionsExpected() != null) c.setTotalSessionsExpected(request.getTotalSessionsExpected());
@@ -325,9 +345,6 @@ public class CourseServiceImpl implements CourseService {
         return mapper.toCourseResponse(saved);
     }
 
-    // ============================================================
-    // SUBMIT FOR REVIEW
-    // ============================================================
     // ============================================================
     // SUBMIT FOR REVIEW
     // ============================================================
@@ -637,6 +654,8 @@ public class CourseServiceImpl implements CourseService {
         copy.setDescription(src.getDescription());
         copy.setThumbnailUrl(src.getThumbnailUrl());
         copy.setOutcomes(src.getOutcomes());
+        copy.setCertificateTypeId(src.getCertificateTypeId());
+        copy.setCertificateConfig(src.getCertificateConfig() != null ? new LinkedHashMap<>(src.getCertificateConfig()) : null);
         copy.setLearningMode(src.getLearningMode());
         copy.setAllowedRoomIds(src.getAllowedRoomIds());
         copy.setTotalSessionsExpected(src.getTotalSessionsExpected());
@@ -947,6 +966,15 @@ public class CourseServiceImpl implements CourseService {
     // ============================================================
     // PRIVATE HELPERS
     // ============================================================
+    private CertificateType validateActiveCertificateType(Long certificateTypeId) {
+        CertificateType certType = certificateTypeRepository.findById(certificateTypeId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Loại chứng chỉ không tồn tại"));
+        if (!Boolean.TRUE.equals(certType.getIsActive())) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Loại chứng chỉ này đang ngừng áp dụng");
+        }
+        return certType;
+    }
+
     private Course getCourseOrThrow(Long id) {
         return courseRepository.findById(id)
                 .filter(c -> c.getDeletedAt() == null)
@@ -1063,6 +1091,4 @@ public class CourseServiceImpl implements CourseService {
                     .build();
         }).toList();
     }
-
-
 }

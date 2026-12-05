@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 
 import java.math.BigDecimal;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -22,16 +23,21 @@ public class CourseValidator {
     private static final Set<String> ALLOWED_LEARNING_MODES =
             Set.of("AUTONOMOUS", "SEQUENTIAL");
 
+    private static final Set<String> NUMERIC_CONFIG_KEYS =
+            Set.of("minPassingScore", "minAttendancePercent", "minCompletionPercent");
+
     public void validateForCreate(CourseCreateRequest req) {
         validatePrice(req.getPrice(), req.getOldPrice());
         validateLearningMode(req.getLearningMode());
         validateAllowedRoomIds(req.getAllowedRoomIds());
+        validateCertificate(req.getCertificateTypeId(), req.getCertificateConfig(), true);
     }
 
     public void validateForUpdate(CourseUpdateRequest req) {
         validatePrice(req.getPrice(), req.getOldPrice());
         validateLearningMode(req.getLearningMode());
         validateAllowedRoomIds(req.getAllowedRoomIds());
+        validateCertificate(req.getCertificateTypeId(), req.getCertificateConfig(), false);
     }
 
     public void validateForOfflineInfo(CourseOfflineInfoRequest req) {
@@ -89,6 +95,63 @@ public class CourseValidator {
             if (id == null || id <= 0) {
                 throw new ErrorHandler(HttpStatus.BAD_REQUEST,
                         "allowed_room_ids chứa giá trị không hợp lệ");
+            }
+        }
+    }
+
+    private void validateCertificate(Long certificateTypeId, Map<String, Object> config, boolean isCreate) {
+        if (isCreate) {
+            if (certificateTypeId != null && certificateTypeId <= 0) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                        "certificate_type_id phải > 0");
+            }
+            if (certificateTypeId == null && config != null && !config.isEmpty()) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                        "Không thể thiết lập certificate_config khi chưa chọn certificate_type_id");
+            }
+        } else {
+            // Ở chế độ update: cho phép certificateTypeId <= 0 để gỡ bỏ chứng chỉ khỏi khóa học
+            if (certificateTypeId != null && certificateTypeId <= 0 && config != null && !config.isEmpty()) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                        "Không thể gửi kèm certificate_config khi đang gỡ bỏ loại chứng chỉ");
+            }
+        }
+
+        if (config == null || config.isEmpty()) return;
+
+        for (String key : NUMERIC_CONFIG_KEYS) {
+            if (config.containsKey(key) && config.get(key) != null) {
+                Object raw = config.get(key);
+                if (!(raw instanceof Number num)) {
+                    throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                            "Giá trị của '" + key + "' trong certificate_config phải là số");
+                }
+                double val = num.doubleValue();
+                if (val < 0) {
+                    throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                            "Giá trị của '" + key + "' trong certificate_config phải >= 0");
+                }
+                if ((key.equals("minAttendancePercent") || key.equals("minCompletionPercent")) && val > 100) {
+                    throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                            "Giá trị của '" + key + "' trong certificate_config không được vượt quá 100");
+                }
+            }
+        }
+
+        // Validate điểm tối thiểu từng kỹ năng nếu có (vd: skillMinScores: { "LISTENING": 300, "READING": 300 })
+        Object skillMinRaw = config.get("skillMinScores");
+        if (skillMinRaw != null) {
+            if (!(skillMinRaw instanceof Map<?, ?> skillMap)) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                        "skillMinScores trong certificate_config phải là object dạng key-value");
+            }
+            for (Map.Entry<?, ?> entry : skillMap.entrySet()) {
+                if (entry.getValue() != null) {
+                    if (!(entry.getValue() instanceof Number num) || num.doubleValue() < 0) {
+                        throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                                "Điểm tối thiểu của kỹ năng '" + entry.getKey() + "' phải là số >= 0");
+                    }
+                }
             }
         }
     }

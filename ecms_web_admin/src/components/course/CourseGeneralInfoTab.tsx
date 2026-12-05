@@ -1,5 +1,5 @@
 // src/components/course/CourseGeneralInfoTab.tsx
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Card,
   Typography,
@@ -15,6 +15,7 @@ import {
   Image,
   Upload,
   Input,
+  Select,
 } from 'antd';
 import {
   EditOutlined,
@@ -38,6 +39,7 @@ import InlineDraftField from '@/components/common/InlineDraftField';
 import { courseApi, categoryApi, roomApi } from '@/services/api/course';
 import { fileApi, extractFileUrl } from '@/services/api/files';
 import { adminUserApi } from '@/services/api/admin';
+import { certificateTypeApi } from '@/services/api/certificate/certificate_type';
 import { showError } from '@/utils/errorHelper';
 import type {
   CourseDetailResponse,
@@ -45,8 +47,9 @@ import type {
   CourseOfflineInfoRequest,
   CategoryResponse,
   RoomResponse,
-} from '@/services/types/course';
+} from '@/services/types/course/course';
 import type { AccountResponse } from '@/services/types/user';
+import type { CertificateTypeResponse } from '@/services/types/cetificate/certificateType';
 
 const { Paragraph } = Typography;
 
@@ -364,6 +367,85 @@ const ScheduleDaysInline = ({
   );
 };
 
+const CertificateTypeInline = ({
+  value,
+  options,
+  resolvedDisplay,
+  disabled,
+  onSave,
+}: {
+  value?: number | null;
+  options: { value: number; label: string }[];
+  resolvedDisplay: { code?: string; name?: string } | null;
+  disabled: boolean;
+  onSave: (v: number | null) => Promise<void>;
+}) => {
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  const renderDisplay = () =>
+    resolvedDisplay ? (
+      <div className="flex items-center gap-2 min-w-0">
+        {resolvedDisplay.code && (
+          <Tag
+            color="blue"
+            className="!m-0 font-mono !text-[11.5px] shrink-0"
+          >
+            {resolvedDisplay.code}
+          </Tag>
+        )}
+        <span className="truncate text-[13.5px] font-medium text-slate-700">
+          {resolvedDisplay.name}
+        </span>
+      </div>
+    ) : (
+      <span className="truncate block text-[13.5px] italic font-normal text-slate-400">
+        Chưa gắn loại chứng chỉ
+      </span>
+    );
+
+  if (disabled) return renderDisplay();
+
+  if (editing) {
+    return (
+      <Select
+        autoFocus
+        defaultOpen
+        allowClear
+        showSearch
+        optionFilterProp="label"
+        size="small"
+        className="w-full"
+        placeholder="Chọn loại chứng chỉ..."
+        value={value ?? undefined}
+        options={options}
+        loading={saving}
+        disabled={saving}
+        onBlur={() => setEditing(false)}
+        onChange={async (val) => {
+          setSaving(true);
+          try {
+            await onSave(val ?? null);
+            setEditing(false);
+          } finally {
+            setSaving(false);
+          }
+        }}
+      />
+    );
+  }
+
+  return (
+    <div
+      onClick={() => setEditing(true)}
+      className="w-full flex items-center justify-between gap-1.5 min-w-0 cursor-pointer group"
+    >
+      <div className="min-w-0 flex-1">{renderDisplay()}</div>
+      <EditOutlined className="text-slate-400 group-hover:text-blue-500 text-[12px] shrink-0 transition-colors" />
+    </div>
+  );
+};
+
 const OutcomesListEditor = ({
   value = [],
   onChange,
@@ -457,6 +539,9 @@ const CourseGeneralInfoTab = ({
   const [savingField, setSavingField] = useState<string | null>(null);
   const [uploadingThumbnail, setUploadingThumbnail] = useState(false);
   const [categories, setCategories] = useState<CategoryResponse[]>([]);
+  const [certTypes, setCertTypes] = useState<CertificateTypeResponse[]>([]);
+  const [currentCertType, setCurrentCertType] =
+    useState<CertificateTypeResponse | null>(null);
   const [instructors, setInstructors] = useState<AccountResponse[]>([]);
   const [rooms, setRooms] = useState<RoomResponse[]>([]);
   const [previewVisible, setPreviewVisible] = useState(false);
@@ -471,6 +556,31 @@ const CourseGeneralInfoTab = ({
     categoryApi
       .list({ page: 0, size: 9999, sortBy: 'name', sortDir: 'asc' })
       .then((res) => setCategories(res.content || []))
+      .catch(() => {});
+
+    certificateTypeApi
+      .getAll()
+      .then((res: unknown) => {
+        const raw = res as
+          | CertificateTypeResponse[]
+          | {
+              content?: CertificateTypeResponse[];
+              data?: CertificateTypeResponse[] | { content?: CertificateTypeResponse[] };
+              items?: CertificateTypeResponse[];
+            };
+        const list = Array.isArray(raw)
+          ? raw
+          : Array.isArray(raw?.content)
+            ? raw.content
+            : Array.isArray(raw?.data)
+              ? raw.data
+              : Array.isArray((raw?.data as { content?: CertificateTypeResponse[] })?.content)
+                ? (raw.data as { content: CertificateTypeResponse[] }).content
+                : Array.isArray(raw?.items)
+                  ? raw.items
+                  : [];
+        setCertTypes(list);
+      })
       .catch(() => {});
 
     if (isOffline) {
@@ -491,7 +601,98 @@ const CourseGeneralInfoTab = ({
     }
   }, [isOffline]);
 
-  const saveField = useCallback(
+  // Fallback lấy chi tiết loại chứng chỉ theo ID nếu chưa có sẵn code/name trên course
+  useEffect(() => {
+    if (!course.certificateTypeId) {
+      setCurrentCertType(null);
+      return;
+    }
+    const found = certTypes.find(
+      (c) => Number(c.id) === Number(course.certificateTypeId),
+    );
+    if (found) {
+      setCurrentCertType(found);
+      return;
+    }
+    if (course.certificateTypeCode && course.certificateTypeName) {
+      return;
+    }
+    let cancelled = false;
+    certificateTypeApi
+      .getById(course.certificateTypeId)
+      .then((detail) => {
+        if (!cancelled) setCurrentCertType(detail);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [
+    course.certificateTypeId,
+    course.certificateTypeCode,
+    course.certificateTypeName,
+    certTypes,
+  ]);
+
+  const certTypeOptions = useMemo(() => {
+    const map = new Map<number, { value: number; label: string }>();
+    certTypes.forEach((ct) =>
+      map.set(Number(ct.id), {
+        value: Number(ct.id),
+        label: `${ct.code} — ${ct.name}`,
+      }),
+    );
+    if (currentCertType && !map.has(Number(currentCertType.id))) {
+      map.set(Number(currentCertType.id), {
+        value: Number(currentCertType.id),
+        label: `${currentCertType.code} — ${currentCertType.name}`,
+      });
+    }
+    if (
+      course.certificateTypeId &&
+      !map.has(Number(course.certificateTypeId)) &&
+      (course.certificateTypeCode || course.certificateTypeName)
+    ) {
+      map.set(Number(course.certificateTypeId), {
+        value: Number(course.certificateTypeId),
+        label: [course.certificateTypeCode, course.certificateTypeName]
+          .filter(Boolean)
+          .join(' — '),
+      });
+    }
+    return Array.from(map.values());
+  }, [
+    certTypes,
+    currentCertType,
+    course.certificateTypeId,
+    course.certificateTypeCode,
+    course.certificateTypeName,
+  ]);
+
+  const resolvedCertificateDisplay = useMemo(() => {
+    const id = course.certificateTypeId;
+    if (id === null || id === undefined) return null;
+
+    const matched =
+      certTypes.find((c) => Number(c.id) === Number(id)) ||
+      (Number(currentCertType?.id) === Number(id) ? currentCertType : null);
+
+    const code = matched?.code ?? course.certificateTypeCode ?? undefined;
+    const name = matched?.name ?? course.certificateTypeName ?? undefined;
+
+    if (!code && !name) {
+      return { code: `#${id}`, name: 'Đang tải thông tin chứng chỉ...' };
+    }
+    return { code, name };
+  }, [
+    course.certificateTypeId,
+    course.certificateTypeCode,
+    course.certificateTypeName,
+    certTypes,
+    currentCertType,
+  ]);
+
+const saveField = useCallback(
     async (field: string, value: unknown, isOfflineField = false) => {
       if (savingField) return;
       setSavingField(field);
@@ -499,11 +700,11 @@ const CourseGeneralInfoTab = ({
         if (isOfflineField) {
           await courseApi.updateOfflineInfo(course.id, {
             [field]: value,
-          } as Partial<CourseOfflineInfoRequest>);
+          } as CourseOfflineInfoRequest);
         } else {
           await courseApi.update(course.id, {
             [field]: value,
-          } as Partial<CourseUpdateRequest>);
+          } as CourseUpdateRequest);
         }
         toast.success('Đã cập nhật');
         onRefresh();
@@ -516,7 +717,6 @@ const CourseGeneralInfoTab = ({
     },
     [course.id, savingField, onRefresh],
   );
-
   const handleThumbnailUpload = async (file: File) => {
     if (isLocked) return false;
     setUploadingThumbnail(true);
@@ -665,42 +865,60 @@ const CourseGeneralInfoTab = ({
             />
           </FieldWrapper>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3.5">
-            <FieldWrapper label="Trạng thái & Hình thức" disabled>
-              <Space size={6} wrap>
-                <StatusTag status={course.status} />
-                <StatusTag status={course.courseType} />
-              </Space>
-            </FieldWrapper>
+          <div className="grid grid-cols-1 lg:grid-cols-3 gap-3.5 items-start">
+            {/* Cụm trái (2 cột): Trạng thái + Danh mục ở trên, Loại chứng chỉ sát ngay bên dưới */}
+            <div className="lg:col-span-2 grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <FieldWrapper label="Trạng thái & Hình thức" disabled>
+                <Space size={6} wrap>
+                  <StatusTag status={course.status} />
+                  <StatusTag status={course.courseType} />
+                </Space>
+              </FieldWrapper>
 
-            <FieldWrapper label="Danh mục" disabled={isLocked}>
-              <InlineDraftField
-                type="select"
-                value={course.categoryId}
-                options={categories.map((c) => ({
-                  label: c.name,
-                  value: c.id,
-                }))}
-                onCommit={(v) => saveField('categoryId', v)}
-                disabled={isLocked || !!savingField}
-                allowClear
-                formatDisplay={(v) => {
-                  const name =
-                    categories.find((c) => c.id === v)?.name ||
-                    course.categoryName;
-                  return name ? (
-                    <span className="truncate block text-[13.5px] font-medium text-slate-700">
-                      {name}
-                    </span>
-                  ) : (
-                    <span className="truncate block text-[13.5px] italic font-normal text-slate-400">
-                      Chưa gán
-                    </span>
-                  );
-                }}
-              />
-            </FieldWrapper>
+              <FieldWrapper label="Danh mục" disabled={isLocked}>
+                <InlineDraftField
+                  type="select"
+                  value={course.categoryId}
+                  options={categories.map((c) => ({
+                    label: c.name,
+                    value: c.id,
+                  }))}
+                  onCommit={(v) => saveField('categoryId', v)}
+                  disabled={isLocked || !!savingField}
+                  allowClear
+                  formatDisplay={(v) => {
+                    const name =
+                      categories.find((c) => c.id === v)?.name ||
+                      course.categoryName;
+                    return name ? (
+                      <span className="truncate block text-[13.5px] font-medium text-slate-700">
+                        {name}
+                      </span>
+                    ) : (
+                      <span className="truncate block text-[13.5px] italic font-normal text-slate-400">
+                        Chưa gán
+                      </span>
+                    );
+                  }}
+                />
+              </FieldWrapper>
 
+              <FieldWrapper
+                label="Loại chứng chỉ áp dụng"
+                disabled={isLocked}
+                className="sm:col-span-2"
+              >
+                <CertificateTypeInline
+                  value={course.certificateTypeId}
+                  options={certTypeOptions}
+                  resolvedDisplay={resolvedCertificateDisplay}
+                  disabled={isLocked || !!savingField}
+                  onSave={(v) => saveField('certificateTypeId', v)}
+                />
+              </FieldWrapper>
+            </div>
+
+            {/* Cột phải (1 cột): Học phí & Giá gốc */}
             <FieldWrapper
               label={course.isFree ? 'Học phí' : 'Học phí & Giá gốc'}
               disabled={isLocked}

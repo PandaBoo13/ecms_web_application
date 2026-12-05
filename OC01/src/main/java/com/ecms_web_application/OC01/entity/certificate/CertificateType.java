@@ -6,6 +6,7 @@ import lombok.Setter;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 import java.time.LocalDateTime;
+import java.util.List;
 import java.util.Map;
 
 @Getter
@@ -33,7 +34,7 @@ public class CertificateType {
 
     @JdbcTypeCode(SqlTypes.JSON)
     @Column(name = "cefr_mapping", columnDefinition = "jsonb")
-    private Map<String, Object> cefrMapping;
+    private List<Map<String, Object>> cefrMapping;
 
     @Column(name = "validity_months")
     private Integer validityMonths;

@@ -1,23 +1,75 @@
 package com.ecms_web_application.OC01.generic;
 
 import com.ecms_web_application.OC01.exception.ErrorHandler;
+import org.springframework.core.io.Resource;
+import org.springframework.core.io.UrlResource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
-
 import java.io.IOException;
+import java.net.MalformedURLException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.util.Comparator;
+import java.util.Locale;
+import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
+import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 @Service
 public class FileStorageService {
 
     private static final String UPLOADS_PREFIX = "/uploads/";
     private static final int UPLOADS_PREFIX_LEN = UPLOADS_PREFIX.length();
+
+    /** Dung lượng tối đa mặc định: 50 MB cho public upload, 20 MB cho private file/PDF. */
+    private static final long DEFAULT_MAX_PUBLIC_BYTES = 50L * 1024 * 1024;
+    private static final long DEFAULT_MAX_PRIVATE_BYTES = 20L * 1024 * 1024;
+
+    /** Chỉ cho phép extension chữ thường/số, độ dài 1..10 ký tự (không dấu chấm, không ký tự đặc biệt). */
+    private static final Pattern SAFE_EXT_PATTERN = Pattern.compile("^[a-z0-9]{1,10}$");
+
+    /** Whitelist đuôi file hợp lệ cho thư mục public (/uploads). */
+    private static final Set<String> ALLOWED_PUBLIC_EXTENSIONS = Set.of(
+            "jpg", "jpeg", "png", "gif", "webp",
+            "pdf", "doc", "docx", "xls", "xlsx", "ppt", "pptx", "txt", "csv",
+            "mp3", "wav", "m4a", "ogg", "mp4", "webm", "zip"
+    );
+
+    /** Whitelist đuôi file hợp lệ cho thư mục private (chứng chỉ, bảng điểm, hồ sơ nội bộ). */
+    private static final Set<String> ALLOWED_PRIVATE_EXTENSIONS = Set.of(
+            "pdf", "jpg", "jpeg", "png", "webp", "doc", "docx", "xlsx"
+    );
+
+    /** Ánh xạ extension -> tiền tố MIME type hợp lệ để phát hiện giả mạo đuôi file cơ bản. */
+    private static final Map<String, Set<String>> EXTENSION_MIME_PREFIXES = Map.ofEntries(
+            Map.entry("jpg", Set.of("image/jpeg")),
+            Map.entry("jpeg", Set.of("image/jpeg")),
+            Map.entry("png", Set.of("image/png")),
+            Map.entry("gif", Set.of("image/gif")),
+            Map.entry("webp", Set.of("image/webp")),
+            Map.entry("pdf", Set.of("application/pdf")),
+            Map.entry("doc", Set.of("application/msword", "application/octet-stream")),
+            Map.entry("docx", Set.of("application/vnd.openxmlformats-officedocument", "application/zip", "application/octet-stream")),
+            Map.entry("xls", Set.of("application/vnd.ms-excel", "application/octet-stream")),
+            Map.entry("xlsx", Set.of("application/vnd.openxmlformats-officedocument", "application/zip", "application/octet-stream")),
+            Map.entry("ppt", Set.of("application/vnd.ms-powerpoint", "application/octet-stream")),
+            Map.entry("pptx", Set.of("application/vnd.openxmlformats-officedocument", "application/zip", "application/octet-stream")),
+            Map.entry("txt", Set.of("text/plain")),
+            Map.entry("csv", Set.of("text/csv", "text/plain", "application/vnd.ms-excel")),
+            Map.entry("mp3", Set.of("audio/mpeg", "audio/mp3")),
+            Map.entry("wav", Set.of("audio/wav", "audio/x-wav", "audio/wave")),
+            Map.entry("m4a", Set.of("audio/mp4", "audio/x-m4a", "video/mp4")),
+            Map.entry("ogg", Set.of("audio/ogg", "application/ogg")),
+            Map.entry("mp4", Set.of("video/mp4")),
+            Map.entry("webm", Set.of("video/webm", "audio/webm")),
+            Map.entry("zip", Set.of("application/zip", "application/x-zip-compressed", "application/octet-stream"))
+    );
 
     /** Root tuyệt đối, đã normalize — mọi path phải nằm dưới đây. */
     private final Path fileStorageLocation;
@@ -41,20 +93,9 @@ public class FileStorageService {
     }
 
     // ============================================================
-    // PATH SAFETY — 4 LỚP DEFENSE
+    // PATH SAFETY — 4 LỚP DEFENSE (BAO GỒM SYMLINK MỌI THƯ MỤC CHA)
     // ============================================================
 
-    /**
-     * Resolve path an toàn từ input của client.
-     *
-     *  1. Reject null/empty.
-     *  2. Reject absolute path (vì resolve() sẽ bỏ qua root).
-     *  3. Resolve + normalize (xử lý ../, ./ , //, %2e, ...).
-     *  4. Check kết quả PHẢI nằm dưới fileStorageLocation.
-     *
-     * @param input đường dẫn tương đối (có thể bắt đầu bằng "/uploads/")
-     * @throws ErrorHandler nếu input không hợp lệ hoặc traversal
-     */
     private Path resolveSafePath(String input) {
         if (input == null || input.trim().isEmpty()) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Đường dẫn không hợp lệ");
@@ -62,7 +103,13 @@ public class FileStorageService {
         return resolveUnder(this.fileStorageLocation, stripUploadsPrefix(input.trim()));
     }
 
-    /** Resolve một đường dẫn tương đối dưới root cho trước, chặn traversal/symlink. */
+    /**
+     * Resolve đường dẫn tương đối dưới root cho trước:
+     * 1. Reject null/empty & absolute path.
+     * 2. Resolve + normalize.
+     * 3. Kiểm tra target nằm dưới root.
+     * 4. Duyệt từng thư mục cha từ root -> target và reject mọi symlink trung gian lẫn đích.
+     */
     private Path resolveUnder(Path root, String input) {
         if (input == null || input.trim().isEmpty()) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Đường dẫn không hợp lệ");
@@ -84,16 +131,30 @@ public class FileStorageService {
                     "Đường dẫn vượt quá phạm vi cho phép");
         }
 
-        // Lớp 4: reject symlink (nếu file đã tồn tại)
-        if (Files.exists(target) && Files.isSymbolicLink(target)) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST,
-                    "Symlink không được phép");
-        }
+        // Lớp 4: kiểm tra symlink trên toàn bộ chuỗi thư mục cha từ root tới target
+        rejectAnySymlinkAlongPath(root, target);
 
         return target;
     }
 
-    /** Xoá prefix "/uploads/" nếu có để tránh double-prefix. */
+    private void rejectAnySymlinkAlongPath(Path root, Path target) {
+        if (Files.exists(root) && Files.isSymbolicLink(root)) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Symlink không được phép");
+        }
+        if (target.equals(root)) {
+            return;
+        }
+        Path relative = root.relativize(target);
+        Path current = root;
+        for (Path segment : relative) {
+            current = current.resolve(segment);
+            if (Files.exists(current) && Files.isSymbolicLink(current)) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                        "Symlink không được phép trên đường dẫn lưu trữ");
+            }
+        }
+    }
+
     private String stripUploadsPrefix(String path) {
         if (path.startsWith(UPLOADS_PREFIX)) {
             return path.substring(UPLOADS_PREFIX_LEN);
@@ -101,7 +162,6 @@ public class FileStorageService {
         return path;
     }
 
-    /** Resolve thư mục con (dùng cho subFolder/targetFolder) — cũng qua resolveSafePath. */
     private Path resolveSafeDirectory(String subFolder) {
         if (subFolder == null || subFolder.trim().isEmpty()) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST,
@@ -111,80 +171,174 @@ public class FileStorageService {
     }
 
     // ============================================================
-    // STORE
+    // FILE & EXTENSION VALIDATION
     // ============================================================
 
     /**
-     * Lưu file vào thư mục con.
-     * File name dùng UUID → không dùng input của client.
-     * subFolder vẫn phải qua resolveSafeDirectory.
+     * Chuẩn hóa và kiểm tra đuôi file (trả về chuỗi có dấu chấm phía trước, vd: ".pdf").
+     * Chặn path traversal, ký tự lạ, chữ hoa lẫn lộn và extension ngoài whitelist.
      */
+    private String normalizeAndValidateExtension(String rawExtension, Set<String> allowedExtensions) {
+        if (rawExtension == null || rawExtension.trim().isEmpty()) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "File thiếu phần mở rộng (extension)");
+        }
+        String cleaned = rawExtension.trim().toLowerCase(Locale.ROOT);
+        if (cleaned.startsWith(".")) {
+            cleaned = cleaned.substring(1);
+        }
+        if (!SAFE_EXT_PATTERN.matcher(cleaned).matches()) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                    "Phần mở rộng file chứa ký tự không hợp lệ");
+        }
+        if (!allowedExtensions.contains(cleaned)) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                    "Định dạng file '." + cleaned + "' không được hỗ trợ");
+        }
+        return "." + cleaned;
+    }
+
+    private String validateMultipartAndExtractExt(
+            MultipartFile file,
+            Set<String> allowedExtensions,
+            long maxBytes
+    ) {
+        if (file.getSize() <= 0) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "File tải lên không được rỗng");
+        }
+        if (file.getSize() > maxBytes) {
+            long maxMb = Math.max(1, maxBytes / (1024 * 1024));
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                    "Dung lượng file vượt quá giới hạn cho phép (" + maxMb + " MB)");
+        }
+
+        String originalFileName = file.getOriginalFilename();
+        if (originalFileName == null || !originalFileName.contains(".")) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Tên file phải có phần mở rộng hợp lệ");
+        }
+
+        String rawExt = originalFileName.substring(originalFileName.lastIndexOf("."));
+        String normalizedExt = normalizeAndValidateExtension(rawExt, allowedExtensions);
+        String extKey = normalizedExt.substring(1);
+
+        String contentType = file.getContentType();
+        if (contentType != null && !contentType.isBlank()) {
+            String normalizedMime = contentType.trim().toLowerCase(Locale.ROOT);
+            int semiIdx = normalizedMime.indexOf(';');
+            if (semiIdx > 0) {
+                normalizedMime = normalizedMime.substring(0, semiIdx).trim();
+            }
+            Set<String> expectedPrefixes = EXTENSION_MIME_PREFIXES.get(extKey);
+            if (expectedPrefixes != null && !expectedPrefixes.isEmpty()) {
+                final String mimeToCheck = normalizedMime;
+                boolean matched = expectedPrefixes.stream().anyMatch(mimeToCheck::startsWith);
+                if (!matched) {
+                    throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                            "Loại nội dung MIME (" + contentType + ") không khớp với định dạng " + normalizedExt);
+                }
+            }
+        }
+
+        return normalizedExt;
+    }
+
+    private void validateBytesPayload(byte[] data, long maxBytes) {
+        if (data.length > maxBytes) {
+            long maxMb = Math.max(1, maxBytes / (1024 * 1024));
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                    "Dung lượng dữ liệu vượt quá giới hạn cho phép (" + maxMb + " MB)");
+        }
+    }
+
+    // ============================================================
+    // STORE — PUBLIC STORAGE (/uploads)
+    // ============================================================
+
     public String storeFile(MultipartFile file, String subFolder) throws IOException {
+        return storeFile(file, subFolder, ALLOWED_PUBLIC_EXTENSIONS, DEFAULT_MAX_PUBLIC_BYTES);
+    }
+
+    public String storeFile(
+            MultipartFile file,
+            String subFolder,
+            Set<String> allowedExtensions,
+            long maxBytes
+    ) throws IOException {
         if (file == null || file.isEmpty()) {
             return null;
         }
 
-        String originalFileName = file.getOriginalFilename();
-        String fileExtension = "";
-        if (originalFileName != null && originalFileName.contains(".")) {
-            fileExtension = originalFileName.substring(originalFileName.lastIndexOf("."));
-            // Giới hạn độ dài extension để tránh tên file kỳ quặc
-            if (fileExtension.length() > 10) {
-                fileExtension = "";
-            }
-        }
+        Set<String> effectiveAllowed = (allowedExtensions == null || allowedExtensions.isEmpty())
+                ? ALLOWED_PUBLIC_EXTENSIONS : allowedExtensions;
+        long effectiveMaxBytes = maxBytes > 0 ? maxBytes : DEFAULT_MAX_PUBLIC_BYTES;
 
-        // Không dùng client filename — dùng UUID
-        String fileName = UUID.randomUUID() + fileExtension;
+        String validatedExtension = validateMultipartAndExtractExt(file, effectiveAllowed, effectiveMaxBytes);
+        String fileName = UUID.randomUUID() + validatedExtension;
 
         Path targetDir;
         if (subFolder != null && !subFolder.isEmpty()) {
             targetDir = resolveSafeDirectory(subFolder);
             Files.createDirectories(targetDir);
+            rejectAnySymlinkAlongPath(this.fileStorageLocation, targetDir);
         } else {
             targetDir = this.fileStorageLocation;
         }
 
-        Path targetLocation = targetDir.resolve(fileName);
-        Files.copy(file.getInputStream(), targetLocation,
-                StandardCopyOption.REPLACE_EXISTING);
+        Path targetLocation = targetDir.resolve(fileName).normalize();
+        if (!targetLocation.startsWith(this.fileStorageLocation)) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Đường dẫn đích không hợp lệ");
+        }
 
-        // Trả relative path (không có "/uploads/" prefix)
-        String relative = this.fileStorageLocation.relativize(targetLocation)
+        Files.copy(file.getInputStream(), targetLocation, StandardCopyOption.REPLACE_EXISTING);
+
+        return this.fileStorageLocation.relativize(targetLocation)
                 .toString().replace("\\", "/");
-        return relative;
     }
 
-    /** Lưu file và trả về đường dẫn đầy đủ với prefix /uploads/. */
     public String storeFileWithPrefix(MultipartFile file, String subFolder) throws IOException {
         String relativePath = storeFile(file, subFolder);
         return relativePath != null ? UPLOADS_PREFIX + relativePath : null;
     }
 
-    /**
-     * Lưu file vào thư mục riêng tư (không truy cập được qua /uploads/**).
-     * Trả về đường dẫn tương đối dưới private-storage/.
-     */
+    public String storeFileWithPrefix(
+            MultipartFile file,
+            String subFolder,
+            Set<String> allowedExtensions,
+            long maxBytes
+    ) throws IOException {
+        String relativePath = storeFile(file, subFolder, allowedExtensions, maxBytes);
+        return relativePath != null ? UPLOADS_PREFIX + relativePath : null;
+    }
+
+    // ============================================================
+    // STORE — PRIVATE STORAGE (private-storage)
+    // ============================================================
+
     public String storePrivateFile(MultipartFile file, String subFolder) throws IOException {
+        return storePrivateFile(file, subFolder, ALLOWED_PRIVATE_EXTENSIONS, DEFAULT_MAX_PRIVATE_BYTES);
+    }
+
+    public String storePrivateFile(
+            MultipartFile file,
+            String subFolder,
+            Set<String> allowedExtensions,
+            long maxBytes
+    ) throws IOException {
         if (file == null || file.isEmpty()) {
             return null;
         }
 
-        String originalFileName = file.getOriginalFilename();
-        String fileExtension = "";
-        if (originalFileName != null && originalFileName.contains(".")) {
-            fileExtension = originalFileName.substring(originalFileName.lastIndexOf("."));
-            if (fileExtension.length() > 10) {
-                fileExtension = "";
-            }
-        }
+        Set<String> effectiveAllowed = (allowedExtensions == null || allowedExtensions.isEmpty())
+                ? ALLOWED_PRIVATE_EXTENSIONS : allowedExtensions;
+        long effectiveMaxBytes = maxBytes > 0 ? maxBytes : DEFAULT_MAX_PRIVATE_BYTES;
 
-        String fileName = UUID.randomUUID() + fileExtension;
+        String validatedExtension = validateMultipartAndExtractExt(file, effectiveAllowed, effectiveMaxBytes);
+        String fileName = UUID.randomUUID() + validatedExtension;
 
         Path targetDir;
         if (subFolder != null && !subFolder.isEmpty()) {
             targetDir = resolveUnder(this.privateStorageLocation, subFolder);
             Files.createDirectories(targetDir);
+            rejectAnySymlinkAlongPath(this.privateStorageLocation, targetDir);
         } else {
             targetDir = this.privateStorageLocation;
         }
@@ -200,9 +354,116 @@ public class FileStorageService {
                 .toString().replace("\\", "/");
     }
 
-    /** Lấy Path của một file riêng tư; throw nếu path traversal. */
+    public String storePrivateBytes(byte[] data, String subFolder, String fileExtension) throws IOException {
+        return storePrivateBytes(data, subFolder, fileExtension, ALLOWED_PRIVATE_EXTENSIONS, DEFAULT_MAX_PRIVATE_BYTES);
+    }
+
+    public String storePrivateBytes(
+            byte[] data,
+            String subFolder,
+            String fileExtension,
+            Set<String> allowedExtensions,
+            long maxBytes
+    ) throws IOException {
+        if (data == null || data.length == 0) {
+            return null;
+        }
+
+        Set<String> effectiveAllowed = (allowedExtensions == null || allowedExtensions.isEmpty())
+                ? ALLOWED_PRIVATE_EXTENSIONS : allowedExtensions;
+        long effectiveMaxBytes = maxBytes > 0 ? maxBytes : DEFAULT_MAX_PRIVATE_BYTES;
+
+        validateBytesPayload(data, effectiveMaxBytes);
+        String normalizedExt = normalizeAndValidateExtension(fileExtension, effectiveAllowed);
+        String fileName = UUID.randomUUID() + normalizedExt;
+
+        Path targetDir;
+        if (subFolder != null && !subFolder.isEmpty()) {
+            targetDir = resolveUnder(this.privateStorageLocation, subFolder);
+            Files.createDirectories(targetDir);
+            rejectAnySymlinkAlongPath(this.privateStorageLocation, targetDir);
+        } else {
+            targetDir = this.privateStorageLocation;
+        }
+
+        Path targetLocation = targetDir.resolve(fileName).normalize();
+        if (!targetLocation.startsWith(this.privateStorageLocation)) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Đường dẫn đích không hợp lệ");
+        }
+
+        Files.write(targetLocation, data);
+        return this.privateStorageLocation.relativize(targetLocation)
+                .toString().replace("\\", "/");
+    }
+
+    // ============================================================
+    // PRIVATE STORAGE OPERATIONS (PATH, RESOURCE, EXISTS, COPY, MOVE, DELETE)
+    // ============================================================
+
     public Path getPrivateFilePath(String relativePath) {
         return resolveUnder(this.privateStorageLocation, relativePath);
+    }
+
+    public Resource loadPrivateAsResource(String relativePath) {
+        Path filePath = getPrivateFilePath(relativePath);
+        return toReadableResource(filePath);
+    }
+
+    public boolean privateFileExists(String relativePath) {
+        try {
+            Path filePath = getPrivateFilePath(relativePath);
+            return Files.exists(filePath) && Files.isRegularFile(filePath) && Files.isReadable(filePath);
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public long getPrivateFileSize(String relativePath) throws IOException {
+        Path filePath = getPrivateFilePath(relativePath);
+        return Files.size(filePath);
+    }
+
+    public String getPrivateMimeType(String relativePath) {
+        try {
+            Path filePath = getPrivateFilePath(relativePath);
+            String probed = Files.probeContentType(filePath);
+            return probed != null ? probed : "application/octet-stream";
+        } catch (IOException e) {
+            return "application/octet-stream";
+        }
+    }
+
+    public String copyPrivateFile(String sourceRelativePath, String targetSubFolder) throws IOException {
+        if (sourceRelativePath == null || sourceRelativePath.isEmpty()) {
+            return null;
+        }
+        Path sourceFile = getPrivateFilePath(sourceRelativePath);
+        if (!Files.exists(sourceFile) || !Files.isRegularFile(sourceFile)) {
+            return null;
+        }
+
+        Path targetDir = (targetSubFolder != null && !targetSubFolder.isEmpty())
+                ? resolveUnder(this.privateStorageLocation, targetSubFolder)
+                : this.privateStorageLocation;
+        Files.createDirectories(targetDir);
+        rejectAnySymlinkAlongPath(this.privateStorageLocation, targetDir);
+
+        Path targetFile = targetDir.resolve(sourceFile.getFileName().toString()).normalize();
+        if (!targetFile.startsWith(this.privateStorageLocation)) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Đường dẫn đích không hợp lệ");
+        }
+
+        Files.copy(sourceFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
+        return this.privateStorageLocation.relativize(targetFile)
+                .toString().replace("\\", "/");
+    }
+
+    public String movePrivateFile(String sourceRelativePath, String targetSubFolder) throws IOException {
+        String copied = copyPrivateFile(sourceRelativePath, targetSubFolder);
+        if (copied != null) {
+            deletePrivateFile(sourceRelativePath);
+        }
+        return copied;
     }
 
     public boolean deletePrivateFile(String relativePath) {
@@ -216,7 +477,6 @@ public class FileStorageService {
         }
     }
 
-    /** Xóa file cũ và lưu file mới. */
     public String replaceFile(MultipartFile newFile, String oldFilePath,
                               String subFolder) throws IOException {
         if (oldFilePath != null && !oldFilePath.isEmpty()) {
@@ -226,14 +486,9 @@ public class FileStorageService {
     }
 
     // ============================================================
-    // DELETE
+    // DELETE — PUBLIC STORAGE
     // ============================================================
 
-    /**
-     * Xóa file.
-     * FIXED: dùng resolveSafePath → chặn traversal.
-     * Trả false nếu path không hợp lệ (giữ behavior cũ của caller).
-     */
     public boolean deleteFile(String filePath) {
         try {
             if (filePath == null || filePath.isEmpty()) {
@@ -246,7 +501,6 @@ public class FileStorageService {
         }
     }
 
-    /** Xóa file an toàn (chỉ xóa nếu là file nội bộ). */
     public boolean deleteFileSafely(String filePath) {
         if (isExternalUrl(filePath)) {
             return false;
@@ -254,10 +508,6 @@ public class FileStorageService {
         return deleteFile(filePath);
     }
 
-    /**
-     * Xóa thư mục và tất cả file bên trong.
-     * FIXED: dùng resolveSafeDirectory.
-     */
     public boolean deleteDirectory(String subFolder) {
         try {
             if (subFolder == null || subFolder.isEmpty()) {
@@ -271,14 +521,15 @@ public class FileStorageService {
             }
 
             if (Files.exists(dirPath)) {
-                Files.walk(dirPath)
-                        .sorted(java.util.Comparator.reverseOrder())
-                        .forEach(path -> {
-                            try {
-                                Files.deleteIfExists(path);
-                            } catch (IOException ignored) {
-                            }
-                        });
+                try (Stream<Path> walkStream = Files.walk(dirPath)) {
+                    walkStream.sorted(Comparator.reverseOrder())
+                            .forEach(path -> {
+                                try {
+                                    Files.deleteIfExists(path);
+                                } catch (IOException ignored) {
+                                }
+                            });
+                }
                 return true;
             }
             return false;
@@ -288,34 +539,40 @@ public class FileStorageService {
     }
 
     // ============================================================
-    // DIRECTORY
+    // DIRECTORY & QUERIES — PUBLIC STORAGE
     // ============================================================
 
-    /**
-     * Tạo thư mục con.
-     * FIXED: dùng resolveSafeDirectory.
-     */
     public Path createDirectory(String subFolder) throws IOException {
         Path dirPath = resolveSafeDirectory(subFolder);
-        return Files.createDirectories(dirPath);
+        Path created = Files.createDirectories(dirPath);
+        rejectAnySymlinkAlongPath(this.fileStorageLocation, created);
+        return created;
     }
 
-    // ============================================================
-    // PATH QUERIES
-    // ============================================================
-
-    /**
-     * Lấy Path từ đường dẫn tương đối.
-     * FIXED: dùng resolveSafePath → throw ErrorHandler nếu traversal.
-     */
     public Path getFilePath(String relativePath) {
         return resolveSafePath(relativePath);
+    }
+
+    public Resource loadAsResource(String relativePath) {
+        Path filePath = getFilePath(relativePath);
+        return toReadableResource(filePath);
+    }
+
+    private Resource toReadableResource(Path filePath) {
+        try {
+            if (!Files.exists(filePath) || !Files.isRegularFile(filePath) || !Files.isReadable(filePath)) {
+                throw new ErrorHandler(HttpStatus.NOT_FOUND, "File không tồn tại hoặc không thể đọc");
+            }
+            return new UrlResource(filePath.toUri());
+        } catch (MalformedURLException e) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Đường dẫn tài nguyên không hợp lệ");
+        }
     }
 
     public boolean fileExists(String relativePath) {
         try {
             Path filePath = getFilePath(relativePath);
-            return Files.exists(filePath) && Files.isReadable(filePath);
+            return Files.exists(filePath) && Files.isRegularFile(filePath) && Files.isReadable(filePath);
         } catch (Exception e) {
             return false;
         }
@@ -329,53 +586,45 @@ public class FileStorageService {
     public String getMimeType(String relativePath) {
         try {
             Path filePath = getFilePath(relativePath);
-            return Files.probeContentType(filePath);
+            String probed = Files.probeContentType(filePath);
+            return probed != null ? probed : "application/octet-stream";
         } catch (IOException e) {
             return "application/octet-stream";
         }
     }
 
     // ============================================================
-    // COPY / MOVE
+    // COPY / MOVE — PUBLIC STORAGE
     // ============================================================
 
-    /**
-     * Copy file từ sourcePath → targetFolder.
-     * FIXED: cả sourcePath và targetFolder đều qua resolveSafe*.
-     */
     public String copyFile(String sourcePath, String targetFolder) throws IOException {
         if (sourcePath == null || sourcePath.isEmpty()) {
             return null;
         }
 
         Path sourceFile = resolveSafePath(sourcePath);
-        if (!Files.exists(sourceFile)) {
+        if (!Files.exists(sourceFile) || !Files.isRegularFile(sourceFile)) {
             return null;
         }
 
         Path targetDir = resolveSafeDirectory(targetFolder);
         Files.createDirectories(targetDir);
+        rejectAnySymlinkAlongPath(this.fileStorageLocation, targetDir);
 
         String fileName = sourceFile.getFileName().toString();
-        Path targetFile = targetDir.resolve(fileName);
+        Path targetFile = targetDir.resolve(fileName).normalize();
 
-        // Defense-in-depth: target cuối cùng vẫn phải trong root
-        if (!targetFile.normalize().startsWith(this.fileStorageLocation)) {
+        if (!targetFile.startsWith(this.fileStorageLocation)) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST,
                     "Đường dẫn đích không hợp lệ");
         }
 
         Files.copy(sourceFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
 
-        String relative = this.fileStorageLocation.relativize(targetFile.normalize())
+        return this.fileStorageLocation.relativize(targetFile)
                 .toString().replace("\\", "/");
-        return relative;
     }
 
-    /**
-     * Move file = copy + delete source.
-     * FIXED: kế thừa safety từ copyFile và deleteFile.
-     */
     public String moveFile(String sourcePath, String targetFolder) throws IOException {
         String newPath = copyFile(sourcePath, targetFolder);
         if (newPath != null) {
@@ -400,7 +649,7 @@ public class FileStorageService {
 
     public String getFileExtension(String fileName) {
         if (fileName == null || !fileName.contains(".")) return "";
-        return fileName.substring(fileName.lastIndexOf(".")).toLowerCase();
+        return fileName.substring(fileName.lastIndexOf(".")).toLowerCase(Locale.ROOT);
     }
 
     public String generateUniqueFileName(String originalFileName) {
@@ -432,10 +681,6 @@ public class FileStorageService {
         return String.format("resources/%d", courseId);
     }
 
-    /**
-     * Lấy tên file từ đường dẫn.
-     * Chỉ dùng để hiển thị, không dùng để resolve path.
-     */
     public String getFileNameFromPath(String filePath) {
         if (filePath == null || filePath.isEmpty()) return null;
         String cleanPath = stripUploadsPrefix(filePath);
@@ -443,10 +688,6 @@ public class FileStorageService {
         return fileName != null ? fileName.toString() : null;
     }
 
-    /**
-     * Lấy thư mục cha từ đường dẫn.
-     * Chỉ dùng để hiển thị.
-     */
     public String getParentFolder(String filePath) {
         if (filePath == null || filePath.isEmpty()) return null;
         String cleanPath = stripUploadsPrefix(filePath);

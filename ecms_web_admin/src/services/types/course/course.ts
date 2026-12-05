@@ -1,14 +1,49 @@
-// src/services/types/course/course.ts
-import type {
-  ClassStatus,
-  CourseStatus,
-  CourseType,
-  LearningMode,
-  ProgressType,
-} from './enums';
-import type { CourseResourceResponse } from './resource';
-import type { SessionResponse } from './session';
+// src/services/types/course.ts
+// ═══════════════════════════════════════════════════════════════
+// ENUMS (match BE — cập nhật theo DB schema + Java enum)
+// ═══════════════════════════════════════════════════════════════
+export type CourseType = 'ONLINE' | 'OFFLINE';
 
+export type CourseStatus =
+  | 'DRAFT'
+  | 'PENDING_REVIEW'
+  | 'PLANNED'
+  | 'PUBLISHED'
+  | 'ONGOING'
+  | 'FINISHED'
+  | 'CANCELLED'
+  | 'ARCHIVED';
+
+export type ClassStatus = 'PLANNED' | 'OPEN' | 'ONGOING' | 'FINISHED' | 'CANCELLED';
+
+export type ProgressType = 'COMPLETION_BASED' | 'SESSION_BASED';
+export type LearningMode = 'AUTONOMOUS' | 'SEQUENTIAL';
+
+export type ResourceType =
+  | 'CHAPTER' | 'LESSON' | 'VIDEO' | 'PDF' | 'SLIDE' | 'AUDIO'
+  | 'QUIZ' | 'ASSIGNMENT' | 'LINK' | 'DOCUMENT' | 'IMAGE';
+export type ResourceStatus = 'DRAFT' | 'PUBLISHED' | 'HIDDEN';
+
+export type QuizCategory = 'OPTIONAL' | 'MANDATORY';
+export type QuizAttemptStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'GRADED' | 'TIMEOUT';
+
+export type SessionStatus =
+  | 'DRAFT'
+  | 'SCHEDULED'
+  | 'ONGOING'
+  | 'COMPLETED'
+  | 'CANCELLED';
+
+export type QuestionType = 'SINGLE_CHOICE' | 'MULTIPLE_CHOICE' | 'TRUE_FALSE' | 'SHORT_ANSWER';
+export type QuestionStatus = 'ACTIVE' | 'INACTIVE';
+
+export type ProgressScope = 'COURSE' | 'RESOURCE' | 'ASSIGNMENT';
+export type ProgressStatus =
+  | 'NOT_STARTED' | 'IN_PROGRESS' | 'COMPLETED' | 'PASSED' | 'FAILED';
+
+// ═══════════════════════════════════════════════════════════════
+// COURSE
+// ═══════════════════════════════════════════════════════════════
 export interface CourseResponse {
   id: number;
   code: string;
@@ -22,11 +57,10 @@ export interface CourseResponse {
   oldPrice?: number;
   isFree: boolean;
   courseType: CourseType;
-  progressType?: ProgressType;        // optional — chỉ có với khóa ONLINE
+  progressType?: ProgressType;
   status: CourseStatus;
   classStatus?: ClassStatus;
 
-  /** Tổng số buổi dự kiến (COURSE OFFLINE) */
   totalSessionsExpected?: number;
 
   learningMode?: LearningMode;
@@ -47,13 +81,14 @@ export interface CourseResponse {
   sessionStartTime?: string;
   sessionEndTime?: string;
   copiedFromCourseId?: number;
-
-  /** Cấu hình chứng chỉ (nếu khóa có cấp chứng chỉ) */
-  certificateTypeId?: number;
-  certificateConfig?: Record<string, unknown>;
-
   createdAt: string;
   updatedAt: string;
+  /** Thang điểm cuối khóa: 100 mặc định, 990 với khóa TOEIC. */
+  maxFinalScore?: number;
+  certificateTypeId?: number | null;
+  certificateTypeCode?: string | null;
+  certificateTypeName?: string | null;
+  certificateConfig?: Record<string, unknown> | null;
 }
 
 export interface CourseDetailResponse extends CourseResponse {
@@ -62,55 +97,275 @@ export interface CourseDetailResponse extends CourseResponse {
   sessions: SessionResponse[];
 }
 
-/**
- * Request tạo khóa học mới — gửi tới `POST /api/courses`.
- *
- * ⚠️ LƯU Ý: KHÔNG chứa `minStudents` / `maxStudents`.
- * Hai field này thuộc `CourseOfflineInfoRequest` và phải gửi qua
- * `PUT /api/courses/{id}/offline-info` (sau khi đã tạo khóa thành công).
- *
- * Form tạo khóa nên dùng `CourseCreateFormState` (bên dưới) để hứng dữ liệu,
- * rồi map sang `CourseCreateRequest` khi submit.
- */
+// ═══════════════════════════════════════════════════════════════
+// RESOURCE
+// ═══════════════════════════════════════════════════════════════
+export interface CourseResourceResponse {
+  id: number;
+  courseId: number;
+  parentId?: number;
+  resourceType: ResourceType;
+  title: string;
+  description?: string;
+  orderIndex: number;
+  isRequired: boolean;
+  isFreePreview: boolean;
+  duration?: number;
+  content?: string;
+  thumbnailUrl?: string;
+  fileName?: string;
+  fileUrl?: string;
+  fileSize?: number;
+  fileFormat?: string;
+  mimeType?: string;
+  maxAttempts?: number;
+  passingScore?: number;
+  timeLimit?: number;
+  points?: number;
+  status: ResourceStatus;
+  availableFrom?: string;
+  availableUntil?: string;
+  quizCategory?: QuizCategory;
+  hashtagFilter?: string;
+  totalQuestions?: number;
+  shuffleQuestions?: boolean;
+  children?: CourseResourceResponse[];
+  createdAt: string;
+  updatedAt: string;
+  detachParent?: boolean;
+}
+
+export interface ResourceTreeResponse {
+  id: number;
+  resourceType: ResourceType;
+  title: string;
+  orderIndex: number;
+  isRequired: boolean;
+  isFreePreview: boolean;
+  duration?: number;
+  fileUrl?: string;
+  status: ResourceStatus;
+  quizCategory?: QuizCategory;
+  passingScore?: number;
+  maxAttempts?: number;
+  hashtagFilter?: string;
+  children?: ResourceTreeResponse[];
+}
+
+// ═══════════════════════════════════════════════════════════════
+// SESSION — 3 cột GV + effective
+// ═══════════════════════════════════════════════════════════════
+export interface SessionResponse {
+  id: number;
+  courseId: number;
+  sessionNumber: number;
+  title: string;
+  description?: string;
+  startTime: string;
+  endTime: string;
+  sessionDate: string;
+  teacherId?: number;
+  teacherName?: string;
+  substituteTeacherId?: number;
+  substituteTeacherName?: string;
+  assistantId?: number;
+  assistantName?: string;
+  roomId?: number;
+  roomName?: string;
+  effectiveTeacherId?: number;
+  effectiveTeacherName?: string;
+  effectiveRoomId?: number;
+  effectiveRoomName?: string;
+  status: SessionStatus;
+  cancelReason?: string;
+  note?: string;
+  rescheduledFromId?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface SessionGenerationResult {
+  courseId: number;
+  totalDates: number;
+  generated: number;
+  skipped: Array<{ date: string; reason: string }>;
+  message: string;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// QUESTION
+// ═══════════════════════════════════════════════════════════════
+export interface QuestionResponse {
+  id: number;
+  courseId: number;
+  lessonId?: number;
+  lessonTitle?: string;
+  questionType: QuestionType;
+  content: string;
+  options?: string[];
+  correctAnswer?: string[];
+  explanation?: string;
+  hashtag?: string;
+  points: number;
+  orderIndex: number;
+  status: QuestionStatus;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// CATEGORY / ROOM
+// ═══════════════════════════════════════════════════════════════
+export interface CategoryResponse {
+  id: number;
+  name: string;
+  slug: string;
+  description?: string;
+  parentId?: number;
+  parentName?: string;
+  isActive: boolean;
+  childCount: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface CategoryCreateRequest {
+  name: string;
+  slug?: string;
+  description?: string;
+  parentId?: number;
+}
+
+export interface CategoryUpdateRequest {
+  name?: string;
+  slug?: string;
+  description?: string;
+  parentId?: number;
+  isActive?: boolean;
+}
+
+export interface RoomResponse {
+  id: number;
+  code?: string;
+  name: string;
+  capacity?: number;
+  location?: string;
+  isActive: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// QUIZ
+// ═══════════════════════════════════════════════════════════════
+export interface QuizResponse {
+  id: number;
+  courseId: number;
+  title: string;
+  quizType: QuizCategory;
+  passingScore?: number;
+  maxAttempts?: number;
+  timeLimit?: number;
+  shuffleQuestions?: boolean;
+  totalQuestions?: number;
+  hashtagFilter?: string;
+  availableFrom?: string;
+  availableUntil?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface QuizQuestionView {
+  id: number;
+  content: string;
+  questionType: QuestionType;
+  options?: string[];
+  points?: number;
+  orderIndex?: number;
+  correctAnswer?: string[] | null;
+  explanation?: string | null;
+}
+
+export interface QuizDetailResponse extends QuizResponse {
+  questions: QuizQuestionView[];
+}
+
+export interface QuizAttemptResponse {
+  id: number;
+  accountId: number;
+  courseId: number;
+  resourceId: number;
+  attemptNumber: number;
+  questionIds?: number[];
+  score?: number;
+  maxScore?: number;
+  passingScore?: number;
+  isPassed?: boolean;
+  status: QuizAttemptStatus;
+  startedAt: string;
+  submittedAt?: string;
+  timeSpent?: number;
+  questions?: QuizQuestionView[];
+  answers?: Record<string, unknown>;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PROGRESS
+// ═══════════════════════════════════════════════════════════════
+export interface ProgressResponse {
+  id: number;
+  accountId: number;
+  courseId: number;
+  courseTitle?: string;
+  progressType: ProgressScope;
+  referenceId?: number;
+  referenceType?: string;
+  status: ProgressStatus;
+  progressPercentage: number;
+  totalTimeSpent?: number;
+  score?: number;
+  maxScore?: number;
+  isPassed?: boolean;
+  attempts?: number;
+  notes?: string;
+  totalItems?: number;
+  completedItems?: number;
+  weightedScore?: number;
+  totalWeightPercent?: number;
+  lastAccessedAt?: string;
+  startedAt?: string;
+  completedAt?: string;
+  hasUncompletedNewContent?: boolean;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// REQUEST PAYLOADS
+// ═══════════════════════════════════════════════════════════════
 export interface CourseCreateRequest {
   title: string;
   shortDescription?: string;
   description?: string;
   thumbnailUrl?: string;
   outcomes?: string[];
-  price: number;                       // >= 0
-  oldPrice?: number;                   // >= 0
+  price: number;
+  oldPrice?: number;
   isFree?: boolean;
-  courseType: CourseType;              // ONLINE | OFFLINE
+  courseType: CourseType;
   categoryId?: number;
   teacherId?: number;
   roomId?: number;
-  learningMode?: LearningMode;         // AUTONOMOUS | SEQUENTIAL
+  learningMode?: LearningMode;
   allowedRoomIds?: number[];
-  totalSessionsExpected?: number;      // >= 0
-  certificateTypeId?: number;
-  certificateConfig?: Record<string, unknown>;
+  totalSessionsExpected?: number;
+  certificateTypeId?: number | null;
+  certificateConfig?: Record<string, unknown> | null;
 }
 
-/**
- * Form state khi user điền form "Tạo khóa học".
- *
- * Chứa thêm `minStudents` / `maxStudents` để user nhập trên CÙNG form.
- * Khi submit: tách ra 2 bước —
- *   1. POST /api/courses                       (bỏ min/max)
- *   2. PUT  /api/courses/{id}/offline-info     (chỉ gửi min/max nếu OFFLINE)
- */
 export interface CourseCreateFormState extends CourseCreateRequest {
-  minStudents?: number;   // >= 1 nếu có
-  maxStudents?: number;   // >= 1 nếu có
+  minStudents?: number;
+  maxStudents?: number;
 }
 
-/**
- * Request cập nhật khóa học — gửi tới `PUT /api/courses/{id}`.
- *
- * ⚠️ Tương tự Create: KHÔNG chứa `minStudents` / `maxStudents`.
- * Dùng `PUT /api/courses/{id}/offline-info` để cập nhật 2 field đó.
- */
 export interface CourseUpdateRequest {
   title?: string;
   shortDescription?: string;
@@ -125,37 +380,110 @@ export interface CourseUpdateRequest {
   learningMode?: LearningMode;
   allowedRoomIds?: number[];
   totalSessionsExpected?: number;
-  certificateTypeId?: number;
-  certificateConfig?: Record<string, unknown>;
-  
+  certificateTypeId?: number | null;
+  certificateConfig?: Record<string, unknown> | null;
 }
 
-/**
- * Request cập nhật riêng thông tin lớp Offline — gửi tới
- * `PUT /api/courses/{id}/offline-info`.
- *
- * Toàn bộ field đều optional để hỗ trợ partial update.
- * ⚠️ Nếu gửi `minStudents` / `maxStudents` thì phải >= 1 (backend validate).
- */
 export interface CourseOfflineInfoRequest {
-  minStudents?: number;        // >= 1 nếu có
-  maxStudents?: number;        // >= 1 nếu có
-  startDate?: string;          // yyyy-MM-dd
-  endDate?: string;            // yyyy-MM-dd
-  scheduleDays?: number[];     // 0..6 (Mon..Sun tùy backend convention)
-  sessionStartTime?: string;   // HH:mm:ss
-  sessionEndTime?: string;     // HH:mm:ss
+  minStudents?: number;
+  maxStudents?: number;
+  startDate?: string;
+  endDate?: string;
+  scheduleDays?: number[];
+  sessionStartTime?: string;
+  sessionEndTime?: string;
   teacherId?: number;
   roomId?: number;
 }
 
 export interface CourseReviewRequest {
   approved: boolean;
-  rejectReason?: string;       // chỉ dùng khi approved = false
+  rejectReason?: string;
 }
 
 export interface CourseCopyRequest {
   newTitle: string;
   newDisplayCode: string;
   resetPrice?: boolean;
+}
+
+export interface ResourceCreateRequest {
+  resourceType: ResourceType;
+  parentId?: number;
+  title: string;
+  description?: string;
+  orderIndex?: number;
+  isRequired?: boolean;
+  isFreePreview?: boolean;
+  duration?: number;
+  content?: string;
+  thumbnailUrl?: string;
+  fileName?: string;
+  fileUrl?: string;
+  fileSize?: number;
+  fileFormat?: string;
+  mimeType?: string;
+  maxAttempts?: number;
+  passingScore?: number;
+  timeLimit?: number;
+  points?: number;
+  deadline?: string;
+  settings?: Record<string, unknown>;
+  status?: ResourceStatus;
+  availableFrom?: string;
+  availableUntil?: string;
+  quizCategory?: QuizCategory;
+  hashtagFilter?: string;
+  totalQuestions?: number;
+  shuffleQuestions?: boolean;
+}
+
+export type ResourceUpdateRequest = Partial<ResourceCreateRequest>;
+
+export interface SessionCreateRequest {
+  title: string;
+  description?: string;
+  startTime: string;
+  endTime: string;
+  teacherId?: number;
+  substituteTeacherId?: number;
+  assistantId?: number;
+  roomId?: number;
+  note?: string;
+}
+
+export interface SessionCancelRequest {
+  reason: string;
+}
+
+export interface QuestionCreateRequest {
+  lessonId?: number;
+  questionType: QuestionType;
+  content: string;
+  options?: string[];
+  correctAnswer?: string[];
+  explanation?: string;
+  hashtag?: string;
+  points?: number;
+  orderIndex?: number;
+  status?: QuestionStatus;
+}
+
+export interface QuizCreateRequest {
+  title: string;
+  quizType?: QuizCategory;
+  passingScore?: number;
+  maxAttempts?: number;
+  timeLimit?: number;
+  shuffleQuestions?: boolean;
+  totalQuestions?: number;
+  hashtagFilter?: string;
+  availableFrom?: string;
+  availableUntil?: string;
+  parentId?: number;
+}
+
+export interface QuizSubmitRequest {
+  attemptId: number;
+  answers: string;
 }
