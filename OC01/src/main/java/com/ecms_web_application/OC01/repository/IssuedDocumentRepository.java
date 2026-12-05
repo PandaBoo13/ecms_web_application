@@ -17,7 +17,7 @@ public interface IssuedDocumentRepository extends IRepository<IssuedDocument, Lo
 
     Optional<IssuedDocument> findFirstByEnrollmentIdAndDocumentKindAndStatusInOrderByCreatedAtDesc(
             Long enrollmentId, String documentKind, Collection<String> statuses);
-
+    List<IssuedDocument> findByStudentId(Long studentId);
     List<IssuedDocument> findByEnrollmentIdOrderByCreatedAtDesc(Long enrollmentId);
     List<IssuedDocument> findByStudentIdAndStatusInOrderByIssuedAtDesc(Long studentId, Collection<String> statuses);
     List<IssuedDocument> findByStudentIdOrderByCreatedAtDesc(Long studentId);

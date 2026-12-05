@@ -6,6 +6,7 @@ import com.ecms_web_application.OC01.dto.request.certificate.SubmitDocumentAppro
 import com.ecms_web_application.OC01.dto.request.certificate.UpdateDraftDocumentRequest;
 import com.ecms_web_application.OC01.dto.response.certificate.DocumentVerificationResponse;
 import com.ecms_web_application.OC01.dto.response.certificate.IssuedDocumentResponse;
+import com.ecms_web_application.OC01.dto.response.certificate.ScoreImportResult;
 import com.ecms_web_application.OC01.dto.response.request.RequestDetailResponse;
 import com.ecms_web_application.OC01.service.IssuedDocumentService;
 import jakarta.validation.Valid;
@@ -17,6 +18,7 @@ import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -29,7 +31,7 @@ public class IssuedDocumentController {
 
     /** 1. Tạo bản nháp bảng điểm / chứng chỉ (status = DRAFT) để nhập điểm trước khi xuất */
     @PostMapping("/draft")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
     public ResponseEntity<IssuedDocumentResponse> createDraft(
             @Valid @RequestBody IssueDocumentRequest request) {
         return ResponseEntity.status(HttpStatus.CREATED)
@@ -38,7 +40,7 @@ public class IssuedDocumentController {
 
     /** 2. Cập nhật điểm số / xếp loại trên bản nháp (DRAFT) */
     @PutMapping("/{id}/draft")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
     public ResponseEntity<IssuedDocumentResponse> updateDraft(
             @PathVariable Long id,
             @RequestBody UpdateDraftDocumentRequest request) {
@@ -47,7 +49,7 @@ public class IssuedDocumentController {
 
     /** 3. Xóa bản nháp (DRAFT) */
     @DeleteMapping("/{id}/draft")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
     public ResponseEntity<Void> deleteDraft(@PathVariable Long id) {
         issuedDocumentService.deleteDraft(id);
         return ResponseEntity.noContent().build();
@@ -55,7 +57,7 @@ public class IssuedDocumentController {
 
     /** 4. Gửi yêu cầu phê duyệt sang module Request (DRAFT -> PENDING_APPROVAL) */
     @PostMapping("/{id}/submit-approval")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
     public ResponseEntity<RequestDetailResponse> submitForApproval(
             @PathVariable Long id,
             @RequestBody(required = false) SubmitDocumentApprovalRequest request) {
@@ -81,7 +83,7 @@ public class IssuedDocumentController {
 
     /** 7. Tạo nháp hoặc cấp hàng loạt cho toàn bộ học viên đã COMPLETED của 1 khóa học */
     @PostMapping("/courses/{courseId}/issue-bulk")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
     public ResponseEntity<List<IssuedDocumentResponse>> issueBulkForCourse(
             @PathVariable Long courseId,
             @RequestParam(required = false) String documentKind,
@@ -99,6 +101,28 @@ public class IssuedDocumentController {
         return ResponseEntity.ok(issuedDocumentService.revokeDocument(id, request));
     }
 
+    /** 9. Tải file Excel mẫu nhập điểm chứng chỉ theo quy ước của khóa học */
+    @GetMapping("/courses/{courseId}/score-template")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
+    public ResponseEntity<byte[]> downloadCourseScoreTemplate(@PathVariable Long courseId) {
+        byte[] bytes = issuedDocumentService.generateCourseScoreTemplate(courseId);
+        return ResponseEntity.ok()
+                .header(HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"course-" + courseId + "-certificate-scores-template.xlsx\"")
+                .contentType(MediaType.parseMediaType(
+                        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
+                .body(bytes);
+    }
+
+    /** 10. Import bảng điểm chứng chỉ hàng loạt từ file Excel (.xlsx) vào bản nháp DRAFT */
+    @PostMapping(value = "/courses/{courseId}/import-scores", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
+    public ResponseEntity<ScoreImportResult> importCourseScores(
+            @PathVariable Long courseId,
+            @RequestPart("file") MultipartFile file) {
+        return ResponseEntity.ok(issuedDocumentService.importCourseScoresFromExcel(courseId, file));
+    }
+
     /** Xem chi tiết 1 văn bằng */
     @GetMapping("/{id}")
     public ResponseEntity<IssuedDocumentResponse> getById(@PathVariable Long id) {
@@ -107,7 +131,7 @@ public class IssuedDocumentController {
 
     /** Danh sách văn bằng (kể cả DRAFT/PENDING_APPROVAL) trong 1 khóa học */
     @GetMapping("/courses/{courseId}")
-    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'TEACHER')")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
     public ResponseEntity<List<IssuedDocumentResponse>> getByCourse(
             @PathVariable Long courseId,
             @RequestParam(required = false) String documentKind,

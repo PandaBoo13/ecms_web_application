@@ -9,6 +9,7 @@ import com.ecms_web_application.OC01.dto.request.certificate.UpdateDraftDocument
 import com.ecms_web_application.OC01.dto.request.request.RequestCreateRequest;
 import com.ecms_web_application.OC01.dto.response.certificate.DocumentVerificationResponse;
 import com.ecms_web_application.OC01.dto.response.certificate.IssuedDocumentResponse;
+import com.ecms_web_application.OC01.dto.response.certificate.ScoreImportResult;
 import com.ecms_web_application.OC01.dto.response.request.RequestDetailResponse;
 import com.ecms_web_application.OC01.entity.Enrollment;
 import com.ecms_web_application.OC01.entity.Student;
@@ -27,6 +28,8 @@ import com.ecms_web_application.OC01.service.request.RequestService;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.apache.poi.ss.usermodel.*;
+import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Lazy;
 import org.springframework.core.io.Resource;
@@ -34,7 +37,11 @@ import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
+import org.springframework.web.multipart.MultipartFile;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -42,6 +49,8 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.*;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 @Service
 @Slf4j
@@ -922,5 +931,412 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
 
     private String str(Object o) {
         return o == null ? null : String.valueOf(o);
+    }
+
+
+    // ============================================================
+    // 11. EXPORT & IMPORT EXCEL BẢNG ĐIỂM CHỨNG CHỈ THEO KHÓA HỌC
+    // ============================================================
+    private static final Set<String> VALID_CEFR_LEVELS = Set.of("A1", "A2", "B1", "B2", "C1", "C2");
+    private static final Set<String> VALID_OVERALL_RESULTS = Set.of("PASSED", "FAILED", "DISTINCTION", "MERIT");
+
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] generateCourseScoreTemplate(Long courseId) {
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+
+        CertificateType certType = course.getCertificateTypeId() != null
+                ? certificateTypeRepository.findById(course.getCertificateTypeId()).orElse(null)
+                : null;
+        CertificateScoreRuleHelper.ScoreRule rule =
+                CertificateScoreRuleHelper.getRule(certType != null ? certType.getCode() : null);
+
+        List<Enrollment> enrollments = enrollmentRepository.findByCourseIdOrderByEnrolledAtAscIdAsc(courseId)
+                .stream()
+                .filter(e -> e.getStatus() == EnrollmentStatus.ACTIVE || e.getStatus() == EnrollmentStatus.COMPLETED)
+                .toList();
+
+        // Map sẵn bản nháp / văn bằng hiện có theo enrollmentId
+        Map<Long, IssuedDocument> existingDocMap = new HashMap<>();
+        for (IssuedDocument doc : issuedDocumentRepository.findByCourseIdOrderByCreatedAtDesc(courseId)) {
+            existingDocMap.putIfAbsent(doc.getEnrollmentId(), doc);
+        }
+
+        // Batch load thông tin học viên tránh N+1 query
+        Set<Long> studentIds = enrollments.stream()
+                .map(Enrollment::getStudentId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, Student> studentMap = studentRepository.findAllById(studentIds).stream()
+                .collect(Collectors.toMap(Student::getId, Function.identity()));
+
+        try (Workbook workbook = new XSSFWorkbook(); ByteArrayOutputStream out = new ByteArrayOutputStream()) {
+            Sheet sheet = workbook.createSheet("BangDiem");
+
+            List<String> headers = new ArrayList<>(List.of("enrollmentId", "studentCode", "studentName"));
+            if (rule != null) {
+                rule.columns().forEach(c -> headers.add(c.key()));
+            } else {
+                headers.add("finalScore");
+            }
+            headers.add("cefrLevel");
+            headers.add("overallResult");
+
+            CellStyle headerStyle = workbook.createCellStyle();
+            Font headerFont = workbook.createFont();
+            headerFont.setBold(true);
+            headerStyle.setFont(headerFont);
+
+            Row headerRow = sheet.createRow(0);
+            for (int i = 0; i < headers.size(); i++) {
+                Cell cell = headerRow.createCell(i);
+                cell.setCellValue(headers.get(i));
+                cell.setCellStyle(headerStyle);
+            }
+
+            int rowIdx = 1;
+            for (Enrollment enr : enrollments) {
+                Student st = studentMap.get(enr.getStudentId());
+                IssuedDocument existingDoc = existingDocMap.get(enr.getId());
+                Map<String, Object> savedScores = (existingDoc != null && existingDoc.getScores() != null)
+                        ? existingDoc.getScores()
+                        : Map.of();
+
+                Row row = sheet.createRow(rowIdx++);
+                row.createCell(0).setCellValue(enr.getId());
+                row.createCell(1).setCellValue(st != null && st.getStudentCode() != null ? st.getStudentCode() : "");
+                row.createCell(2).setCellValue(st != null && st.getFullName() != null ? st.getFullName() : "");
+
+                int colCursor = 3;
+                if (rule != null) {
+                    for (CertificateScoreRuleHelper.ColumnRule colRule : rule.columns()) {
+                        Object val = savedScores.get(colRule.key());
+                        if (val instanceof Number num) {
+                            row.createCell(colCursor).setCellValue(num.doubleValue());
+                        } else if ("final".equals(colRule.key()) && enr.getFinalScore() != null) {
+                            row.createCell(colCursor).setCellValue(enr.getFinalScore().doubleValue());
+                        }
+                        colCursor++;
+                    }
+                } else {
+                    Object val = savedScores.get("finalScore");
+                    if (val instanceof Number num) {
+                        row.createCell(colCursor).setCellValue(num.doubleValue());
+                    } else if (enr.getFinalScore() != null) {
+                        row.createCell(colCursor).setCellValue(enr.getFinalScore().doubleValue());
+                    }
+                    colCursor++;
+                }
+
+                row.createCell(colCursor++).setCellValue(
+                        existingDoc != null && existingDoc.getCefrLevel() != null ? existingDoc.getCefrLevel() : "");
+                row.createCell(colCursor).setCellValue(
+                        existingDoc != null && existingDoc.getOverallResult() != null
+                                ? existingDoc.getOverallResult()
+                                : (enr.getCompletionResult() != null ? enr.getCompletionResult().name() : ""));
+            }
+
+            for (int i = 0; i < headers.size(); i++) {
+                sheet.autoSizeColumn(i);
+            }
+
+            // Sheet 2: Hướng dẫn thang điểm
+            Sheet guideSheet = workbook.createSheet("HuongDanNhap");
+            Row gHead = guideSheet.createRow(0);
+            gHead.createCell(0).setCellValue("Cột dữ liệu");
+            gHead.createCell(1).setCellValue("Quy tắc & Thang điểm áp dụng");
+            gHead.getCell(0).setCellStyle(headerStyle);
+            gHead.getCell(1).setCellStyle(headerStyle);
+
+            int gIdx = 1;
+            Row rType = guideSheet.createRow(gIdx++);
+            rType.createCell(0).setCellValue("Loại chứng chỉ");
+            rType.createCell(1).setCellValue(rule != null
+                    ? rule.name() + " (" + rule.code() + ")"
+                    : "Chứng nhận tự do (Chưa gắn loại chứng chỉ chuẩn)");
+
+            if (rule != null) {
+                for (CertificateScoreRuleHelper.ColumnRule c : rule.columns()) {
+                    Row r = guideSheet.createRow(gIdx++);
+                    r.createCell(0).setCellValue(c.key());
+                    r.createCell(1).setCellValue(String.format("%s: Từ %.1f đến %.1f (bước %.1f%s)",
+                            c.label(), c.min(), c.max(), c.step(), c.optional() ? ", tùy chọn" : ", bắt buộc"));
+                }
+                Row rTotal = guideSheet.createRow(gIdx++);
+                rTotal.createCell(0).setCellValue(rule.totalKey());
+                rTotal.createCell(1).setCellValue(rule.totalLabel() + " sẽ được hệ thống tự động tính khi import.");
+            } else {
+                Row rDefault = guideSheet.createRow(gIdx++);
+                rDefault.createCell(0).setCellValue("finalScore");
+                rDefault.createCell(1).setCellValue("Điểm tổng kết khóa học (số >= 0).");
+            }
+
+            Row rCefr = guideSheet.createRow(gIdx++);
+            rCefr.createCell(0).setCellValue("cefrLevel");
+            rCefr.createCell(1).setCellValue("Tùy chọn: A1, A2, B1, B2, C1, C2 (để trống hệ thống tự quy đổi nếu có cấu hình).");
+
+            Row rResult = guideSheet.createRow(gIdx);
+            rResult.createCell(0).setCellValue("overallResult");
+            rResult.createCell(1).setCellValue("Tùy chọn: PASSED, FAILED, DISTINCTION, MERIT.");
+
+            guideSheet.autoSizeColumn(0);
+            guideSheet.autoSizeColumn(1);
+
+            workbook.write(out);
+            return out.toByteArray();
+        } catch (IOException e) {
+            throw new ErrorHandler(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo file mẫu Excel bảng điểm");
+        }
+    }
+
+    @Override
+    @Transactional
+    public ScoreImportResult importCourseScoresFromExcel(Long courseId, MultipartFile file) {
+        if (file == null || file.isEmpty()) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng chọn file Excel (.xlsx)");
+        }
+        String filename = file.getOriginalFilename();
+        if (filename == null || !filename.toLowerCase(Locale.ROOT).endsWith(".xlsx")) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ định dạng file .xlsx");
+        }
+
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+
+        String kind = resolveDocumentKind(null, course);
+        CertificateType certType = resolveCertificateType(course, kind);
+        CertificateScoreRuleHelper.ScoreRule rule =
+                CertificateScoreRuleHelper.getRule(certType != null ? certType.getCode() : null);
+
+        List<Enrollment> courseEnrollments = enrollmentRepository.findByCourseIdOrderByEnrolledAtAscIdAsc(courseId);
+        Map<Long, Enrollment> enrollmentMap = courseEnrollments.stream()
+                .collect(Collectors.toMap(Enrollment::getId, Function.identity()));
+
+        Set<Long> studentIds = courseEnrollments.stream()
+                .map(Enrollment::getStudentId)
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+        Map<Long, Student> studentMap = studentRepository.findAllById(studentIds).stream()
+                .collect(Collectors.toMap(Student::getId, Function.identity()));
+
+        Map<Long, IssuedDocument> existingDocMap = new HashMap<>();
+        for (IssuedDocument doc : issuedDocumentRepository.findByCourseIdOrderByCreatedAtDesc(courseId)) {
+            if (kind.equalsIgnoreCase(doc.getDocumentKind())) {
+                existingDocMap.putIfAbsent(doc.getEnrollmentId(), doc);
+            }
+        }
+
+        Long actorId = SecurityUtils.getCurrentAccountId();
+        DataFormatter formatter = new DataFormatter();
+        List<IssuedDocument> toSave = new ArrayList<>();
+        List<ScoreImportResult.RowError> errors = new ArrayList<>();
+        Set<Long> processedEnrollmentIds = new HashSet<>();
+        int totalRows = 0;
+
+        try (InputStream is = file.getInputStream(); Workbook workbook = new XSSFWorkbook(is)) {
+            Sheet sheet = workbook.getSheetAt(0);
+            Row headerRow = sheet.getRow(0);
+            if (headerRow == null) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST, "File Excel thiếu dòng tiêu đề (header)");
+            }
+
+            Map<String, Integer> colIndexMap = new LinkedHashMap<>();
+            for (int c = 0; c < headerRow.getLastCellNum(); c++) {
+                String h = formatter.formatCellValue(headerRow.getCell(c)).trim();
+                if (!h.isEmpty()) {
+                    colIndexMap.put(h, c);
+                }
+            }
+            if (!colIndexMap.containsKey("enrollmentId")) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST, "File Excel thiếu cột bắt buộc: enrollmentId");
+            }
+
+            Set<String> reservedCols = Set.of("enrollmentId", "studentCode", "studentName", "cefrLevel", "overallResult");
+
+            for (int i = 1; i <= sheet.getLastRowNum(); i++) {
+                Row row = sheet.getRow(i);
+                if (row == null || isScoreRowEmpty(row, headerRow.getLastCellNum(), formatter)) continue;
+
+                totalRows++;
+                int excelRow = i + 1;
+                String rawEnrId = readCell(row, colIndexMap.get("enrollmentId"), formatter);
+                String studentNameCell = readCell(row, colIndexMap.get("studentName"), formatter);
+
+                Long enrollmentId;
+                try {
+                    enrollmentId = Long.parseLong(rawEnrId);
+                } catch (NumberFormatException ex) {
+                    errors.add(new ScoreImportResult.RowError(excelRow, null, studentNameCell,
+                            "Mã ghi danh (enrollmentId) không hợp lệ: " + rawEnrId));
+                    continue;
+                }
+
+                if (!processedEnrollmentIds.add(enrollmentId)) {
+                    errors.add(new ScoreImportResult.RowError(excelRow, enrollmentId, studentNameCell,
+                            "Trùng lặp enrollmentId #" + enrollmentId + " trong file Excel"));
+                    continue;
+                }
+
+                Enrollment enrollment = enrollmentMap.get(enrollmentId);
+                if (enrollment == null) {
+                    errors.add(new ScoreImportResult.RowError(excelRow, enrollmentId, studentNameCell,
+                            "Ghi danh #" + enrollmentId + " không thuộc khóa học này"));
+                    continue;
+                }
+                if (enrollment.getStatus() != EnrollmentStatus.ACTIVE && enrollment.getStatus() != EnrollmentStatus.COMPLETED) {
+                    errors.add(new ScoreImportResult.RowError(excelRow, enrollmentId, studentNameCell,
+                            "Học viên đang ở trạng thái " + enrollment.getStatus() + ", không thể nhập điểm"));
+                    continue;
+                }
+
+                Student student = studentMap.get(enrollment.getStudentId());
+                if (student == null) {
+                    errors.add(new ScoreImportResult.RowError(excelRow, enrollmentId, studentNameCell,
+                            "Không tìm thấy hồ sơ học viên gắn với ghi danh #" + enrollmentId));
+                    continue;
+                }
+                String resolvedStudentName = StringUtils.hasText(student.getFullName())
+                        ? student.getFullName() : studentNameCell;
+
+                IssuedDocument existingDoc = existingDocMap.get(enrollmentId);
+                if (existingDoc != null && !"DRAFT".equalsIgnoreCase(existingDoc.getStatus())) {
+                    errors.add(new ScoreImportResult.RowError(excelRow, enrollmentId, resolvedStudentName,
+                            "Văn bằng #" + existingDoc.getDocumentNo() + " đang ở trạng thái " + existingDoc.getStatus() + ", không thể ghi đè"));
+                    continue;
+                }
+
+                List<String> rowIssues = new ArrayList<>();
+                Map<String, Object> parsedScores = new LinkedHashMap<>();
+
+                if (rule != null) {
+                    for (CertificateScoreRuleHelper.ColumnRule colRule : rule.columns()) {
+                        Integer idx = colIndexMap.get(colRule.key());
+                        String cellVal = idx != null ? readCell(row, idx, formatter) : "";
+                        if (cellVal.isEmpty()) {
+                            if (!colRule.optional()) {
+                                rowIssues.add("Thiếu điểm cột " + colRule.label() + " (" + colRule.key() + ")");
+                            }
+                            continue;
+                        }
+                        try {
+                            double num = Double.parseDouble(cellVal);
+                            if (num < colRule.min() || num > colRule.max()) {
+                                rowIssues.add(String.format("Điểm %s phải trong khoảng %.1f - %.1f",
+                                        colRule.label(), colRule.min(), colRule.max()));
+                            } else {
+                                parsedScores.put(colRule.key(), num);
+                            }
+                        } catch (NumberFormatException e) {
+                            rowIssues.add("Điểm " + colRule.label() + " phải là số: " + cellVal);
+                        }
+                    }
+
+                    if (rowIssues.isEmpty()) {
+                        Double calculatedTotal = CertificateScoreRuleHelper.calculateTotal(rule, parsedScores);
+                        if (calculatedTotal != null) {
+                            parsedScores.put(rule.totalKey(), calculatedTotal);
+                        }
+                    }
+                } else {
+                    for (Map.Entry<String, Integer> entry : colIndexMap.entrySet()) {
+                        if (reservedCols.contains(entry.getKey())) continue;
+                        String cellVal = readCell(row, entry.getValue(), formatter);
+                        if (cellVal.isEmpty()) continue;
+                        try {
+                            double num = Double.parseDouble(cellVal);
+                            if (num < 0) {
+                                rowIssues.add("Điểm cột " + entry.getKey() + " không được âm");
+                            } else {
+                                parsedScores.put(entry.getKey(), num);
+                            }
+                        } catch (NumberFormatException e) {
+                            rowIssues.add("Điểm cột " + entry.getKey() + " phải là số: " + cellVal);
+                        }
+                    }
+                    if (parsedScores.isEmpty()) {
+                        rowIssues.add("Chưa nhập cột điểm nào cho học viên này");
+                    }
+                }
+
+                String cefrRaw = readCell(row, colIndexMap.get("cefrLevel"), formatter).toUpperCase(Locale.ROOT);
+                if (!cefrRaw.isEmpty() && !VALID_CEFR_LEVELS.contains(cefrRaw)) {
+                    rowIssues.add("Mức CEFR không hợp lệ: " + cefrRaw + " (chỉ nhận A1-C2)");
+                }
+
+                String resultRaw = readCell(row, colIndexMap.get("overallResult"), formatter).toUpperCase(Locale.ROOT);
+                if (!resultRaw.isEmpty() && !VALID_OVERALL_RESULTS.contains(resultRaw)) {
+                    rowIssues.add("Kết quả xếp loại không hợp lệ: " + resultRaw);
+                }
+
+                if (!rowIssues.isEmpty()) {
+                    errors.add(new ScoreImportResult.RowError(
+                            excelRow, enrollmentId, resolvedStudentName, String.join("; ", rowIssues)));
+                    continue;
+                }
+
+                Map<String, Object> finalScores = buildScores(parsedScores, enrollment);
+                String resolvedCefr = !cefrRaw.isEmpty()
+                        ? cefrRaw
+                        : resolveCefrLevel(certType, finalScores);
+                String resolvedResult = !resultRaw.isEmpty()
+                        ? resultRaw
+                        : resolveOverallResult(enrollment, course, finalScores);
+
+                if (existingDoc != null) {
+                    existingDoc.setScores(finalScores);
+                    existingDoc.setCefrLevel(resolvedCefr);
+                    existingDoc.setOverallResult(resolvedResult);
+                    toSave.add(existingDoc);
+                } else {
+                    LocalDateTime now = LocalDateTime.now();
+                    IssuedDocument doc = new IssuedDocument();
+                    doc.setDocumentKind(kind);
+                    doc.setDocumentNo(generateUniqueDocumentNo(kind, certType));
+                    doc.setCertificateTypeId(certType != null ? certType.getId() : null);
+                    doc.setStudentId(student.getId());
+                    doc.setEnrollmentId(enrollment.getId());
+                    doc.setCourseId(course.getId());
+                    doc.setIssuedAt(now);
+                    doc.setIssuedBy(actorId);
+                    doc.setStatus("DRAFT");
+                    doc.setVerificationCode(generateUniqueVerificationCode());
+                    doc.setVerificationHash("DRAFT_PENDING_HASH");
+                    doc.setSnapshotData(buildSnapshotData(student, course, enrollment, certType, now, null));
+                    doc.setScores(finalScores);
+                    doc.setCefrLevel(resolvedCefr);
+                    doc.setOverallResult(resolvedResult);
+                    toSave.add(doc);
+                }
+            }
+        } catch (IOException e) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Không thể đọc nội dung file Excel: " + e.getMessage());
+        }
+
+        if (!toSave.isEmpty()) {
+            issuedDocumentRepository.saveAll(toSave);
+            auditLogService.log("IMPORT_CERTIFICATE_SCORES", "ISSUED_DOCUMENT", courseId,
+                    "Imported certificate scores for " + toSave.size() + " enrollments");
+        }
+
+        return ScoreImportResult.builder()
+                .totalRows(totalRows)
+                .successCount(toSave.size())
+                .failedCount(errors.size())
+                .errors(errors)
+                .build();
+    }
+
+    private String readCell(Row row, Integer colIdx, DataFormatter formatter) {
+        if (colIdx == null || colIdx < 0) return "";
+        Cell cell = row.getCell(colIdx);
+        return cell == null ? "" : formatter.formatCellValue(cell).trim();
+    }
+
+    private boolean isScoreRowEmpty(Row row, int maxCols, DataFormatter formatter) {
+        for (int c = 0; c < maxCols; c++) {
+            if (StringUtils.hasText(readCell(row, c, formatter))) return false;
+        }
+        return true;
     }
 }

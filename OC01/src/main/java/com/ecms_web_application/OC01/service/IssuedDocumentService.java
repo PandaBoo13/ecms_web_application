@@ -6,8 +6,10 @@ import com.ecms_web_application.OC01.dto.request.certificate.SubmitDocumentAppro
 import com.ecms_web_application.OC01.dto.request.certificate.UpdateDraftDocumentRequest;
 import com.ecms_web_application.OC01.dto.response.certificate.DocumentVerificationResponse;
 import com.ecms_web_application.OC01.dto.response.certificate.IssuedDocumentResponse;
+import com.ecms_web_application.OC01.dto.response.certificate.ScoreImportResult;
 import com.ecms_web_application.OC01.dto.response.request.RequestDetailResponse;
 import org.springframework.core.io.Resource;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 
@@ -49,4 +51,8 @@ public interface IssuedDocumentService {
     List<IssuedDocumentResponse> getMyDocuments();
     Resource downloadPdf(Long id);
     DocumentVerificationResponse verifyPublic(String verificationCode);
+
+    /** Export & Import Excel bảng điểm theo khóa học */
+    byte[] generateCourseScoreTemplate(Long courseId);
+    ScoreImportResult importCourseScoresFromExcel(Long courseId, MultipartFile file);
 }
