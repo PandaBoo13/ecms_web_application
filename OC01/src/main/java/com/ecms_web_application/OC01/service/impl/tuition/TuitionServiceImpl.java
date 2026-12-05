@@ -431,7 +431,8 @@ public class TuitionServiceImpl implements TuitionService {
             // Vẫn phát InvoicePaidEvent để tạo ghi danh/email, nhưng tắt notification mặc định
             // vì luồng này có thông báo riêng cho kế toán/học viên.
             eventPublisher.publishEvent(new InvoicePaidEvent(saved.getId(), false));
-            eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId()));
+            eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId(),
+                    matchedStudent != null, matchedStudent == null ? null : matchedStudent.getId()));
             return new CreateInvoiceFromLeadResponse(toResponse(saved), null);
         }
 
@@ -442,7 +443,8 @@ public class TuitionServiceImpl implements TuitionService {
         PaymentLinkResponse link = matchedStudent == null
                 ? paymentLinkService.queuePaymentLinkFromLead(saved.getId(), request.getEmail())
                 : null;
-        eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId()));
+        eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId(),
+                matchedStudent != null, matchedStudent == null ? null : matchedStudent.getId()));
         return new CreateInvoiceFromLeadResponse(toResponse(saved), link);
     }
 
@@ -804,9 +806,8 @@ public class TuitionServiceImpl implements TuitionService {
         if (request.getPayerName() == null || request.getPayerName().trim().isEmpty()) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng nhập họ tên người nhận hoàn");
         }
-        if (request.getPayerEmail() == null || request.getPayerEmail().trim().isEmpty()) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng nhập email người nhận hoàn");
-        }
+        // Email người nhận hoàn không bắt buộc: để trống sẽ lấy mặc định từ hóa đơn gốc /
+        // hồ sơ học viên (xem resolveRefundEmail).
         if (request.getRefundedAt() != null && request.getRefundedAt().isAfter(LocalDateTime.now())) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Ngày hoàn tiền không được ở tương lai");
         }
@@ -832,6 +833,12 @@ public class TuitionServiceImpl implements TuitionService {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Hóa đơn gốc đã có chứng từ hoàn tiền");
         }
 
+        String refundEmail = resolveRefundEmail(original, request.getPayerEmail());
+        if (refundEmail == null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                    "Hóa đơn gốc chưa có email người nhận; vui lòng nhập email người nhận hoàn");
+        }
+
         Invoice refund = new Invoice();
         refund.setInvoiceCode(generateInvoiceCode());
         refund.setType(InvoiceType.REFUND);
@@ -839,7 +846,7 @@ public class TuitionServiceImpl implements TuitionService {
         refund.setStudentId(original.getStudentId());
         refund.setLeadId(original.getLeadId());
         refund.setPayerName(request.getPayerName() != null ? request.getPayerName().trim() : null);
-        refund.setPayerEmail(request.getPayerEmail() != null ? request.getPayerEmail().trim() : null);
+        refund.setPayerEmail(refundEmail);
         refund.setPayerPhone(trimToNull(request.getPayerPhone()));
         refund.setCourseId(original.getCourseId());
         refund.setAmount(request.getAmount());
@@ -862,6 +869,40 @@ public class TuitionServiceImpl implements TuitionService {
 
         eventPublisher.publishEvent(new InvoiceRefundedEvent(saved.getId()));
         return toResponse(saved);
+    }
+
+    /**
+     * Email nhận xác nhận hoàn tiền: ưu tiên email kế toán nhập, sau đó email trên hóa đơn gốc,
+     * rồi email hồ sơ học viên / lead của hóa đơn gốc. Trả null khi không xác định được email.
+     */
+    private String resolveRefundEmail(Invoice original, String requestedEmail) {
+        String requested = trimToNull(requestedEmail);
+        if (requested != null) {
+            return requested;
+        }
+        String invoiceEmail = trimToNull(original.getPayerEmail());
+        if (invoiceEmail != null) {
+            return invoiceEmail;
+        }
+        if (original.getStudentId() != null) {
+            String studentEmail = studentRepository.findById(original.getStudentId())
+                    .map(Student::getEmail)
+                    .map(this::trimToNull)
+                    .orElse(null);
+            if (studentEmail != null) {
+                return studentEmail;
+            }
+        }
+        if (original.getLeadId() != null) {
+            String leadEmail = leadRepository.findById(original.getLeadId())
+                    .map(Lead::getEmail)
+                    .map(this::trimToNull)
+                    .orElse(null);
+            if (leadEmail != null) {
+                return leadEmail;
+            }
+        }
+        return null;
     }
 
     private void ensureRefundBeforeCourseEnd(Course course, LocalDateTime refundedAt) {

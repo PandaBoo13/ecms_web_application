@@ -65,7 +65,7 @@ public class InvoiceCreatedFromLeadNotificationListener {
                         + amountText + ") đã thu tiền mặt thành công.";
 
         notifyAccountant(invoice, title, content);
-        notifyStudent(invoice, bankTransfer, title, content);
+        notifyStudent(invoice, event, bankTransfer, title, content);
     }
 
     private void notifyAccountant(Invoice invoice, String title, String content) {
@@ -83,9 +83,12 @@ public class InvoiceCreatedFromLeadNotificationListener {
                 Map.of("url", "/admin/tuition", "invoiceCode", invoice.getInvoiceCode()));
     }
 
-    private void notifyStudent(Invoice invoice, boolean bankTransfer, String title, String content) {
-        if (invoice.getStudentId() == null) return;
-        Long studentAccountId = studentRepository.findById(invoice.getStudentId())
+    private void notifyStudent(Invoice invoice, InvoiceCreatedFromLeadEvent event, boolean bankTransfer,
+                               String title, String content) {
+        // Quyết định theo cờ chốt tại thời điểm tạo hóa đơn, không đọc lại invoice.studentId:
+        // luồng ghi danh OFFLINE chạy sau commit có thể đã gán studentId cho khách hàng mới.
+        if (!event.hadStudentAtCreation() || event.studentIdAtCreation() == null) return;
+        Long studentAccountId = studentRepository.findById(event.studentIdAtCreation())
                 .map(Student::getUserId)
                 .orElse(null);
         if (studentAccountId == null) return;

@@ -430,4 +430,30 @@ public class EmailServiceImpl implements EmailService {
         doSend(to, "[ECMS] Xác nhận hồ sơ bảo lưu khóa học " + courseName,
                 buildHtml("Xác Nhận Bảo Lưu Khóa Học", body), false);
     }
+
+    @Override
+    public void sendCourseCancellationEmail(String to, String fullName, String courseTitle,
+                                            String courseCode, String reason) {
+        String effectiveName = fullName != null && !fullName.isBlank() ? fullName : "bạn";
+        String effectiveTitle = courseTitle != null && !courseTitle.isBlank()
+                ? courseTitle : "khóa học";
+        String codeLine = courseCode != null && !courseCode.isBlank()
+                ? " <span style='color:#64748b'>(" + esc(courseCode) + ")</span>" : "";
+        String reasonLine = reason != null && !reason.isBlank()
+                ? "<div class='reason'><b>Lý do hủy:</b> " + esc(reason.trim()) + "</div>" : "";
+        String baseUrl = studyingUrl != null && !studyingUrl.isBlank()
+                ? studyingUrl.trim() : "http://localhost:5174";
+        String coursesUrl = baseUrl.endsWith("/")
+                ? baseUrl + "student/my-courses" : baseUrl + "/student/my-courses";
+        String body = "<p>Xin chào <strong>" + esc(effectiveName) + "</strong>,</p>"
+                + "<p>Khóa học <strong>" + esc(effectiveTitle) + "</strong>" + codeLine
+                + " đã bị hủy. Ghi danh của bạn vào khóa học này đã được chấm dứt.</p>"
+                + reasonLine
+                + "<p>Vui lòng liên hệ trung tâm để được hỗ trợ về phương án học tập hoặc học phí.</p>"
+                + "<div style='text-align:center;margin:24px 0'>"
+                + "<a href='" + esc(coursesUrl) + "' style='background:#2563eb;color:#fff;padding:12px 24px;"
+                + "border-radius:6px;text-decoration:none;font-weight:bold'>Xem khóa học của tôi</a></div>";
+        doSend(to, "[ECMS] Thông báo hủy khóa học " + effectiveTitle,
+                buildHtml("Thông báo hủy khóa học", body), false);
+    }
 }

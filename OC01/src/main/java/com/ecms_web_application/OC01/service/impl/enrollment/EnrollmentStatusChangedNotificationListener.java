@@ -100,8 +100,6 @@ public class EnrollmentStatusChangedNotificationListener {
 
     private void notifyTerminated(Enrollment enrollment, String courseTitle, Student student,
                                   Course course, EnrollmentStatusChangedEvent event) {
-        if (event.oldStatus() == EnrollmentStatus.RESERVED) return;
-
         Long instructorId = course == null || course.getTeacher() == null
                 ? null : course.getTeacher().getId();
         if (instructorId == null) return;

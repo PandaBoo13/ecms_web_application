@@ -170,7 +170,9 @@ class ConsultantInvoiceHappyPathTest {
         assertEquals(link, response.paymentLink());
         verify(paymentLinkService).queuePaymentLinkFromLead(NEW_INVOICE_ID, "customer@example.com");
         verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof InvoiceCreatedFromLeadEvent created
-                && NEW_INVOICE_ID.equals(created.invoiceId())));
+                && NEW_INVOICE_ID.equals(created.invoiceId())
+                && !created.hadStudentAtCreation()
+                && created.studentIdAtCreation() == null));
         verify(eventPublisher, never()).publishEvent(argThat((Object e) -> e instanceof InvoicePaidEvent));
         verify(leadRepository, never()).save(any());
     }
@@ -197,7 +199,9 @@ class ConsultantInvoiceHappyPathTest {
         verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof InvoicePaidEvent paid
                 && NEW_INVOICE_ID.equals(paid.invoiceId()) && !paid.sendDefaultNotification()));
         verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof InvoiceCreatedFromLeadEvent created
-                && NEW_INVOICE_ID.equals(created.invoiceId())));
+                && NEW_INVOICE_ID.equals(created.invoiceId())
+                && !created.hadStudentAtCreation()
+                && created.studentIdAtCreation() == null));
         verifyNoInteractions(paymentLinkService);
     }
 
@@ -217,7 +221,9 @@ class ConsultantInvoiceHappyPathTest {
         assertNull(response.paymentLink(), "Học viên cũ không nhận email link; link nằm trong thông báo chuông");
         verifyNoInteractions(paymentLinkService);
         verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof InvoiceCreatedFromLeadEvent created
-                && NEW_INVOICE_ID.equals(created.invoiceId())));
+                && NEW_INVOICE_ID.equals(created.invoiceId())
+                && created.hadStudentAtCreation()
+                && OLD_STUDENT_ID.equals(created.studentIdAtCreation())));
         verify(eventPublisher, never()).publishEvent(argThat((Object e) -> e instanceof InvoicePaidEvent));
         verify(leadRepository, never()).save(any());
     }
@@ -243,7 +249,9 @@ class ConsultantInvoiceHappyPathTest {
         verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof InvoicePaidEvent paid
                 && NEW_INVOICE_ID.equals(paid.invoiceId()) && !paid.sendDefaultNotification()));
         verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof InvoiceCreatedFromLeadEvent created
-                && NEW_INVOICE_ID.equals(created.invoiceId())));
+                && NEW_INVOICE_ID.equals(created.invoiceId())
+                && created.hadStudentAtCreation()
+                && OLD_STUDENT_ID.equals(created.studentIdAtCreation())));
         verifyNoInteractions(paymentLinkService);
     }
 

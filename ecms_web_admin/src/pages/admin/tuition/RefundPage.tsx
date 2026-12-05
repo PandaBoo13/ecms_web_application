@@ -463,8 +463,8 @@ const RefundPage = () => {
           <Form.Item name="payerName" label="Họ tên người nhận hoàn" rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập họ tên người nhận hoàn' }]}>
             <Input placeholder="Họ tên người nhận tiền hoàn" />
           </Form.Item>
-          <Form.Item name="payerEmail" label="Email người nhận hoàn" rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập email' }, { type: 'email', message: 'Email không hợp lệ' }]}>
-            <Input placeholder="email@example.com" />
+          <Form.Item name="payerEmail" label="Email người nhận hoàn (mặc định theo hóa đơn gốc)" rules={[{ type: 'email', message: 'Email không hợp lệ' }]}>
+            <Input placeholder="Bỏ trống để dùng email trên hóa đơn gốc" />
           </Form.Item>
           <Form.Item name="payerPhone" label="Số điện thoại người nhận hoàn">
             <Input placeholder="Số điện thoại liên hệ" />

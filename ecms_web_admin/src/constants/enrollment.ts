@@ -44,6 +44,6 @@ export const TERMINATE_REASON_PRESETS = [
   'Chuyển khóa',
   'Quá hạn bảo lưu (mất liên lạc)',
   'Hết hạn bảo lưu - Học viên báo nghỉ',
-  'Học viên xin chấm dứt ghi danh',
+  'Học viên bỏ học',
   'Lý do khác',
 ];
