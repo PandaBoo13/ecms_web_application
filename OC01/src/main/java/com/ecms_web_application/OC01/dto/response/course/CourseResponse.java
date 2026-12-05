@@ -7,6 +7,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.LocalTime;
 import java.util.List;
+import java.util.Map;
 
 @Setter @Getter
 public class CourseResponse {
@@ -45,4 +46,10 @@ public class CourseResponse {
     private String learningMode;
     private List<Long> allowedRoomIds;
     private Integer maxFinalScore;
+
+    // Thông tin chứng chỉ gắn với khóa học
+    private Long certificateTypeId;
+    private String certificateTypeCode;
+    private String certificateTypeName;
+    private Map<String, Object> certificateConfig;
 }

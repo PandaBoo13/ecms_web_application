@@ -4,7 +4,6 @@
 // ═══════════════════════════════════════════════════════════════
 export type CourseType = 'ONLINE' | 'OFFLINE';
 
-// ⚠️ UPDATED: thêm PLANNED, FINISHED (khớp chk_course_status trong DB)
 export type CourseStatus =
   | 'DRAFT'
   | 'PENDING_REVIEW'
@@ -15,11 +14,6 @@ export type CourseStatus =
   | 'CANCELLED'
   | 'ARCHIVED';
 
-/**
- * ⚠️ DEPRECATED — BE đã đổi field classStatus thành @Transient.
- * Giá trị luôn null trong mọi response. Giữ type để không vỡ code cũ,
- * nhưng KHÔNG nên dùng trong code mới. Dùng `CourseStatus` thay thế.
- */
 export type ClassStatus = 'PLANNED' | 'OPEN' | 'ONGOING' | 'FINISHED' | 'CANCELLED';
 
 export type ProgressType = 'COMPLETION_BASED' | 'SESSION_BASED';
@@ -33,7 +27,6 @@ export type ResourceStatus = 'DRAFT' | 'PUBLISHED' | 'HIDDEN';
 export type QuizCategory = 'OPTIONAL' | 'MANDATORY';
 export type QuizAttemptStatus = 'IN_PROGRESS' | 'SUBMITTED' | 'GRADED' | 'TIMEOUT';
 
-// ⚠️ UPDATED: khớp chk_session_status trong DB + SessionStatus enum Java
 export type SessionStatus =
   | 'DRAFT'
   | 'SCHEDULED'
@@ -67,9 +60,6 @@ export interface CourseResponse {
   progressType: ProgressType;
   status: CourseStatus;
 
-  // ❌ ĐÃ XÓA: classStatus?: ClassStatus;  (BE luôn trả null)
-
-  // 🆕 Field mới — tổng số buổi dự kiến (COURSE OFFLINE)
   totalSessionsExpected?: number;
 
   learningMode?: LearningMode;
@@ -94,6 +84,10 @@ export interface CourseResponse {
   updatedAt: string;
   /** Thang điểm cuối khóa: 100 mặc định, 990 với khóa TOEIC. */
   maxFinalScore?: number;
+  certificateTypeId?: number | null;
+  certificateTypeCode?: string | null;
+  certificateTypeName?: string | null;
+  certificateConfig?: Record<string, unknown> | null;
 }
 
 export interface CourseDetailResponse extends CourseResponse {
@@ -361,8 +355,9 @@ export interface CourseCreateRequest {
   roomId?: number;
   learningMode?: LearningMode;
   allowedRoomIds?: number[];
-  // 🆕 Optional — nếu để trống, BE sẽ tự set default theo courseType
   totalSessionsExpected?: number;
+  certificateTypeId?: number | null;
+  certificateConfig?: Record<string, unknown> | null;
 }
 
 export interface CourseUpdateRequest {
@@ -378,8 +373,9 @@ export interface CourseUpdateRequest {
   roomId?: number;
   learningMode?: LearningMode;
   allowedRoomIds?: number[];
-  // 🆕 Optional
   totalSessionsExpected?: number;
+  certificateTypeId?: number | null;
+  certificateConfig?: Record<string, unknown> | null;
 }
 
 export interface CourseOfflineInfoRequest {

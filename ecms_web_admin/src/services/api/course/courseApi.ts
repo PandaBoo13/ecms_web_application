@@ -10,8 +10,7 @@ import type {
   CourseOfflineInfoRequest,
   CourseReviewRequest,
   CourseCopyRequest,
-} from '../../types/course';
-
+} from '../../types/course/course';
 export const courseApi = {
   search: async (params: Record<string, unknown>): Promise<PageResponse<CourseResponse>> => {
     const { data } = await api.get<RequestResponse<PageResponse<CourseResponse>>>(

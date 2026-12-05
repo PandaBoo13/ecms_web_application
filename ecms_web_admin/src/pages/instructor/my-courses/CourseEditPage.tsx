@@ -47,7 +47,7 @@ import CourseProgressCharts from '@/components/course/CourseProgressCharts';
 
 import { courseApi } from '@/services/api/course';
 import { requestApi } from '@/services/api/request/requestApi';
-import type { CourseDetailResponse } from '@/services/types/course';
+import type { CourseDetailResponse } from '@/services/types/course/course';
 import { resolveMaxFinalScore } from '@/utils/courseScore';
 
 const extractErrorMessage = (err: unknown, fallback: string): string => {
@@ -415,6 +415,7 @@ const CourseEditPage = () => {
           courseType={course.courseType}
           courseStatus={course.status}
           maxScore={resolveMaxFinalScore(course)}
+          certificateTypeId={course.certificateTypeId}
         />
       ),
     },
@@ -458,7 +459,13 @@ const CourseEditPage = () => {
     tabItems.splice(3, 0, {
       key: 'attendance',
       label: <span>Điểm danh</span>,
-      children: <CourseAttendanceMatrix courseId={courseId} courseStatus={course.status} mode="instructor" />,
+      children: (
+        <CourseAttendanceMatrix
+          courseId={courseId}
+          courseStatus={course.status}
+          mode="instructor"
+        />
+      ),
     });
   }
 
