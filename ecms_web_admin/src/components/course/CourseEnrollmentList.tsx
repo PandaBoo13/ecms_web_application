@@ -1,5 +1,5 @@
 // src/components/course/CourseEnrollmentList.tsx
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert, Button, DatePicker, Descriptions, Divider, Dropdown, Form, Input, InputNumber, Modal,
   Select, Space, Table, Tag, Tooltip, Typography, Upload,
@@ -26,6 +26,7 @@ import { issuedDocumentApi } from '../../services/api/certificate/issuedDocument
 import type { CourseDetailResponse, CourseResponse } from '@/services/types/course';
 import type {
   IssuedDocumentResponse,
+  IssuedDocumentStatus,
   IssueDocumentRequest,
   UpdateDraftDocumentRequest,
 } from '@/services/types/cetificate/issuedDocument';
@@ -44,6 +45,7 @@ import type { EnrollmentResponse, EnrollmentStatusLogResponse, GradeReviewStatus
 import GradeReviewActions from '@/components/course/enrollment/GradeReviewActions';
 import ReopenCompletionModal from '@/components/course/enrollment/ReopenCompletionModal';
 import IssuedDocumentFormDrawer from '@/components/course/certificate/IssuedDocumentFormDrawer';
+import { CertificateScoreImportModal } from '../course/certificate/CertificateScoreImportModal';
 
 const { Text } = Typography;
 const enrollmentStatuses: EnrollmentStatusFilter[] = [
@@ -55,6 +57,35 @@ const enrollmentStatuses: EnrollmentStatusFilter[] = [
   'COMPLETED_PASSED',
   'COMPLETED_FAILED',
 ];
+
+/**
+ * Thứ tự ưu tiên khi 1 enrollment có nhiều văn bằng (re-issue).
+ * DRAFT luôn được chọn trước để drawer mở đúng bản đang soạn.
+ */
+const STATUS_PRIORITY: Record<IssuedDocumentStatus, number> = {
+  DRAFT: 0,
+  PENDING_APPROVAL: 1,
+  ISSUED: 2,
+  REVOKED: 3,
+};
+
+const priorityOf = (status: IssuedDocumentStatus | undefined | null) =>
+  status ? STATUS_PRIORITY[status] ?? 99 : 99;
+
+/** Chọn document "hiện hành" cho 1 enrollment theo thứ tự DRAFT > PENDING > ISSUED > REVOKED. */
+const pickDocForEnrollment = (
+  docs: IssuedDocumentResponse[],
+  enrollmentId: number,
+): IssuedDocumentResponse | null => {
+  let best: IssuedDocumentResponse | null = null;
+  for (const doc of docs) {
+    if (Number(doc.enrollmentId) !== enrollmentId) continue;
+    if (!best || priorityOf(doc.status) < priorityOf(best.status)) {
+      best = doc;
+    }
+  }
+  return best;
+};
 
 interface CourseEnrollmentListProps {
   courseId: number;
@@ -141,6 +172,7 @@ export default function CourseEnrollmentList({
   const [certDrawerSaving, setCertDrawerSaving] = useState(false);
   const [editingCertDoc, setEditingCertDoc] = useState<IssuedDocumentResponse | null>(null);
   const [targetCertEnrollment, setTargetCertEnrollment] = useState<EnrollmentResponse | null>(null);
+  const [certScoreImportOpen, setCertScoreImportOpen] = useState(false);
 
   const [form] = Form.useForm();
   const [scoreForm] = Form.useForm();
@@ -151,9 +183,11 @@ export default function CourseEnrollmentList({
     setLoadingTransferCourses(true);
     try {
       const result = await courseApi.search({ type: 'OFFLINE', page: 0, size: 100 });
-      setTransferCourses((result.content ?? []).filter((c) =>
-        c.id !== courseId && ['PLANNED', 'PUBLISHED', 'ONGOING'].includes(c.status),
-      ));
+      setTransferCourses(
+        ((result.content ?? []) as CourseResponse[]).filter((c) =>
+          c.id !== courseId && ['PLANNED', 'PUBLISHED', 'ONGOING'].includes(c.status),
+        ),
+      );
     } catch (err) {
       showError(err, 'Không tải được danh sách khóa học nhận chuyển');
     } finally {
@@ -260,18 +294,38 @@ export default function CourseEnrollmentList({
     }
   }, [requestedStatus]);
 
-  // Map nhanh enrollmentId -> bản nháp/văn bằng mới nhất
-  const docByEnrollmentId = new Map<number, IssuedDocumentResponse>();
-  courseDocuments.forEach((doc) => {
-    if (!docByEnrollmentId.has(doc.enrollmentId)) {
-      docByEnrollmentId.set(doc.enrollmentId, doc);
-    }
-  });
+  // Map enrollmentId -> document hiện hành (ưu tiên DRAFT > PENDING_APPROVAL > ISSUED > REVOKED)
+  const docByEnrollmentId = useMemo(() => {
+    const map = new Map<number, IssuedDocumentResponse>();
+    courseDocuments.forEach((doc) => {
+      const enrId = Number(doc.enrollmentId);
+      if (Number.isNaN(enrId)) return;
+      const prev = map.get(enrId);
+      if (!prev || priorityOf(doc.status) < priorityOf(prev.status)) {
+        map.set(enrId, doc);
+      }
+    });
+    return map;
+  }, [courseDocuments]);
 
-  // Mở Drawer ở bất kỳ trạng thái nào; việc cho phép nhập/lưu điểm sẽ xét bên trong Drawer
-  const openCertScoreDrawer = (row: EnrollmentResponse) => {
-    const existing = docByEnrollmentId.get(row.enrollmentId) ?? null;
+  // Mở Drawer: luôn chọn đúng document hiện hành; nếu cache chưa có thì fetch lại.
+  const openCertScoreDrawer = async (row: EnrollmentResponse) => {
     setTargetCertEnrollment(row);
+    setEditingCertDoc(null); // reset để tránh dính doc của row trước
+
+    let existing = docByEnrollmentId.get(Number(row.enrollmentId)) ?? null;
+
+    if (!existing) {
+      try {
+        const latestDocs = await issuedDocumentApi.getByCourse(courseId);
+        setCourseDocuments(latestDocs ?? []);
+        existing = pickDocForEnrollment(latestDocs ?? [], Number(row.enrollmentId));
+      } catch (err) {
+        showError(err, 'Không tải được bản nháp chứng chỉ của học viên');
+        return; // không mở drawer với editingDoc = null
+      }
+    }
+
     setEditingCertDoc(existing);
     setCertDrawerOpen(true);
   };
@@ -510,7 +564,7 @@ export default function CourseEnrollmentList({
               style={{ fontWeight: 600, color: '#1e293b' }}
               className={canOpenDrawer ? 'cursor-pointer hover:text-blue-600 transition-colors' : ''}
               onClick={() => {
-                if (canOpenDrawer) openCertScoreDrawer(row);
+                if (canOpenDrawer) void openCertScoreDrawer(row);
               }}
             >
               {row.studentName || (row.studentId ? `Học viên #${row.studentId}` : `Tài khoản #${row.accountId}`)}
@@ -622,7 +676,7 @@ export default function CourseEnrollmentList({
                   ghost={Boolean(existingDoc)}
                   aria-label="Nhập điểm chi tiết chứng chỉ"
                   icon={<SafetyCertificateOutlined />}
-                  onClick={() => openCertScoreDrawer(row)}
+                  onClick={() => void openCertScoreDrawer(row)}
                 />
               </Tooltip>
             );
@@ -762,6 +816,14 @@ export default function CourseEnrollmentList({
               </Button>
             </Upload>
           </Tooltip>
+        )}
+        {(canManageScores || canEditEnrollment) && !isOnline && (
+          <Button
+            icon={<SafetyCertificateOutlined />}
+            onClick={() => setCertScoreImportOpen(true)}
+          >
+            Nhập điểm chứng chỉ
+          </Button>
         )}
         <Button onClick={() => void loadEnrollments()}>Tải lại</Button>
       </div>
@@ -1089,6 +1151,17 @@ export default function CourseEnrollmentList({
         }}
         onCreateDraft={handleCreateCertDraft}
         onUpdateDraft={handleUpdateCertDraft}
+      />
+
+      <CertificateScoreImportModal
+        open={certScoreImportOpen}
+        courseId={courseId}
+        courseCode={course?.code}
+        certificateTypeName={course?.certificateTypeName}
+        onClose={() => setCertScoreImportOpen(false)}
+        onSuccess={async () => {
+          await loadCourseDocuments();
+        }}
       />
     </Space>
   );

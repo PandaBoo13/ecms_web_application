@@ -90,6 +90,10 @@ QUESTIONS_IMPORT_TEMPLATE: (courseId: number) =>
 
   // ===== ISSUED DOCUMENTS (VĂN BẰNG & BẢNG ĐIỂM ĐÃ CẤP) =====
   ISSUED_DOCUMENTS: '/api/issued-documents',
+  ISSUED_DOCUMENT_SCORE_TEMPLATE: (courseId: number) =>
+    `/api/issued-documents/courses/${courseId}/score-template`,
+  ISSUED_DOCUMENT_IMPORT_SCORES: (courseId: number) =>
+    `/api/issued-documents/courses/${courseId}/import-scores`,
   ISSUED_DOCUMENT_DRAFT: '/api/issued-documents/draft',
   ISSUED_DOCUMENT_DRAFT_DETAIL: (id: number) => `/api/issued-documents/${id}/draft`,
   ISSUED_DOCUMENT_SUBMIT_APPROVAL: (id: number) => `/api/issued-documents/${id}/submit-approval`,

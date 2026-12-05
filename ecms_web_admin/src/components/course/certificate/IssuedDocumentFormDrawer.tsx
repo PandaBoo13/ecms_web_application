@@ -421,23 +421,36 @@ const IssuedDocumentFormDrawer = ({
   const [loadingRule, setLoadingRule] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
 
-  // Tự động tra mã loại chứng chỉ & mẫu HTML/CSS mặc định từ certificateTypeId
+  // Ưu tiên certType của document (chính xác với dữ liệu đã lưu) trước certType của course.
+  const effectiveCertTypeId = useMemo(
+    () => editingDoc?.certificateTypeId ?? certificateTypeId ?? null,
+    [editingDoc?.certificateTypeId, certificateTypeId],
+  );
+  const effectiveCertTypeCode = useMemo(
+    () => editingDoc?.certificateTypeCode ?? certificateTypeCode ?? null,
+    [editingDoc?.certificateTypeCode, certificateTypeCode],
+  );
+
+  // Tự động tra mã loại chứng chỉ & mẫu HTML/CSS mặc định
   useEffect(() => {
     if (!open) return;
 
-    if (!certificateTypeId) {
-      setResolvedRuleCode(certificateTypeCode ?? null);
+    // Set rule code ngay từ document/prop để form có activeRule trước khi fetch xong
+    setResolvedRuleCode(effectiveCertTypeCode ?? null);
+
+    if (!effectiveCertTypeId) {
       setDefaultTemplate({});
+      setLoadingRule(false);
       return;
     }
 
     let cancelled = false;
     setLoadingRule(true);
     certificateTypeApi
-      .getById(certificateTypeId)
+      .getById(effectiveCertTypeId)
       .then((certType) => {
         if (cancelled) return;
-        setResolvedRuleCode(certificateTypeCode ?? certType?.code ?? null);
+        setResolvedRuleCode(effectiveCertTypeCode ?? certType?.code ?? null);
         setDefaultTemplate({
           name: certType?.name,
           html:
@@ -452,7 +465,7 @@ const IssuedDocumentFormDrawer = ({
       })
       .catch(() => {
         if (!cancelled) {
-          setResolvedRuleCode(certificateTypeCode ?? null);
+          setResolvedRuleCode(effectiveCertTypeCode ?? null);
           setDefaultTemplate({});
         }
       })
@@ -463,7 +476,7 @@ const IssuedDocumentFormDrawer = ({
     return () => {
       cancelled = true;
     };
-  }, [open, certificateTypeId, certificateTypeCode]);
+  }, [open, effectiveCertTypeId, effectiveCertTypeCode]);
 
   const activeRule = useMemo(
     () => getCertificateScoreRule(resolvedRuleCode),
@@ -726,7 +739,7 @@ const IssuedDocumentFormDrawer = ({
         open={open}
         onClose={onCancel}
         width={660}
-        destroyOnClose
+        destroyOnHidden
         styles={{
           header: { padding: '14px 20px', borderBottom: '1px solid #f1f5f9' },
           body: { padding: '12px 20px 24px' },
@@ -1081,7 +1094,7 @@ const IssuedDocumentFormDrawer = ({
         footer={null}
         width={860}
         title={`Xem trước mẫu — ${studentName} (${studentCode})`}
-        destroyOnClose
+        destroyOnHidden
       >
         <iframe
           title="Certificate Preview"

@@ -86,3 +86,17 @@ export interface DocumentVerificationResponse {
   revokedReason?: string | null;
   integrityVerified: boolean;
 }
+
+export interface ScoreImportRowError {
+  row: number;
+  enrollmentId?: number | null;
+  studentName?: string;
+  message: string;
+}
+
+export interface ScoreImportResult {
+  totalRows: number;
+  successCount: number;
+  failedCount: number;
+  errors: ScoreImportRowError[];
+}
