@@ -815,7 +815,7 @@ const MyCoursesPage = () => {
                     searchValue={keyword}
                     searchPlaceholder="Tìm theo tiêu đề, mã khóa học..."
                     onRow={(record) => ({
-                      onDoubleClick: () => goToDetail(record.id),
+                      onClick: () => goToDetail(record.id),
                       className: 'cursor-pointer',
                     })}
                     extra={

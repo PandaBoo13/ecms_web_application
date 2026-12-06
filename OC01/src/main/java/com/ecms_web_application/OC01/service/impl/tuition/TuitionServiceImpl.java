@@ -365,6 +365,7 @@ public class TuitionServiceImpl implements TuitionService {
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ tạo hóa đơn thủ công cho khóa OFFLINE");
         }
+        ensureCourseOpenForNewLeadInvoice(course);
         Student matchedStudent = null;
         if (lead.getStudentId() != null) {
             matchedStudent = studentRepository.findById(lead.getStudentId()).orElse(null);
@@ -571,6 +572,7 @@ public class TuitionServiceImpl implements TuitionService {
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ xác nhận tiền mặt cho khóa OFFLINE");
         }
+        ensureCourseAcceptsEnrollment(course);
         if (invoiceNeedsCapacity(invoice)) {
             ensureOfflineInvoiceCapacity(course, invoice.getId());
         }
@@ -599,6 +601,7 @@ public class TuitionServiceImpl implements TuitionService {
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ xác nhận chuyển khoản cho khóa OFFLINE");
         }
+        ensureCourseAcceptsEnrollment(course);
         if (transactionReference == null || transactionReference.isBlank()) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng nhập mã giao dịch ngân hàng");
         }
@@ -632,6 +635,7 @@ public class TuitionServiceImpl implements TuitionService {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ gia hạn được hóa đơn đã quá hạn thanh toán");
         }
         Course course = lockOfflineCourse(invoice.getCourseId());
+        ensureCourseAcceptsEnrollment(course);
         if (course.getCourseType() != CourseType.OFFLINE || request.getDueAt() == null
                 || !request.getDueAt().isAfter(LocalDateTime.now())
                 || (invoice.getCreatedAt() != null && request.getDueAt().isBefore(invoice.getCreatedAt()))) {
@@ -1123,6 +1127,22 @@ public class TuitionServiceImpl implements TuitionService {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Thao tác này chỉ áp dụng cho khóa OFFLINE");
         }
         return course;
+    }
+
+    private void ensureCourseAcceptsEnrollment(Course course) {
+        if (course.getStatus() != CourseStatus.PUBLISHED && course.getStatus() != CourseStatus.ONGOING) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ khóa PUBLISHED hoặc ONGOING mới được tạo/xác nhận hóa đơn ghi danh "
+                            + "(trạng thái hiện tại: " + course.getStatus() + ")");
+        }
+    }
+
+    private void ensureCourseOpenForNewLeadInvoice(Course course) {
+        if (course.getStatus() != CourseStatus.PUBLISHED) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ khóa PUBLISHED đang mở ghi danh mới được tạo hóa đơn cho lead "
+                            + "(trạng thái hiện tại: " + course.getStatus() + ")");
+        }
     }
 
     /**
