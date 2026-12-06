@@ -4,6 +4,7 @@ import com.ecms_web_application.OC01.entity.Invoice;
 import com.ecms_web_application.OC01.entity.enums.InvoiceStatus;
 import com.ecms_web_application.OC01.entity.enums.InvoiceType;
 import com.ecms_web_application.OC01.entity.enums.CourseType;
+import com.ecms_web_application.OC01.entity.enums.CourseStatus;
 import com.ecms_web_application.OC01.generic.IRepository;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
@@ -200,7 +201,8 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
               AND i.status = :status
               AND i.id > :afterId
               AND EXISTS (SELECT c.id FROM Course c
-                          WHERE c.id = i.courseId AND c.courseType = :courseType)
+                          WHERE c.id = i.courseId AND c.courseType = :courseType
+                            AND c.status IN :courseStatuses)
               AND NOT EXISTS (SELECT e.id FROM Enrollment e WHERE e.invoiceId = i.id)
             ORDER BY i.paidAt ASC, i.id ASC
             """)
@@ -208,6 +210,7 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
             @Param("type") InvoiceType type,
             @Param("status") InvoiceStatus status,
             @Param("courseType") CourseType courseType,
+            @Param("courseStatuses") Collection<CourseStatus> courseStatuses,
             @Param("afterId") Long afterId,
             Pageable pageable);
 
@@ -400,6 +403,13 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM Invoice i WHERE i.id = :id")
     Optional<Invoice> findByIdForUpdate(@Param("id") Long id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM Invoice i WHERE i.courseId = :courseId AND i.type = :type AND i.status IN :statuses ORDER BY i.id")
+    List<Invoice> findByCourseIdAndTypeAndStatusInForUpdate(
+            @Param("courseId") Long courseId,
+            @Param("type") InvoiceType type,
+            @Param("statuses") Collection<InvoiceStatus> statuses);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT i FROM Invoice i WHERE i.type = :type AND i.status = :status " +

@@ -133,10 +133,8 @@ public class TuitionServiceImpl implements TuitionService {
     }
 
     private Invoice createOrReuseOnlineCheckoutInvoice(Long courseId, OnlineCheckoutRequest request, Long accountId) {
-        Course course = getCourse(courseId);
-        if (course.getCourseType() == CourseType.OFFLINE) {
-            course = lockOfflineCourse(courseId);
-        }
+        Course course = courseRepository.findByIdForUpdate(courseId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
         if (course.getStatus() != CourseStatus.PUBLISHED) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Khóa học hiện chưa được mở bán");
         }
@@ -564,11 +562,13 @@ public class TuitionServiceImpl implements TuitionService {
     @Transactional
     public InvoiceResponse confirmCashPayment(Long invoiceId, String proofUrl) {
         requireFinanceStaff();
+        Invoice snapshot = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        Course course = lockOfflineCourse(snapshot.getCourseId());
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
         requirePayable(invoice);
-        Course course = lockOfflineCourse(invoice.getCourseId());
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ xác nhận tiền mặt cho khóa OFFLINE");
         }
@@ -593,11 +593,13 @@ public class TuitionServiceImpl implements TuitionService {
     @Transactional
     public InvoiceResponse confirmBankTransferPayment(Long invoiceId, String transactionReference, String proofUrl) {
         requireFinanceStaff();
+        Invoice snapshot = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        Course course = lockOfflineCourse(snapshot.getCourseId());
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
         requirePayable(invoice);
-        Course course = lockOfflineCourse(invoice.getCourseId());
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ xác nhận chuyển khoản cho khóa OFFLINE");
         }
@@ -626,6 +628,9 @@ public class TuitionServiceImpl implements TuitionService {
     @Transactional
     public InvoiceResponse extendDueDate(Long invoiceId, ExtendInvoiceDueDateRequest request) {
         requireFinanceStaff();
+        Invoice snapshot = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        Course course = lockOfflineCourse(snapshot.getCourseId());
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
@@ -634,7 +639,6 @@ public class TuitionServiceImpl implements TuitionService {
         if (!isEffectivelyOverdue(invoice, LocalDateTime.now())) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ gia hạn được hóa đơn đã quá hạn thanh toán");
         }
-        Course course = lockOfflineCourse(invoice.getCourseId());
         ensureCourseAcceptsEnrollment(course);
         if (course.getCourseType() != CourseType.OFFLINE || request.getDueAt() == null
                 || !request.getDueAt().isAfter(LocalDateTime.now())
