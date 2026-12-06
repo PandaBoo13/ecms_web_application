@@ -6,6 +6,7 @@ import com.ecms_web_application.OC01.entity.Invoice;
 import com.ecms_web_application.OC01.entity.Lead;
 import com.ecms_web_application.OC01.entity.PaymentWebhookLog;
 import com.ecms_web_application.OC01.entity.enums.CourseType;
+import com.ecms_web_application.OC01.entity.enums.CourseStatus;
 import com.ecms_web_application.OC01.entity.enums.InvoiceStatus;
 import com.ecms_web_application.OC01.entity.enums.InvoiceType;
 import com.ecms_web_application.OC01.entity.enums.PaymentMethod;
@@ -74,6 +75,7 @@ public class VnpayGatewayService {
         if (invoice.getType() != InvoiceType.TUITION_PAYMENT || invoice.getStatus() != InvoiceStatus.PENDING) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ thanh toán được hóa đơn học phí PENDING");
         }
+        ensureCourseAcceptsPayment(invoice.getCourseId());
 
         LocalDateTime now = LocalDateTime.now(VIETNAM);
         long amount;
@@ -169,6 +171,14 @@ public class VnpayGatewayService {
             return new CallbackResult("01", "Order not found", true, null);
         }
 
+        Invoice invoiceSnapshot = invoiceRepository.findById(invoiceId).orElse(null);
+        if (invoiceSnapshot == null) {
+            finishLog(log, WebhookProcessingStatus.ERROR, true, tag + "Không tìm thấy hóa đơn");
+            return new CallbackResult("01", "Order not found", true, null);
+        }
+        // Use the same course → invoice lock order as course cancellation so the callback
+        // sees its committed status and cannot revive an invoice just canceled by that flow.
+        var course = courseRepository.findByIdForUpdate(invoiceSnapshot.getCourseId()).orElse(null);
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId).orElse(null);
         if (invoice == null) {
             finishLog(log, WebhookProcessingStatus.ERROR, true, tag + "Không tìm thấy hóa đơn");
@@ -193,8 +203,15 @@ public class VnpayGatewayService {
             return new CallbackResult("02", "Order already confirmed", true, invoice);
         }
 
-        // Tiền VNPAY đã thu: luôn ghi nhận PAID, kể cả khi hóa đơn không còn khả dụng
-        // (đã hủy/quá hạn) hoặc lớp đã đủ sĩ số. Ghi danh chạy sau commit; nếu thất bại,
+        // Tiền VNPAY đã thu phải được ghi nhận kể cả khi link đã bị hủy sau lúc người mua
+        // mở cổng. Khóa đã hủy thì gắn cảnh báo đối soát; không thể xóa dấu vết tiền đã thu.
+        if (invoice.getStatus() == InvoiceStatus.CANCELLED
+                || course == null || !isCourseAcceptingPayment(course.getStatus())) {
+            String note = "Đã thu tiền VNPAY sau khi khóa/hóa đơn không còn nhận thanh toán; cần đối soát/hoàn tiền.";
+            invoice.setReason(invoice.getReason() == null || invoice.getReason().isBlank()
+                    ? note : invoice.getReason().trim() + " | " + note);
+        }
+        // Ghi danh chạy sau commit; nếu thất bại,
         // hóa đơn vẫn PAID và xuất hiện trong danh sách đối soát để admin xử lý.
         invoice.setStatus(InvoiceStatus.PAID);
         // VNPAY is the gateway; the invoice payment method remains BANK_TRANSFER.
@@ -205,6 +222,18 @@ public class VnpayGatewayService {
         finishLog(log, WebhookProcessingStatus.PROCESSED, true, tag + "Thanh toán VNPAY thành công");
         eventPublisher.publishEvent(new InvoicePaidEvent(invoice.getId()));
         return new CallbackResult("00", "Confirm Success", true, invoice);
+    }
+
+    private void ensureCourseAcceptsPayment(Long courseId) {
+        var course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        if (!isCourseAcceptingPayment(course.getStatus())) {
+            throw new ErrorHandler(HttpStatus.CONFLICT, "Khóa học không còn nhận thanh toán");
+        }
+    }
+
+    private boolean isCourseAcceptingPayment(CourseStatus status) {
+        return status == CourseStatus.PUBLISHED || status == CourseStatus.ONGOING;
     }
 
     /** Mô tả mã phản hồi VNPAY (vnp_ResponseCode) cho người dùng cuối. */

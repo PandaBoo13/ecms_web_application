@@ -1,0 +1,89 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#eef5ff"/>
+      <stop offset="1" stop-color="#fff8e7"/>
+    </linearGradient>
+    <linearGradient id="navy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16294d"/>
+      <stop offset="1" stop-color="#0e1b36"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#0e1b36" flood-opacity="0.26"/>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="28"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#bg)"/>
+  <circle cx="1020" cy="110" r="165" fill="#a9d1ff" opacity="0.6"/>
+  <circle cx="110" cy="790" r="155" fill="#bfdbfe" opacity="0.55"/>
+  <path d="M96 120 l7 16 16 7 -16 7 -7 16 -7 -16 -16 -7 16 -7z" fill="#3b82f6" opacity="0.5"/>
+  <path d="M1110 700 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5z" fill="#3b82f6" opacity="0.45"/>
+
+  <g transform="translate(90 80)">
+    <rect width="1020" height="620" rx="44" fill="url(#navy)" filter="url(#shadow)"/>
+    <circle cx="510" cy="320" r="250" fill="none" stroke="#60a5fa" stroke-width="3" stroke-dasharray="10 16" opacity="0.35"/>
+    <circle cx="510" cy="300" r="190" fill="url(#blue)" opacity="0.2" filter="url(#glow)"/>
+
+    <rect x="40" y="36" width="156" height="48" rx="24" fill="#a9d1ff"/>
+    <text x="118" y="68" fill="#0e1b36" font-family="Arial, sans-serif" font-size="20" font-weight="bold" text-anchor="middle">4 NĂM</text>
+    <text x="980" y="68" fill="#dbeafe" font-family="Arial, sans-serif" font-size="20" font-weight="bold" letter-spacing="2" text-anchor="end">HÀNH TRÌNH ECMS</text>
+
+    <path d="M110 430 C 260 250, 380 480, 540 340 S 820 220, 930 360" stroke="#60a5fa" stroke-width="8" stroke-dasharray="14 16" stroke-linecap="round" fill="none" opacity="0.6"/>
+
+    <g transform="translate(145 405)">
+      <circle r="70" fill="#1d4ed8"/>
+      <circle cy="-24" r="26" fill="#ffffff" opacity="0.95"/>
+      <path d="M-42 50 Q0 4 42 50" fill="#ffffff" opacity="0.95"/>
+      <text y="104" fill="#dbeafe" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="middle">ĐÁNH GIÁ</text>
+    </g>
+
+    <g transform="translate(525 330)">
+      <circle r="82" fill="#2563eb"/>
+      <circle cy="-28" r="30" fill="#ffffff" opacity="0.95"/>
+      <path d="M-50 58 Q0 4 50 58" fill="#ffffff" opacity="0.95"/>
+      <text y="120" fill="#dbeafe" font-family="Arial, sans-serif" font-size="18" font-weight="bold" text-anchor="middle">LỘ TRÌNH</text>
+    </g>
+
+    <g transform="translate(900 350)">
+      <circle r="70" fill="#60a5fa"/>
+      <circle cy="-24" r="26" fill="#ffffff" opacity="0.95"/>
+      <path d="M-42 50 Q0 4 42 50" fill="#ffffff" opacity="0.95"/>
+      <text y="104" fill="#dbeafe" font-family="Arial, sans-serif" font-size="17" font-weight="bold" text-anchor="middle">ĐẠT MỤC TIÊU</text>
+    </g>
+
+    <g transform="translate(300 420) rotate(-2 150 75)" filter="url(#shadow)">
+      <rect width="300" height="150" rx="26" fill="#ffffff"/>
+      <text x="28" y="64" fill="#1d4ed8" font-family="Arial, sans-serif" font-size="48" font-weight="bold">8000+</text>
+      <text x="28" y="102" fill="#55627a" font-family="Arial, sans-serif" font-size="16">học viên ECMS</text>
+      <circle cx="252" cy="52" r="22" fill="#a9d1ff"/>
+      <path d="M242 52 l7 7 13 -15" stroke="#0e1b36" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </g>
+
+    <g transform="translate(750 190)">
+      <circle r="26" fill="#a9d1ff"/>
+      <path d="M-11 0 l7 7 15 -16" stroke="#0e1b36" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+    </g>
+  </g>
+
+  <g transform="translate(120 738)" filter="url(#shadow)">
+    <rect width="420" height="96" rx="26" fill="#ffffff"/>
+    <circle cx="54" cy="48" r="26" fill="#1d4ed8"/>
+    <text x="100" y="42" fill="#182741" font-family="Arial, sans-serif" font-size="17" font-weight="bold">50+ GIẢNG VIÊN &amp; TRỢ GIẢNG</text>
+    <text x="100" y="70" fill="#55627a" font-family="Arial, sans-serif" font-size="14">Đồng hành sát sao từng buổi học</text>
+  </g>
+
+  <g transform="translate(650 738)" filter="url(#shadow)">
+    <rect width="430" height="96" rx="26" fill="#1d4ed8"/>
+    <text x="30" y="42" fill="#bfdbfe" font-family="Arial, sans-serif" font-size="16" font-weight="bold">A1 → C2</text>
+    <text x="30" y="72" fill="#ffffff" font-family="Arial, sans-serif" font-size="22" font-weight="bold">LỘ TRÌNH RÕ RÀNG</text>
+    <circle cx="380" cy="48" r="26" fill="#a9d1ff"/>
+    <path d="M369 48 l7 7 14 -16" stroke="#0e1b36" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" fill="none"/>
+  </g>
+</svg>

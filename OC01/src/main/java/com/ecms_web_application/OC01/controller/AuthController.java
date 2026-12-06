@@ -4,7 +4,6 @@ import com.ecms_web_application.OC01.config.CookieUtil;
 import com.ecms_web_application.OC01.dto.request.auth.*;
 import com.ecms_web_application.OC01.dto.response.RequestResponse;
 import com.ecms_web_application.OC01.dto.response.auth.LoginResponse;
-import com.ecms_web_application.OC01.dto.response.auth.RegisterResponse;
 import com.ecms_web_application.OC01.dto.response.auth.UserInfoResponse;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.service.AuthenticationService;
@@ -23,15 +22,14 @@ import java.time.LocalDateTime;
 
 /**
  * Controller xử lý xác thực.
- * - AUTH-01: Đăng ký            (POST /api/auth/register)
- * - AUTH-02: Đăng nhập          (POST /api/auth/login)
- * - AUTH-03: Đăng xuất          (POST /api/auth/logout)
- * - AUTH-04: Refresh token      (POST /api/auth/refresh-token)
- * - AUTH-05: Lấy user hiện tại  (GET  /api/auth/me)
- * - AUTH-06: Đổi mật khẩu       (POST /api/auth/change-password)
- * - AUTH-07: Quên mật khẩu      (POST /api/auth/forgot-password)
- * - AUTH-08: Xác minh OTP       (POST /api/auth/verify-otp)
- * - AUTH-09: Đặt lại mật khẩu   (POST /api/auth/reset-password)
+ * - AUTH-01: Đăng nhập          (POST /api/auth/login)
+ * - AUTH-02: Đăng xuất          (POST /api/auth/logout)
+ * - AUTH-03: Refresh token      (POST /api/auth/refresh-token)
+ * - AUTH-04: Lấy user hiện tại  (GET  /api/auth/me)
+ * - AUTH-05: Đổi mật khẩu       (POST /api/auth/change-password)
+ * - AUTH-06: Quên mật khẩu      (POST /api/auth/forgot-password)
+ * - AUTH-07: Xác minh OTP       (POST /api/auth/verify-otp)
+ * - AUTH-08: Đặt lại mật khẩu   (POST /api/auth/reset-password)
  */
 @RestController
 @RequestMapping("/api/auth")
@@ -41,16 +39,6 @@ public class AuthController {
 
     private final AuthenticationService authenticationService;
     private final CookieUtil cookieUtil;
-
-    // ============================================================
-    // AUTH-01: REGISTER
-    // ============================================================
-    @PostMapping("/register")
-    public ResponseEntity<RequestResponse> register(@Valid @RequestBody RegisterRequest request) {
-        RegisterResponse data = authenticationService.register(request);
-        RequestResponse response = new RequestResponse(data, "Đăng ký thành công");
-        return ResponseEntity.status(HttpStatus.CREATED).body(response);
-    }
 
     // ============================================================
     // AUTH-02: LOGIN

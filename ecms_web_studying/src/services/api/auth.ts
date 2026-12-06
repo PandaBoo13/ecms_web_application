@@ -4,8 +4,6 @@ import type { RequestResponse } from '../types/api';
 import type {
   LoginRequest,
   LoginResponse,
-  RegisterRequest,
-  RegisterResponse,
   ChangePasswordRequest,
   ForgotPasswordRequest,
   VerifyOtpRequest,
@@ -18,14 +16,6 @@ export const authApi = {
   login: async (payload: LoginRequest): Promise<LoginResponse> => {
     const { data } = await api.post<RequestResponse<LoginResponse>>(
       API_ENDPOINT.AUTH_LOGIN,
-      payload
-    );
-    return data.data;
-  },
-
-  register: async (payload: RegisterRequest): Promise<RegisterResponse> => {
-    const { data } = await api.post<RequestResponse<RegisterResponse>>(
-      API_ENDPOINT.AUTH_REGISTER,
       payload
     );
     return data.data;

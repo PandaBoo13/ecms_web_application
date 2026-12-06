@@ -1,19 +1,16 @@
 import { useEffect, useState, useMemo, useRef } from 'react';
-import { Form, Input, Button, Select, Checkbox, Typography, Modal, Space, Tag, Alert } from 'antd';
+import { Form, Input, Button, Select, Checkbox, Typography, Modal, Tag, Alert } from 'antd';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
-  UserOutlined,
-  PhoneOutlined,
-  MailOutlined,
-  BookOutlined,
-  AppstoreOutlined,
   CheckCircleOutlined,
-  ClockCircleOutlined,
-  SendOutlined,
+  ArrowRightOutlined,
+  InfoCircleOutlined,
   LoginOutlined,
   WarningOutlined,
 } from '@ant-design/icons';
 import toast from 'react-hot-toast';
+import { useTranslation } from '@/hooks/useTranslation';
+import { translatePublicCategory } from '@/locales/publicEn';
 
 import { useAuth } from '@/hooks/useAuth';
 import { leadApi } from '@/services/api/leads';
@@ -27,7 +24,7 @@ import {
   EMAIL_REGEX,
 } from '@/utils/leadValidators';
 
-const { Title, Paragraph, Text } = Typography;
+const { Title, Paragraph } = Typography;
 const { Option, OptGroup } = Select;
 
 interface FormValues {
@@ -238,6 +235,7 @@ export default function LeadRegistrationForm({
   compact = false,
   onSuccess,
 }: LeadRegistrationFormProps) {
+  const { t, isEn } = useTranslation();
   const navigate = useNavigate();
   const location = useLocation();
   const { isAuthenticated, user } = useAuth();
@@ -449,28 +447,25 @@ export default function LeadRegistrationForm({
     return courses.filter((c) => isCourseMatchCategory(c, selectedCategory));
   }, [courses, selectedCategory, categories]);
 
-  // 5. Đếm số khóa học theo danh mục hiển thị
-  const getCategoryCount = (cat: CategoryOption): number => {
-    return courses.filter((c) => isCourseMatchCategory(c, cat.id)).length;
-  };
-
-  // 6. Nhóm các khóa học theo danh mục khi chọn "Tất cả danh mục"
+  // 5. Nhóm các khóa học theo danh mục khi chọn "Tất cả danh mục"
   const groupedCourses = useMemo(() => {
     const map = new Map<string, CourseResponse[]>();
     courses.forEach((c) => {
-      const groupName = c.categoryName || 'Khóa học tiêu biểu';
+      const groupName = c.categoryName
+        ? (isEn ? translatePublicCategory(c.categoryName) : c.categoryName)
+        : t('lead.form.allCourses', 'Khóa học tiêu biểu');
       if (!map.has(groupName)) {
         map.set(groupName, []);
       }
       map.get(groupName)!.push(c);
     });
     return Array.from(map.entries());
-  }, [courses]);
+  }, [courses, t, isEn]);
 
   // Format nhãn loại hình học
   const formatCourseTypeTag = (type?: string) => {
-    if (type === 'COURSE_ONLINE') return ' [Online]';
-    if (type === 'COURSE_OFFLINE') return ' [Tại trung tâm]';
+    if (type === 'COURSE_ONLINE') return t('lead.form.courseTypeOnline', ' [Trực tuyến]');
+    if (type === 'COURSE_OFFLINE') return t('lead.form.courseTypeOffline', ' [Tại trung tâm]');
     return '';
   };
 
@@ -481,14 +476,14 @@ export default function LeadRegistrationForm({
     const phoneTrimmed = value ? value.trim() : '';
 
     if (!phoneTrimmed && !hasEmail) {
-      return Promise.reject(new Error('Vui lòng nhập Số điện thoại hoặc Email'));
+      return Promise.reject(new Error(t('lead.form.contactRequired', 'Vui lòng nhập Số điện thoại hoặc Email')));
     }
 
     if (phoneTrimmed) {
       const cleaned = normalizePhone(phoneTrimmed);
       if (!VIETNAMESE_PHONE_REGEX.test(cleaned)) {
         return Promise.reject(
-          new Error('Số điện thoại không đúng định dạng (+84 hoặc 03x, 05x, 07x, 08x, 09x)')
+          new Error(t('lead.form.phoneInvalid', 'Số điện thoại không đúng định dạng (+84 hoặc 03x, 05x, 07x, 08x, 09x)'))
         );
       }
     }
@@ -501,13 +496,13 @@ export default function LeadRegistrationForm({
     const emailTrimmed = value ? value.trim() : '';
 
     if (!emailTrimmed && !hasPhone) {
-      return Promise.reject(new Error('Vui lòng nhập Email hoặc Số điện thoại'));
+      return Promise.reject(new Error(t('lead.form.emailRequired', 'Vui lòng nhập Email hoặc Số điện thoại')));
     }
 
     if (emailTrimmed) {
       const normalized = normalizeEmail(emailTrimmed);
       if (!EMAIL_REGEX.test(normalized)) {
-        return Promise.reject(new Error('Email không đúng định dạng (vd: user@example.com)'));
+        return Promise.reject(new Error(t('lead.form.emailInvalid', 'Email không đúng định dạng (vd: user@example.com)')));
       }
     }
     return Promise.resolve();
@@ -521,12 +516,12 @@ export default function LeadRegistrationForm({
       const cleanedPhone = values.phone && values.phone.trim() ? normalizePhone(values.phone) : undefined;
 
       if (!cleanedEmail && !cleanedPhone) {
-        toast.error('Vui lòng nhập ít nhất Số điện thoại hoặc Email để liên hệ');
+        toast.error(t('lead.form.phoneOrEmailToast', 'Vui lòng nhập ít nhất Số điện thoại hoặc Email để liên hệ'));
         return;
       }
 
       if (!values.courseId) {
-        toast.error('Vui lòng chọn khóa học bạn muốn đăng ký tư vấn');
+        toast.error(t('lead.form.courseToast', 'Vui lòng chọn khóa học bạn muốn đăng ký tư vấn'));
         return;
       }
 
@@ -553,9 +548,9 @@ export default function LeadRegistrationForm({
 
       setSubmittedLead({
         fullName: values.fullName.trim(),
-        email: cleanedEmail || 'Chưa cung cấp (chờ liên hệ qua SĐT)',
-        phone: cleanedPhone || 'Chưa cung cấp (chờ liên hệ qua Email)',
-        courseName: selectedCourseObj ? selectedCourseObj.title : 'Khóa học đã chọn',
+        email: cleanedEmail || t('lead.form.emailNotProvided', 'Chưa cung cấp (chờ liên hệ qua SĐT)'),
+        phone: cleanedPhone || t('lead.form.phoneNotProvided', 'Chưa cung cấp (chờ liên hệ qua Email)'),
+        courseName: selectedCourseObj ? selectedCourseObj.title : t('lead.form.courseFallback', 'Khóa học đã chọn'),
         isPlacementTest: values.isPlacementTest,
       });
 
@@ -566,12 +561,13 @@ export default function LeadRegistrationForm({
       }
     } catch (err: unknown) {
       console.error('Lỗi khi gửi đăng ký tư vấn:', err);
-      const errorMsg =
+      const serverMessage =
         (err as { message?: string; response?: { data?: { message?: string } } })?.response
           ?.data?.message ||
-        (err as { message?: string })?.message ||
-        'Đã có lỗi xảy ra khi gửi thông tin. Vui lòng thử lại hoặc gọi Hotline!';
-      toast.error(errorMsg);
+        (err as { message?: string })?.message;
+      toast.error(isEn
+        ? t('lead.form.serverError', 'Đã có lỗi xảy ra khi gửi thông tin. Vui lòng thử lại hoặc gọi đường dây nóng!')
+        : serverMessage || t('lead.form.serverError', 'Đã có lỗi xảy ra khi gửi thông tin. Vui lòng thử lại hoặc gọi đường dây nóng!'));
     } finally {
       setLoading(false);
     }
@@ -582,6 +578,7 @@ export default function LeadRegistrationForm({
       <Form
         form={form}
         layout="vertical"
+        className={compact ? 'lead-form lead-form-compact' : 'lead-form lead-form-full'}
         onFinish={handleSubmit}
         initialValues={{
           isPlacementTest: false,
@@ -589,37 +586,61 @@ export default function LeadRegistrationForm({
           courseId: initialCourseId,
         }}
       >
+        {!compact && (
+          <div className="lead-form-intro">
+            <span className="lead-form-kicker">{t('lead.form.kicker', 'Biểu mẫu đăng ký')}</span>
+            <h3 className="lead-form-title">{t('lead.form.title', 'Đăng ký nhận tư vấn & kiểm tra trình độ')}</h3>
+            <p className="lead-form-sub">
+              {t('lead.form.subtitle', 'Điền thông tin bên dưới — tư vấn viên sẽ liên hệ và xếp lịch kiểm tra trong 24 giờ.')}
+            </p>
+          </div>
+        )}
+
+        <div className="lead-progress" aria-hidden="true">
+          <div className="lead-progress-step is-active">
+            <span className="lead-progress-num">01</span>
+            <span className="lead-progress-label">{t('lead.form.step1', 'Thông tin liên hệ')}</span>
+          </div>
+          <span className="lead-progress-bar" />
+          <div className="lead-progress-step">
+            <span className="lead-progress-num">02</span>
+            <span className="lead-progress-label">{t('lead.form.step2', 'Khóa học & nhu cầu')}</span>
+          </div>
+        </div>
+
+        <div className="lead-section-label">{t('lead.form.step1', 'Thông tin liên hệ')}</div>
+
         {/* HỌ VÀ TÊN (BẮT BUỘC) */}
         <Form.Item
           name="fullName"
-          label={<span style={{ fontWeight: 600 }}>Họ và tên</span>}
+          label={<span className="lead-label">{t('lead.form.name', 'Họ và tên')}</span>}
+          style={compact ? { marginBottom: 8 } : undefined}
           rules={[
-            { required: true, message: 'Vui lòng nhập họ và tên của bạn' },
-            { min: 2, message: 'Họ tên phải có ít nhất 2 ký tự' },
+            { required: true, message: t('lead.form.nameRequired', 'Vui lòng nhập họ và tên của bạn') },
+            { min: 2, message: t('lead.form.nameMin', 'Họ tên phải có ít nhất 2 ký tự') },
           ]}
         >
           <Input
-            prefix={<UserOutlined style={{ color: '#94a3b8' }} />}
-            placeholder="Ví dụ: Nguyễn Văn A"
+            placeholder={t('lead.form.namePlaceholder', 'Ví dụ: Nguyễn Văn A')}
             size={compact ? 'middle' : 'large'}
           />
         </Form.Item>
 
         {/* SĐT HOẶC EMAIL (BẮT BUỘC ÍT NHẤT 1 TRONG 2) */}
-        <div style={{ display: 'grid', gridTemplateColumns: compact ? '1fr' : '1fr 1fr', gap: 12 }}>
+        <div className="lead-form-pair">
           <Form.Item
             name="phone"
             label={
-              <span style={{ fontWeight: 600 }}>
-                Số điện thoại <Text type="danger">*</Text>
+              <span className="lead-label">
+                {t('lead.form.phone', 'Số điện thoại')} <span className="lead-req">*</span>
               </span>
             }
+            style={compact ? { marginBottom: 8 } : undefined}
             dependencies={['email']}
             rules={[{ validator: validatePhone }]}
-            tooltip="Bắt buộc nhập Số điện thoại hoặc Email để tư vấn viên liên hệ hỗ trợ"
+            tooltip={t('lead.form.phoneTooltip', 'Bắt buộc nhập Số điện thoại hoặc Email để tư vấn viên liên hệ hỗ trợ')}
           >
             <Input
-              prefix={<PhoneOutlined style={{ color: '#94a3b8' }} />}
               placeholder="0912 345 678"
               size={compact ? 'middle' : 'large'}
               onChange={(e) => {
@@ -638,16 +659,16 @@ export default function LeadRegistrationForm({
           <Form.Item
             name="email"
             label={
-              <span style={{ fontWeight: 600 }}>
-                Email <Text type="danger">*</Text>
+              <span className="lead-label">
+                {t('lead.form.email', 'Email')} <span className="lead-req">*</span>
               </span>
             }
+            style={compact ? { marginBottom: 8 } : undefined}
             dependencies={['phone']}
             rules={[{ validator: validateEmail }]}
-            tooltip="Bắt buộc nhập Email hoặc Số điện thoại để gửi lộ trình và thông tin tài khoản"
+            tooltip={t('lead.form.emailTooltip', 'Bắt buộc nhập Email hoặc Số điện thoại để gửi lộ trình và thông tin tài khoản')}
           >
             <Input
-              prefix={<MailOutlined style={{ color: '#94a3b8' }} />}
               placeholder="email@example.com"
               size={compact ? 'middle' : 'large'}
               onChange={(e) => {
@@ -689,29 +710,31 @@ export default function LeadRegistrationForm({
           />
         )}
 
-        <div style={{ marginBottom: 12, marginTop: -6 }}>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            💡 <span style={{ color: '#0284c7' }}>Lưu ý:</span> Bạn cần điền ít nhất <strong>Số điện thoại</strong> hoặc <strong>Email</strong> chính xác để nhận phản hồi.
-          </Text>
+        <div className="lead-form-hint">
+          <InfoCircleOutlined aria-hidden="true" />
+          <span>
+            {t('lead.form.contactHint', 'Điền ít nhất Số điện thoại hoặc Email chính xác để nhận phản hồi từ tư vấn viên.')}
+          </span>
+        </div>
+
+        <div className="lead-section-label lead-section-label--secondary">
+          {t('lead.form.step2', 'Khóa học & nhu cầu')}
         </div>
 
         {/* LỌC THEO DANH MỤC KHÓA HỌC */}
+        <div className="lead-form-pair">
         <Form.Item
           name="categoryId"
           label={
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span style={{ fontWeight: 600 }}>Danh mục khóa học</span>
-              <span style={{ fontSize: 12, color: '#64748b' }}>
-                {selectedCategory === 'ALL'
-                  ? `(Tất cả ${courses.length} khóa)`
-                  : `(${filteredCourses.length} khóa phù hợp)`}
-              </span>
+            <div className="lead-label-row">
+              <span className="lead-label">{t('lead.form.category', 'Danh mục khóa học')}</span>
             </div>
           }
-          tooltip="Chọn danh mục để xem ngay các khóa học tương ứng"
+          tooltip={t('lead.form.categoryTooltip', 'Chọn danh mục để xem ngay các khóa học tương ứng')}
+          style={compact ? { marginBottom: 8 } : undefined}
         >
           <Select
-            placeholder="-- Chọn danh mục để lọc khóa học --"
+            placeholder={t('lead.form.categoryPlaceholder', '-- Chọn danh mục để lọc khóa học --')}
             size={compact ? 'middle' : 'large'}
             onChange={(val) => {
               form.setFieldValue('categoryId', val);
@@ -733,17 +756,13 @@ export default function LeadRegistrationForm({
                 setCourseSelectOpen(true);
               }, 120);
             }}
-            suffixIcon={<AppstoreOutlined style={{ color: '#94a3b8' }} />}
           >
-            <Option value="ALL">Tất cả danh mục ({courses.length} khóa học)</Option>
-            {categories.map((cat) => {
-              const count = getCategoryCount(cat);
-              return (
-                <Option key={cat.id} value={cat.id}>
-                  {cat.name} ({count} khóa)
-                </Option>
-              );
-            })}
+            <Option value="ALL">{t('lead.form.allCategories', 'Tất cả danh mục')}</Option>
+            {categories.map((cat) => (
+              <Option key={cat.id} value={cat.id}>
+                {isEn ? translatePublicCategory(cat.name) : cat.name}
+              </Option>
+            ))}
           </Select>
         </Form.Item>
 
@@ -751,19 +770,15 @@ export default function LeadRegistrationForm({
         <Form.Item
           name="courseId"
           label={
-            <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-              <span style={{ fontWeight: 600 }}>
-                Khóa học quan tâm <Text type="danger">*</Text>
+            <div className="lead-label-row">
+              <span className="lead-label">
+                {t('lead.form.course', 'Khóa học quan tâm')} <span className="lead-req">*</span>
               </span>
-              {selectedCategory !== 'ALL' && (
-                <Tag color="blue" style={{ fontSize: 11, borderRadius: 10, padding: '0 6px' }}>
-                  {filteredCourses.length} khóa phù hợp
-                </Tag>
-              )}
             </div>
           }
-          rules={[{ required: true, message: 'Vui lòng chọn khóa học bạn muốn đăng ký tư vấn' }]}
-          tooltip="Bắt buộc chọn khóa học để tư vấn viên chuẩn bị thông tin lộ trình và học phí chính xác"
+          rules={[{ required: true, message: t('lead.form.courseRequired', 'Vui lòng chọn khóa học bạn muốn đăng ký tư vấn') }]}
+          tooltip={t('lead.form.courseTooltip', 'Bắt buộc chọn khóa học để tư vấn viên chuẩn bị thông tin lộ trình và học phí chính xác')}
+          style={compact ? { marginBottom: 8 } : undefined}
         >
           <Select
             open={courseSelectOpen}
@@ -771,20 +786,19 @@ export default function LeadRegistrationForm({
             onSelect={() => setCourseSelectOpen(false)}
             placeholder={
               loadingCourses
-                ? 'Đang tải danh sách khóa học...'
+                ? t('lead.form.courseLoading', 'Đang tải danh sách khóa học...')
                 : filteredCourses.length > 0
-                  ? `-- Chọn khóa học (${filteredCourses.length} khóa phù hợp) --`
-                  : '-- Chưa có khóa học trong danh mục này --'
+                  ? t('lead.form.coursePlaceholder', '-- Chọn khóa học --')
+                  : t('lead.form.courseEmpty', '-- Chưa có khóa học trong danh mục này --')
             }
             size={compact ? 'middle' : 'large'}
             loading={loadingCourses}
             showSearch
             optionFilterProp="children"
-            suffixIcon={<BookOutlined style={{ color: '#94a3b8' }} />}
           >
             {selectedCategory === 'ALL'
               ? groupedCourses.map(([groupName, groupList]) => (
-                  <OptGroup key={groupName} label={`${groupName} (${groupList.length} khóa)`}>
+                  <OptGroup key={groupName} label={groupName}>
                     {groupList.map((c) => (
                       <Option key={c.id} value={c.id}>
                         {c.title}
@@ -805,55 +819,52 @@ export default function LeadRegistrationForm({
                 ))}
           </Select>
         </Form.Item>
+        </div>
 
         {/* ĐĂNG KÝ KIỂM TRA TRÌNH ĐỘ ĐẦU VÀO */}
-        <Form.Item name="isPlacementTest" valuePropName="checked" style={{ marginBottom: 12 }}>
-          <Checkbox>
-            <span style={{ fontWeight: 500, color: '#1e293b' }}>
-              Đăng ký làm bài kiểm tra trình độ đầu vào (Placement Test miễn phí)
+        <Form.Item
+          name="isPlacementTest"
+          valuePropName="checked"
+          className="lead-placement"
+          style={{ marginBottom: compact ? 8 : 14 }}
+        >
+          <Checkbox className="lead-placement-box">
+            <span className="lead-placement-copy">
+              <span className="lead-placement-title">
+                {t('lead.form.placement', 'Đăng ký làm bài kiểm tra trình độ đầu vào')}
+                <Tag color="cyan" className="lead-placement-tag">
+                  {t('lead.form.free', 'Miễn phí')}
+                </Tag>
+              </span>
             </span>
-            <Tag color="cyan" style={{ marginLeft: 8 }}>
-              Miễn phí
-            </Tag>
           </Checkbox>
         </Form.Item>
 
         {/* GHI CHÚ / NHU CẦU */}
         <Form.Item
           name="note"
-          label={<span style={{ fontWeight: 600 }}>Nhu cầu tư vấn / Ghi chú thêm</span>}
+          label={<span className="lead-label">{t('lead.form.needs', 'Nhu cầu tư vấn / Ghi chú thêm')}</span>}
+          style={compact ? { marginBottom: 10 } : undefined}
         >
           <Input.TextArea
             rows={compact ? 2 : 3}
-            placeholder="Ví dụ: Mong muốn đạt IELTS 6.5 trong 6 tháng, thời gian rảnh buổi tối 2-4-6..."
+            placeholder={t('lead.form.notesPlaceholder', 'Ví dụ: Mong muốn đạt IELTS 6.5 trong 6 tháng, thời gian rảnh buổi tối 2-4-6...')}
           />
         </Form.Item>
 
         {/* NÚT GỬI */}
-        <Button
-          type="primary"
-          htmlType="submit"
-          size={compact ? 'middle' : 'large'}
-          block
-          loading={loading}
-          icon={<SendOutlined />}
-          style={{
-            height: compact ? 42 : 48,
-            fontSize: 16,
-            fontWeight: 700,
-            background: 'linear-gradient(135deg, #1677ff 0%, #0958d9 100%)',
-            boxShadow: '0 4px 12px rgba(22, 119, 255, 0.3)',
-            borderRadius: 8,
-          }}
-        >
-          Gửi thông tin đăng ký tư vấn
-        </Button>
-
-        <div style={{ textAlign: 'center', marginTop: 12 }}>
-          <Text type="secondary" style={{ fontSize: 12 }}>
-            <ClockCircleOutlined style={{ marginRight: 4 }} />
-            Tư vấn viên sẽ tiếp nhận và liên hệ lại trong vòng 24 giờ làm việc.
-          </Text>
+        <div className="lead-submit-wrap">
+          <Button
+            type="primary"
+            htmlType="submit"
+            size="large"
+            className="lead-submit"
+            block
+            loading={loading}
+          >
+            {t('lead.form.submit', 'Gửi thông tin đăng ký tư vấn')}
+            <ArrowRightOutlined className="lead-submit-arrow" />
+          </Button>
         </div>
       </Form>
 
@@ -864,73 +875,54 @@ export default function LeadRegistrationForm({
         onCancel={() => setSuccessModalVisible(false)}
         footer={[
           <Button key="close" type="primary" onClick={() => setSuccessModalVisible(false)}>
-            Đã hiểu & Đóng
+            {t('lead.form.closeSuccess', 'Đã hiểu & Đóng')}
           </Button>,
         ]}
         centered
-        width={520}
+        width={540}
+        className="lead-success-modal"
       >
-        <div style={{ textAlign: 'center', padding: '16px 8px' }}>
-          <CheckCircleOutlined style={{ fontSize: 56, color: '#52c41a', marginBottom: 16 }} />
-          <Title level={3} style={{ marginBottom: 8, color: '#0f172a' }}>
-            Đăng ký tư vấn thành công!
+        <div className="lead-success">
+          <span className="lead-success-icon" aria-hidden="true">
+            <CheckCircleOutlined />
+          </span>
+          <Title level={3} className="lead-success-title">
+            {t('lead.form.successTitle', 'Đăng ký tư vấn thành công!')}
           </Title>
-          <Paragraph type="secondary" style={{ fontSize: 15, marginBottom: 20 }}>
-            Hệ thống ECMS đã ghi nhận thông tin đăng ký quan tâm của bạn qua Form Web.
+          <Paragraph type="secondary" className="lead-success-lead">
+            {t('lead.form.successDescription', 'Hệ thống ECMS đã ghi nhận thông tin đăng ký quan tâm của bạn qua Form Web.')}
           </Paragraph>
 
           {submittedLead && (
-            <div
-              style={{
-                background: '#f8fafc',
-                border: '1px solid #e2e8f0',
-                borderRadius: 8,
-                padding: '16px 20px',
-                textAlign: 'left',
-                marginBottom: 20,
-              }}
-            >
-              <Space direction="vertical" size={8} style={{ width: '100%' }}>
-                <div>
-                  <Text type="secondary">Họ và tên: </Text>
-                  <Text strong>{submittedLead.fullName}</Text>
+            <div className="lead-success-card">
+              <div className="lead-success-row">
+                <span>{t('lead.form.summaryName', 'Họ và tên')}</span>
+                <strong>{submittedLead.fullName}</strong>
+              </div>
+              <div className="lead-success-row">
+                <span>{t('lead.form.summaryPhone', 'Số điện thoại')}</span>
+                <strong>{submittedLead.phone}</strong>
+              </div>
+              <div className="lead-success-row">
+                <span>{t('lead.form.summaryEmail', 'Email')}</span>
+                <strong>{submittedLead.email}</strong>
+              </div>
+              <div className="lead-success-row">
+                <span>{t('lead.form.summaryCourse', 'Khóa học quan tâm')}</span>
+                <strong className="lead-success-course">{submittedLead.courseName}</strong>
+              </div>
+              {submittedLead.isPlacementTest && (
+                <div className="lead-success-tag">
+                  <Tag color="green">{t('lead.form.placementRegistered', 'Đã đăng ký kiểm tra trình độ đầu vào')}</Tag>
                 </div>
-                <div>
-                  <Text type="secondary">Số điện thoại: </Text>
-                  <Text strong>{submittedLead.phone}</Text>
-                </div>
-                <div>
-                  <Text type="secondary">Email: </Text>
-                  <Text strong>{submittedLead.email}</Text>
-                </div>
-                <div>
-                  <Text type="secondary">Khóa học quan tâm: </Text>
-                  <Text strong style={{ color: '#1677ff' }}>
-                    {submittedLead.courseName}
-                  </Text>
-                </div>
-                {submittedLead.isPlacementTest && (
-                  <div>
-                    <Tag color="green">Đã đăng ký kiểm tra trình độ đầu vào (Placement Test)</Tag>
-                  </div>
-                )}
-              </Space>
+              )}
             </div>
           )}
 
-          <div
-            style={{
-              background: '#eff6ff',
-              borderRadius: 6,
-              padding: '12px 16px',
-              borderLeft: '4px solid #3b82f6',
-              textAlign: 'left',
-            }}
-          >
-            <Paragraph style={{ margin: 0, fontSize: 13, color: '#1e40af' }}>
-              <strong>Quy trình tiếp theo:</strong> Hồ sơ của bạn đã được chuyển vào hàng đợi xử
-              lý. Tư vấn viên phụ trách sẽ liên hệ qua điện thoại hoặc email để hỗ trợ lộ trình học tập, lịch
-              học và học phí ưu đãi trong vòng 24 giờ.
+          <div className="lead-success-next">
+            <span className="lead-success-next-title">{t('lead.form.successNext', 'Quy trình tiếp theo')}</span>
+            <Paragraph>
+              {t('lead.form.nextStepsDescription', 'Hồ sơ của bạn đã được chuyển vào hàng đợi xử lý. Tư vấn viên phụ trách sẽ liên hệ qua điện thoại hoặc email để hỗ trợ lộ trình học tập, lịch học và học phí ưu đãi trong vòng 24 giờ.')}
             </Paragraph>
           </div>
         </div>

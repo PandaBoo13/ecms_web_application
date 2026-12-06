@@ -145,7 +145,9 @@ class ConsultantManagerInvoiceHappyPathTest {
         verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof InvoicePaidEvent paid
                 && NEW_INVOICE_ID.equals(paid.invoiceId()) && !paid.sendDefaultNotification()));
         verify(eventPublisher).publishEvent(argThat((Object e) -> e instanceof InvoiceCreatedFromLeadEvent created
-                && NEW_INVOICE_ID.equals(created.invoiceId())));
+                && NEW_INVOICE_ID.equals(created.invoiceId())
+                && !created.hadStudentAtCreation()
+                && created.studentIdAtCreation() == null));
     }
 
     @Test

@@ -133,10 +133,8 @@ public class TuitionServiceImpl implements TuitionService {
     }
 
     private Invoice createOrReuseOnlineCheckoutInvoice(Long courseId, OnlineCheckoutRequest request, Long accountId) {
-        Course course = getCourse(courseId);
-        if (course.getCourseType() == CourseType.OFFLINE) {
-            course = lockOfflineCourse(courseId);
-        }
+        Course course = courseRepository.findByIdForUpdate(courseId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
         if (course.getStatus() != CourseStatus.PUBLISHED) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Khóa học hiện chưa được mở bán");
         }
@@ -365,15 +363,16 @@ public class TuitionServiceImpl implements TuitionService {
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ tạo hóa đơn thủ công cho khóa OFFLINE");
         }
+        ensureCourseOpenForNewLeadInvoice(course);
         Student matchedStudent = null;
         if (lead.getStudentId() != null) {
             matchedStudent = studentRepository.findById(lead.getStudentId()).orElse(null);
         }
-        if (matchedStudent == null && lead.getEmail() != null && !lead.getEmail().isBlank()) {
-            matchedStudent = studentRepository.findByEmailIgnoreCase(lead.getEmail().trim()).orElse(null);
-        }
         if (matchedStudent == null && lead.getPhone() != null && !lead.getPhone().isBlank()) {
             matchedStudent = studentRepository.findByPhone(lead.getPhone().trim()).orElse(null);
+        }
+        if (matchedStudent == null && lead.getEmail() != null && !lead.getEmail().isBlank()) {
+            matchedStudent = studentRepository.findByEmailIgnoreCase(lead.getEmail().trim()).orElse(null);
         }
         if (matchedStudent != null) {
             if (enrollmentRepository.existsByCourseIdAndStudentIdAndStatusNot(
@@ -431,7 +430,8 @@ public class TuitionServiceImpl implements TuitionService {
             // Vẫn phát InvoicePaidEvent để tạo ghi danh/email, nhưng tắt notification mặc định
             // vì luồng này có thông báo riêng cho kế toán/học viên.
             eventPublisher.publishEvent(new InvoicePaidEvent(saved.getId(), false));
-            eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId()));
+            eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId(),
+                    matchedStudent != null, matchedStudent == null ? null : matchedStudent.getId()));
             return new CreateInvoiceFromLeadResponse(toResponse(saved), null);
         }
 
@@ -442,7 +442,8 @@ public class TuitionServiceImpl implements TuitionService {
         PaymentLinkResponse link = matchedStudent == null
                 ? paymentLinkService.queuePaymentLinkFromLead(saved.getId(), request.getEmail())
                 : null;
-        eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId()));
+        eventPublisher.publishEvent(new InvoiceCreatedFromLeadEvent(saved.getId(),
+                matchedStudent != null, matchedStudent == null ? null : matchedStudent.getId()));
         return new CreateInvoiceFromLeadResponse(toResponse(saved), link);
     }
 
@@ -561,14 +562,17 @@ public class TuitionServiceImpl implements TuitionService {
     @Transactional
     public InvoiceResponse confirmCashPayment(Long invoiceId, String proofUrl) {
         requireFinanceStaff();
+        Invoice snapshot = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        Course course = lockOfflineCourse(snapshot.getCourseId());
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
         requirePayable(invoice);
-        Course course = lockOfflineCourse(invoice.getCourseId());
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ xác nhận tiền mặt cho khóa OFFLINE");
         }
+        ensureCourseAcceptsEnrollment(course);
         if (invoiceNeedsCapacity(invoice)) {
             ensureOfflineInvoiceCapacity(course, invoice.getId());
         }
@@ -589,14 +593,17 @@ public class TuitionServiceImpl implements TuitionService {
     @Transactional
     public InvoiceResponse confirmBankTransferPayment(Long invoiceId, String transactionReference, String proofUrl) {
         requireFinanceStaff();
+        Invoice snapshot = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        Course course = lockOfflineCourse(snapshot.getCourseId());
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
         requirePayable(invoice);
-        Course course = lockOfflineCourse(invoice.getCourseId());
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ xác nhận chuyển khoản cho khóa OFFLINE");
         }
+        ensureCourseAcceptsEnrollment(course);
         if (transactionReference == null || transactionReference.isBlank()) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng nhập mã giao dịch ngân hàng");
         }
@@ -621,6 +628,9 @@ public class TuitionServiceImpl implements TuitionService {
     @Transactional
     public InvoiceResponse extendDueDate(Long invoiceId, ExtendInvoiceDueDateRequest request) {
         requireFinanceStaff();
+        Invoice snapshot = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        Course course = lockOfflineCourse(snapshot.getCourseId());
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
@@ -629,7 +639,7 @@ public class TuitionServiceImpl implements TuitionService {
         if (!isEffectivelyOverdue(invoice, LocalDateTime.now())) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ gia hạn được hóa đơn đã quá hạn thanh toán");
         }
-        Course course = lockOfflineCourse(invoice.getCourseId());
+        ensureCourseAcceptsEnrollment(course);
         if (course.getCourseType() != CourseType.OFFLINE || request.getDueAt() == null
                 || !request.getDueAt().isAfter(LocalDateTime.now())
                 || (invoice.getCreatedAt() != null && request.getDueAt().isBefore(invoice.getCreatedAt()))) {
@@ -804,9 +814,8 @@ public class TuitionServiceImpl implements TuitionService {
         if (request.getPayerName() == null || request.getPayerName().trim().isEmpty()) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng nhập họ tên người nhận hoàn");
         }
-        if (request.getPayerEmail() == null || request.getPayerEmail().trim().isEmpty()) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng nhập email người nhận hoàn");
-        }
+        // Email người nhận hoàn không bắt buộc: để trống sẽ lấy mặc định từ hóa đơn gốc /
+        // hồ sơ học viên (xem resolveRefundEmail).
         if (request.getRefundedAt() != null && request.getRefundedAt().isAfter(LocalDateTime.now())) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Ngày hoàn tiền không được ở tương lai");
         }
@@ -832,6 +841,12 @@ public class TuitionServiceImpl implements TuitionService {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Hóa đơn gốc đã có chứng từ hoàn tiền");
         }
 
+        String refundEmail = resolveRefundEmail(original, request.getPayerEmail());
+        if (refundEmail == null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST,
+                    "Hóa đơn gốc chưa có email người nhận; vui lòng nhập email người nhận hoàn");
+        }
+
         Invoice refund = new Invoice();
         refund.setInvoiceCode(generateInvoiceCode());
         refund.setType(InvoiceType.REFUND);
@@ -839,7 +854,7 @@ public class TuitionServiceImpl implements TuitionService {
         refund.setStudentId(original.getStudentId());
         refund.setLeadId(original.getLeadId());
         refund.setPayerName(request.getPayerName() != null ? request.getPayerName().trim() : null);
-        refund.setPayerEmail(request.getPayerEmail() != null ? request.getPayerEmail().trim() : null);
+        refund.setPayerEmail(refundEmail);
         refund.setPayerPhone(trimToNull(request.getPayerPhone()));
         refund.setCourseId(original.getCourseId());
         refund.setAmount(request.getAmount());
@@ -862,6 +877,40 @@ public class TuitionServiceImpl implements TuitionService {
 
         eventPublisher.publishEvent(new InvoiceRefundedEvent(saved.getId()));
         return toResponse(saved);
+    }
+
+    /**
+     * Email nhận xác nhận hoàn tiền: ưu tiên email kế toán nhập, sau đó email trên hóa đơn gốc,
+     * rồi email hồ sơ học viên / lead của hóa đơn gốc. Trả null khi không xác định được email.
+     */
+    private String resolveRefundEmail(Invoice original, String requestedEmail) {
+        String requested = trimToNull(requestedEmail);
+        if (requested != null) {
+            return requested;
+        }
+        String invoiceEmail = trimToNull(original.getPayerEmail());
+        if (invoiceEmail != null) {
+            return invoiceEmail;
+        }
+        if (original.getStudentId() != null) {
+            String studentEmail = studentRepository.findById(original.getStudentId())
+                    .map(Student::getEmail)
+                    .map(this::trimToNull)
+                    .orElse(null);
+            if (studentEmail != null) {
+                return studentEmail;
+            }
+        }
+        if (original.getLeadId() != null) {
+            String leadEmail = leadRepository.findById(original.getLeadId())
+                    .map(Lead::getEmail)
+                    .map(this::trimToNull)
+                    .orElse(null);
+            if (leadEmail != null) {
+                return leadEmail;
+            }
+        }
+        return null;
     }
 
     private void ensureRefundBeforeCourseEnd(Course course, LocalDateTime refundedAt) {
@@ -1082,6 +1131,22 @@ public class TuitionServiceImpl implements TuitionService {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Thao tác này chỉ áp dụng cho khóa OFFLINE");
         }
         return course;
+    }
+
+    private void ensureCourseAcceptsEnrollment(Course course) {
+        if (course.getStatus() != CourseStatus.PUBLISHED && course.getStatus() != CourseStatus.ONGOING) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ khóa PUBLISHED hoặc ONGOING mới được tạo/xác nhận hóa đơn ghi danh "
+                            + "(trạng thái hiện tại: " + course.getStatus() + ")");
+        }
+    }
+
+    private void ensureCourseOpenForNewLeadInvoice(Course course) {
+        if (course.getStatus() != CourseStatus.PUBLISHED) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ khóa PUBLISHED đang mở ghi danh mới được tạo hóa đơn cho lead "
+                            + "(trạng thái hiện tại: " + course.getStatus() + ")");
+        }
     }
 
     /**

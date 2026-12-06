@@ -77,7 +77,7 @@ class InvoiceCreatedFromLeadNotificationListenerTest {
         invoice.setStatus(InvoiceStatus.PENDING);
         invoice.setPaymentMethod(PaymentMethod.BANK_TRANSFER);
 
-        listener.notifyInvoiceCreated(new InvoiceCreatedFromLeadEvent(INVOICE_ID));
+        listener.notifyInvoiceCreated(event(false, null));
 
         List<NotificationRequest> sent = captured();
         assertEquals(1, sent.size());
@@ -92,12 +92,30 @@ class InvoiceCreatedFromLeadNotificationListenerTest {
         invoice.setStatus(InvoiceStatus.PAID);
         invoice.setPaymentMethod(PaymentMethod.CASH);
 
-        listener.notifyInvoiceCreated(new InvoiceCreatedFromLeadEvent(INVOICE_ID));
+        listener.notifyInvoiceCreated(event(false, null));
 
         List<NotificationRequest> sent = captured();
         assertEquals(1, sent.size());
         assertEquals("Hóa đơn tiền mặt mới đã thanh toán thành công", sent.get(0).getTitle());
         assertEquals(List.of(ACCOUNTANT_ID), sent.get(0).getReceiverAccountIds());
+    }
+
+    /**
+     * Hồi quy: luồng ghi danh OFFLINE chạy sau commit có thể đã gán studentId vào hóa đơn tiền mặt
+     * của khách hàng mới. Listener phải dựa vào cờ chốt lúc tạo, không đọc lại studentId.
+     */
+    @Test
+    void cashForNewCustomer_whenEnrollmentAttachedStudentLater_stillNotifiesOnlyAccountant() {
+        invoice.setStatus(InvoiceStatus.PAID);
+        invoice.setPaymentMethod(PaymentMethod.CASH);
+        invoice.setStudentId(2L);
+
+        listener.notifyInvoiceCreated(event(false, null));
+
+        List<NotificationRequest> sent = captured();
+        assertEquals(1, sent.size());
+        assertEquals(List.of(ACCOUNTANT_ID), sent.get(0).getReceiverAccountIds());
+        verifyNoInteractions(studentRepository);
     }
 
     @Test
@@ -111,7 +129,7 @@ class InvoiceCreatedFromLeadNotificationListenerTest {
         when(studentRepository.findById(2L)).thenReturn(Optional.of(student));
         when(paymentLinkService.createPaymentRedirectUrl(INVOICE_ID)).thenReturn("https://pay.test/link");
 
-        listener.notifyInvoiceCreated(new InvoiceCreatedFromLeadEvent(INVOICE_ID));
+        listener.notifyInvoiceCreated(event(true, 2L));
 
         List<NotificationRequest> sent = captured();
         assertEquals(2, sent.size());
@@ -132,7 +150,7 @@ class InvoiceCreatedFromLeadNotificationListenerTest {
         student.setUserId(STUDENT_ACCOUNT_ID);
         when(studentRepository.findById(2L)).thenReturn(Optional.of(student));
 
-        listener.notifyInvoiceCreated(new InvoiceCreatedFromLeadEvent(INVOICE_ID));
+        listener.notifyInvoiceCreated(event(true, 2L));
 
         List<NotificationRequest> sent = captured();
         assertEquals(2, sent.size());
@@ -141,6 +159,10 @@ class InvoiceCreatedFromLeadNotificationListenerTest {
         assertEquals("Hóa đơn tiền mặt mới đã thanh toán thành công", sent.get(1).getTitle());
         assertEquals(List.of(STUDENT_ACCOUNT_ID), sent.get(1).getReceiverAccountIds());
         verifyNoInteractions(paymentLinkService);
+    }
+
+    private InvoiceCreatedFromLeadEvent event(boolean hadStudentAtCreation, Long studentIdAtCreation) {
+        return new InvoiceCreatedFromLeadEvent(INVOICE_ID, hadStudentAtCreation, studentIdAtCreation);
     }
 
     private List<NotificationRequest> captured() {

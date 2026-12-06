@@ -5,6 +5,7 @@ import { Link, useNavigate } from 'react-router-dom';
 import toast from 'react-hot-toast';
 import { authApi } from '@/services/api/auth';
 import { forgotPasswordSchema, resetPasswordSchema } from '@/utils/validators';
+import { useTranslation } from '@/hooks/useTranslation';
 
 const { Title, Text, Paragraph } = Typography;
 
@@ -19,6 +20,8 @@ const maskEmail = (email: string) => {
 
 const ForgotPasswordPage = () => {
   const navigate = useNavigate();
+  const { isEn } = useTranslation();
+  const copy = (vi: string, en: string) => isEn ? en : vi;
   const [currentStep, setCurrentStep] = useState<number>(0);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -45,18 +48,17 @@ const ForgotPasswordPage = () => {
     try {
       const parsed = forgotPasswordSchema.safeParse(values);
       if (!parsed.success) {
-        setError(parsed.error.issues[0].message);
+        setError(copy(parsed.error.issues[0].message, 'Please check the email address and try again.'));
         return;
       }
       const cleanEmail = values.email.trim().toLowerCase();
       await authApi.forgotPassword({ email: cleanEmail });
       setEmail(cleanEmail);
       setCountdown(RESEND_COOLDOWN_SECONDS);
-      toast.success('Mã OTP đã được gửi đến email của bạn');
+      toast.success(copy('Mã OTP đã được gửi đến email của bạn', 'An OTP has been sent to your email'));
       setCurrentStep(1);
-    } catch (err) {
-      const e = err as { message?: string };
-      setError(e?.message || 'Không thể gửi mã OTP. Vui lòng kiểm tra lại email.');
+    } catch {
+      setError(copy('Không thể gửi mã OTP. Vui lòng kiểm tra lại email.', 'Could not send the OTP. Please check the email address and try again.'));
     } finally {
       setLoading(false);
     }
@@ -70,10 +72,9 @@ const ForgotPasswordPage = () => {
     try {
       await authApi.forgotPassword({ email });
       setCountdown(RESEND_COOLDOWN_SECONDS);
-      toast.success('Đã gửi lại mã OTP mới');
-    } catch (err) {
-      const e = err as { message?: string };
-      setError(e?.message || 'Chưa thể gửi lại mã OTP. Vui lòng thử lại sau.');
+      toast.success(copy('Đã gửi lại mã OTP mới', 'A new OTP has been sent'));
+    } catch {
+      setError(copy('Chưa thể gửi lại mã OTP. Vui lòng thử lại sau.', 'Could not resend the OTP. Please try again later.'));
     } finally {
       setLoading(false);
     }
@@ -86,16 +87,15 @@ const ForgotPasswordPage = () => {
     try {
       const cleanOtp = values.otp ? values.otp.trim() : '';
       if (!cleanOtp || cleanOtp.length !== 6) {
-        setError('Mã OTP phải gồm đúng 6 chữ số');
+        setError(copy('Mã OTP phải gồm đúng 6 chữ số', 'The OTP must contain exactly 6 digits'));
         return;
       }
       const token = await authApi.verifyOtp({ email, otp: cleanOtp });
       setResetToken(token);
-      toast.success('Xác minh OTP thành công!');
+      toast.success(copy('Xác minh OTP thành công!', 'OTP verified successfully!'));
       setCurrentStep(2);
-    } catch (err) {
-      const e = err as { message?: string };
-      setError(e?.message || 'Mã OTP không chính xác hoặc đã hết hạn.');
+    } catch {
+      setError(copy('Mã OTP không chính xác hoặc đã hết hạn.', 'The OTP is invalid or has expired.'));
     } finally {
       setLoading(false);
     }
@@ -111,7 +111,7 @@ const ForgotPasswordPage = () => {
         confirmPassword: values.confirmPassword,
       });
       if (!parsed.success) {
-        setError(parsed.error.issues[0].message);
+        setError(copy(parsed.error.issues[0].message, 'Please check the new password and confirmation.'));
         return;
       }
 
@@ -121,11 +121,10 @@ const ForgotPasswordPage = () => {
         confirmPassword: values.confirmPassword,
       });
 
-      toast.success('Đặt lại mật khẩu thành công!');
+      toast.success(copy('Đặt lại mật khẩu thành công!', 'Password reset successfully!'));
       setCurrentStep(3);
-    } catch (err) {
-      const e = err as { message?: string };
-      setError(e?.message || 'Không thể đặt lại mật khẩu. Vui lòng thử lại.');
+    } catch {
+      setError(copy('Không thể đặt lại mật khẩu. Vui lòng thử lại.', 'Could not reset your password. Please try again.'));
     } finally {
       setLoading(false);
     }
@@ -165,7 +164,7 @@ const ForgotPasswordPage = () => {
           boxShadow: '0 2px 8px rgba(0, 0, 0, 0.15)',
         }}
       >
-        Quay lại trang chủ
+        {copy('Quay lại trang chủ', 'Back to home')}
       </Button>
       <Card
         style={{
@@ -177,9 +176,9 @@ const ForgotPasswordPage = () => {
       >
         <div style={{ textAlign: 'center', marginBottom: 24 }}>
           <Title level={3} style={{ marginBottom: 4 }}>
-            Quên mật khẩu
+            {copy('Quên mật khẩu', 'Forgot password')}
           </Title>
-          <Text type="secondary">Khôi phục quyền truy cập Cổng học tập</Text>
+          <Text type="secondary">{copy('Khôi phục quyền truy cập Cổng học tập', 'Restore access to your learning portal')}</Text>
         </div>
 
         <Steps
@@ -188,8 +187,8 @@ const ForgotPasswordPage = () => {
           style={{ marginBottom: 28 }}
           items={[
             { title: 'Email' },
-            { title: 'Nhập OTP' },
-            { title: 'Mật khẩu mới' },
+            { title: copy('Nhập OTP', 'Enter OTP') },
+            { title: copy('Mật khẩu mới', 'New password') },
           ]}
         />
 
@@ -208,33 +207,33 @@ const ForgotPasswordPage = () => {
         {currentStep === 0 && (
           <Form layout="vertical" onFinish={handleSendOtp} size="large">
             <Paragraph style={{ color: '#64748b', fontSize: 13, marginBottom: 16 }}>
-              Nhập địa chỉ email liên kết với tài khoản học viên của bạn để nhận mã OTP xác thực (6 số).
+              {copy('Nhập địa chỉ email liên kết với tài khoản học viên của bạn để nhận mã OTP xác thực (6 số).', 'Enter the email linked to your student account to receive a 6-digit verification code.')}
             </Paragraph>
 
             <Form.Item
               name="email"
               rules={[
-                { required: true, message: 'Vui lòng nhập email' },
-                { type: 'email', message: 'Email không hợp lệ' },
+                { required: true, message: copy('Vui lòng nhập email', 'Please enter your email') },
+                { type: 'email', message: copy('Email không hợp lệ', 'Please enter a valid email') },
               ]}
             >
               <Input
                 prefix={<MailOutlined style={{ color: '#94a3b8' }} />}
-                placeholder="Địa chỉ email đã đăng ký"
+                placeholder={copy('Địa chỉ email đã đăng ký', 'Registered email address')}
                 autoFocus
               />
             </Form.Item>
 
             <Form.Item style={{ marginBottom: 12 }}>
               <Button type="primary" htmlType="submit" loading={loading} block>
-                Gửi mã OTP
+                {copy('Gửi mã OTP', 'Send OTP')}
               </Button>
             </Form.Item>
 
             <div style={{ textAlign: 'center' }}>
               <Link to="/login">
                 <Text type="secondary" style={{ fontSize: 13, color: '#1677ff' }}>
-                  <ArrowLeftOutlined style={{ marginRight: 6 }} /> Về trang đăng nhập
+                  <ArrowLeftOutlined style={{ marginRight: 6 }} /> {copy('Về trang đăng nhập', 'Back to login')}
                 </Text>
               </Link>
             </div>
@@ -245,19 +244,19 @@ const ForgotPasswordPage = () => {
         {currentStep === 1 && (
           <Form layout="vertical" onFinish={handleVerifyOtp} size="large">
             <Paragraph style={{ color: '#475569', fontSize: 13, marginBottom: 16 }}>
-              Mã OTP 6 số đã được gửi tới <strong>{maskEmail(email)}</strong>. Mã có hiệu lực trong 5 phút.
+              {copy('Mã OTP 6 số đã được gửi tới', 'A 6-digit OTP was sent to')} <strong>{maskEmail(email)}</strong>. {copy('Mã có hiệu lực trong 5 phút.', 'It expires in 5 minutes.')}
             </Paragraph>
 
             <Form.Item
               name="otp"
               rules={[
-                { required: true, message: 'Vui lòng nhập mã OTP' },
-                { len: 6, message: 'Mã OTP gồm đúng 6 chữ số' },
+                { required: true, message: copy('Vui lòng nhập mã OTP', 'Please enter the OTP') },
+                { len: 6, message: copy('Mã OTP gồm đúng 6 chữ số', 'The OTP must contain exactly 6 digits') },
               ]}
             >
               <Input
                 prefix={<KeyOutlined style={{ color: '#94a3b8' }} />}
-                placeholder="Nhập 6 chữ số OTP"
+                placeholder={copy('Nhập 6 chữ số OTP', 'Enter the 6-digit OTP')}
                 maxLength={6}
                 autoFocus
                 style={{
@@ -286,12 +285,12 @@ const ForgotPasswordPage = () => {
                 }}
                 style={{ padding: 0, fontSize: 12.5 }}
               >
-                ← Đổi email khác
+                {copy('← Đổi email khác', '← Use a different email')}
               </Button>
 
               {countdown > 0 ? (
                 <Text type="secondary" style={{ fontSize: 12.5 }}>
-                  Gửi lại sau <strong style={{ color: '#1677ff' }}>{countdown}s</strong>
+                  {copy('Gửi lại sau', 'Resend in')} <strong style={{ color: '#1677ff' }}>{countdown}s</strong>
                 </Text>
               ) : (
                 <Button
@@ -302,14 +301,14 @@ const ForgotPasswordPage = () => {
                   loading={loading}
                   style={{ padding: 0, fontSize: 12.5 }}
                 >
-                  Gửi lại mã OTP
+                  {copy('Gửi lại mã OTP', 'Resend OTP')}
                 </Button>
               )}
             </div>
 
             <Form.Item style={{ marginBottom: 12 }}>
               <Button type="primary" htmlType="submit" loading={loading} block>
-                Xác nhận mã OTP
+                {copy('Xác nhận mã OTP', 'Verify OTP')}
               </Button>
             </Form.Item>
           </Form>
@@ -319,49 +318,49 @@ const ForgotPasswordPage = () => {
         {currentStep === 2 && (
           <Form layout="vertical" onFinish={handleResetPassword} size="large">
             <Paragraph style={{ color: '#475569', fontSize: 13, marginBottom: 16 }}>
-              Vui lòng thiết lập mật khẩu mới (tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số).
+              {copy('Vui lòng thiết lập mật khẩu mới (tối thiểu 8 ký tự, gồm chữ hoa, chữ thường và số).', 'Set a new password (at least 8 characters, including uppercase, lowercase, and a number).')}
             </Paragraph>
 
             <Form.Item
               name="newPassword"
-              label="Mật khẩu mới"
+              label={copy('Mật khẩu mới', 'New password')}
               rules={[
-                { required: true, message: 'Vui lòng nhập mật khẩu mới' },
-                { min: 8, message: 'Mật khẩu tối thiểu 8 ký tự' },
+                { required: true, message: copy('Vui lòng nhập mật khẩu mới', 'Please enter a new password') },
+                { min: 8, message: copy('Mật khẩu tối thiểu 8 ký tự', 'Password must be at least 8 characters') },
               ]}
             >
               <Input.Password
                 prefix={<LockOutlined style={{ color: '#94a3b8' }} />}
-                placeholder="Nhập mật khẩu mới"
+                placeholder={copy('Nhập mật khẩu mới', 'Enter a new password')}
                 autoFocus
               />
             </Form.Item>
 
             <Form.Item
               name="confirmPassword"
-              label="Xác nhận mật khẩu mới"
+              label={copy('Xác nhận mật khẩu mới', 'Confirm new password')}
               dependencies={['newPassword']}
               rules={[
-                { required: true, message: 'Vui lòng xác nhận mật khẩu mới' },
+                { required: true, message: copy('Vui lòng xác nhận mật khẩu mới', 'Please confirm your new password') },
                 ({ getFieldValue }) => ({
                   validator(_, value) {
                     if (!value || getFieldValue('newPassword') === value) {
                       return Promise.resolve();
                     }
-                    return Promise.reject(new Error('Mật khẩu xác nhận không khớp'));
+                    return Promise.reject(new Error(copy('Mật khẩu xác nhận không khớp', 'Passwords do not match')));
                   },
                 }),
               ]}
             >
               <Input.Password
                 prefix={<LockOutlined style={{ color: '#94a3b8' }} />}
-                placeholder="Nhập lại mật khẩu mới"
+                placeholder={copy('Nhập lại mật khẩu mới', 'Re-enter your new password')}
               />
             </Form.Item>
 
             <Form.Item style={{ marginBottom: 0 }}>
               <Button type="primary" htmlType="submit" loading={loading} block>
-                Đặt lại mật khẩu
+                {copy('Đặt lại mật khẩu', 'Reset password')}
               </Button>
             </Form.Item>
           </Form>
@@ -371,12 +370,12 @@ const ForgotPasswordPage = () => {
         {currentStep === 3 && (
           <Result
             status="success"
-            title="Đặt lại mật khẩu thành công!"
-            subTitle="Mật khẩu tài khoản của bạn đã được cập nhật thành công. Vui lòng đăng nhập với mật khẩu mới."
+            title={copy('Đặt lại mật khẩu thành công!', 'Password reset successfully!')}
+            subTitle={copy('Mật khẩu tài khoản của bạn đã được cập nhật thành công. Vui lòng đăng nhập với mật khẩu mới.', 'Your password has been updated. Please log in with your new password.')}
             extra={
               <Space direction="vertical" style={{ width: '100%' }}>
                 <Button type="primary" size="large" onClick={() => navigate('/login')} block>
-                  Đăng nhập ngay
+                  {copy('Đăng nhập ngay', 'Log in now')}
                 </Button>
               </Space>
             }

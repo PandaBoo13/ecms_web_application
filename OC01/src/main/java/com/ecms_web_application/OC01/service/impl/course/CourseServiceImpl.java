@@ -12,6 +12,7 @@ import com.ecms_web_application.OC01.entity.course.CourseResource;
 import com.ecms_web_application.OC01.entity.course.Question;
 import com.ecms_web_application.OC01.entity.enums.*;
 import com.ecms_web_application.OC01.entity.request.Request;
+import com.ecms_web_application.OC01.event.CourseCancellationEmailEvent;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.generic.mapper.CourseModuleMapper;
 import com.ecms_web_application.OC01.generic.validator.CourseValidator;
@@ -195,6 +196,20 @@ public class CourseServiceImpl implements CourseService {
             response.setCurrentStudents(studentCounts.getOrDefault(course.getId(), 0));
             return response;
         });
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public List<CategoryCourseCountResponse> countByCategory(String status, String type) {
+        CourseStatus st = StringUtils.hasText(status) ? CourseStatus.valueOf(status.toUpperCase()) : null;
+        CourseType tp = StringUtils.hasText(type) ? CourseType.valueOf(type.toUpperCase()) : null;
+
+        return courseRepository.countCoursesByCategory(st, tp).stream()
+                .map(row -> new CategoryCourseCountResponse(
+                        (Long) row[0],
+                        (String) row[1],
+                        ((Number) row[2]).longValue()))
+                .toList();
     }
 
     // ============================================================
@@ -555,6 +570,13 @@ public class CourseServiceImpl implements CourseService {
         active.addAll(enrollmentRepository.findByCourseIdAndStatus(id, EnrollmentStatus.ACTIVE));
         active.addAll(enrollmentRepository.findByCourseIdAndStatus(id, EnrollmentStatus.RESERVED));
 
+        List<Long> terminatedStudentIds = active.stream()
+                .map(Enrollment::getStudentId)
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        eventPublisher.publishEvent(new CourseCancellationEmailEvent(id, reason, terminatedStudentIds));
+
         Long actorId = SecurityUtils.getCurrentAccountId();
         LocalDateTime now = LocalDateTime.now();
 
@@ -600,7 +622,7 @@ public class CourseServiceImpl implements CourseService {
                             saved.getTitle(), saved.getCode(), reason),
                     saved,
                     "URGENT",
-                    true
+                    false
             );
         }
 

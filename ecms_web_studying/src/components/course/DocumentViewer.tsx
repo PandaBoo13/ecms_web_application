@@ -19,7 +19,7 @@ interface Props {
 const getExtension = (url: string) => {
   const cleanUrl = url.split('?')[0];
   const parts = cleanUrl.split('.');
-  return parts.length > 1 ? parts.pop()?.toLowerCase() : '';
+  return parts.length > 1 ? (parts.pop() ?? '').toLowerCase() : '';
 };
 
 const DocumentViewer = ({ fileUrl, fileName, className = '' }: Props) => {

@@ -2,7 +2,6 @@ package com.ecms_web_application.OC01.service.impl;
 
 import com.ecms_web_application.OC01.dto.request.auth.*;
 import com.ecms_web_application.OC01.dto.response.auth.LoginResponse;
-import com.ecms_web_application.OC01.dto.response.auth.RegisterResponse;
 import com.ecms_web_application.OC01.dto.response.auth.UserInfoResponse;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
@@ -19,7 +18,6 @@ import com.ecms_web_application.OC01.config.JwtService;
 import com.ecms_web_application.OC01.config.SecurityUtils;
 import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.entity.AuthSession;
-import com.ecms_web_application.OC01.entity.Role;
 import com.ecms_web_application.OC01.entity.UserProfile;
 import com.ecms_web_application.OC01.entity.enums.DeviceType;
 import com.ecms_web_application.OC01.entity.enums.OtpPurpose;
@@ -30,7 +28,6 @@ import com.ecms_web_application.OC01.generic.mapper.AuthenticationMapper;
 import com.ecms_web_application.OC01.generic.validator.AuthValidator;
 import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.repository.AuthSessionRepository;
-import com.ecms_web_application.OC01.repository.RoleRepository;
 import com.ecms_web_application.OC01.repository.UserProfileRepository;
 import com.ecms_web_application.OC01.service.AuthenticationService;
 import com.ecms_web_application.OC01.service.EmailService;
@@ -46,7 +43,6 @@ import java.util.function.Consumer;
 public class AuthenticationServiceImpl implements AuthenticationService {
 
     private final AccountRepository accountRepository;
-    private final RoleRepository roleRepository;
     private final UserProfileRepository userProfileRepository;
     private final AuthSessionRepository authSessionRepository;
     private final PasswordEncoder passwordEncoder;
@@ -59,44 +55,6 @@ public class AuthenticationServiceImpl implements AuthenticationService {
     private final AuthValidator authValidator;
 
     private static final String DEFAULT_ROLE = "STUDENT";
-
-    // ============================================================
-    // AUTH-01: REGISTER
-    // ============================================================
-    @Override
-    @Transactional
-    public RegisterResponse register(RegisterRequest request) {
-
-        boolean emailExists = accountRepository.existsByEmail(request.getEmail());
-        authValidator.validateForRegister(request, emailExists);
-
-        String roleCode = request.getRoleCode() != null
-                ? request.getRoleCode().toUpperCase()
-                : DEFAULT_ROLE;
-
-        Role role = roleRepository.findByCode(roleCode)
-                .orElseThrow(() -> new ErrorHandler(
-                        HttpStatus.BAD_REQUEST,
-                        "Role " + roleCode + " không tồn tại"
-                ));
-
-        String encodedPassword = passwordEncoder.encode(request.getPassword());
-        Account account = authMapper.toAccount(request, role, encodedPassword);
-        account.setCreatedAt(LocalDateTime.now());
-        account.setUpdatedAt(LocalDateTime.now());
-
-        UserProfile profile = authMapper.toUserProfile(request, account);
-        profile.setCreatedAt(LocalDateTime.now());
-        profile.setUpdatedAt(LocalDateTime.now());
-
-        account.setUserProfile(profile);
-
-        accountRepository.save(account);
-
-        log.info("Đăng ký thành công: email={}, role={}", account.getEmail(), roleCode);
-
-        return authMapper.toRegisterResponse(account);
-    }
 
     // ============================================================
     // AUTH-02: LOGIN

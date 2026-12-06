@@ -22,6 +22,10 @@ public interface EmailService {
     void sendTuitionInvoiceCancelledEmail(String to, String fullName, String invoiceCode, String courseTitle,
                                           java.math.BigDecimal amount, String reason);
 
+    /** Gửi email thông báo khóa học bị hủy cho học viên đã ghi danh. */
+    void sendCourseCancellationEmail(String to, String fullName, String courseTitle,
+                                     String courseCode, String reason);
+
     /** Gửi hóa đơn và, nếu đã tạo ghi danh, xác nhận ghi danh trong cùng email.
      *  @param temporaryPassword mật khẩu tạm của tài khoản vừa được cấp (null nếu khách đã có tài khoản). */
     void sendTuitionPaidInvoiceEmail(String to, String fullName, String phone, String invoiceCode,

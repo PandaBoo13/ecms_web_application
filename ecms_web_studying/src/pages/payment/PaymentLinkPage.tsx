@@ -143,15 +143,17 @@ export default function PaymentLinkPage() {
         </Typography.Title>
         <Descriptions column={1} size="middle" labelStyle={{ width: 150 }}>
           <Descriptions.Item label="Mã hoá đơn">{invoice.invoiceCode}</Descriptions.Item>
-          <Descriptions.Item label="Khoá học">{invoice.courseTitle ?? '—'}</Descriptions.Item>
-          {invoice.courseStartDate && (
-            <Descriptions.Item label="Khai giảng">{formatDate(invoice.courseStartDate)}</Descriptions.Item>
-          )}
-          <Descriptions.Item label="Người học">{invoice.payerName ?? '—'}</Descriptions.Item>
+          <Descriptions.Item label="Khoá học">{invoice.courseTitle || 'Chưa có thông tin'}</Descriptions.Item>
+          <Descriptions.Item label="Khai giảng">
+            {invoice.courseStartDate ? formatDate(invoice.courseStartDate) : 'Chưa cập nhật'}
+          </Descriptions.Item>
+          <Descriptions.Item label="Người học">{invoice.payerName || 'Chưa có thông tin'}</Descriptions.Item>
           {invoice.payerEmailMasked && (
             <Descriptions.Item label="Email">{invoice.payerEmailMasked}</Descriptions.Item>
           )}
-          {invoice.dueAt && <Descriptions.Item label="Hạn thanh toán">{formatDateTime(invoice.dueAt)}</Descriptions.Item>}
+          <Descriptions.Item label="Hạn thanh toán">
+            {invoice.dueAt ? formatDateTime(invoice.dueAt) : 'Chưa cập nhật'}
+          </Descriptions.Item>
           <Descriptions.Item label="Trạng thái">
             <Tag color={statusTag[invoice.status].color}>{statusTag[invoice.status].label}</Tag>
           </Descriptions.Item>

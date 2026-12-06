@@ -18,12 +18,14 @@ const getInitialLocale = (): LocaleType => {
 
 const initial = getInitialLocale();
 dayjs.locale(initial === 'vi' ? 'vi' : 'en');
+if (typeof document !== 'undefined') document.documentElement.lang = initial;
 
 export const useLocaleStore = create<LocaleState>((set) => ({
   locale: initial,
   setLocale: (locale: LocaleType) => {
     localStorage.setItem('app_locale', locale);
     dayjs.locale(locale === 'vi' ? 'vi' : 'en');
+    if (typeof document !== 'undefined') document.documentElement.lang = locale;
     set({ locale });
   },
 }));

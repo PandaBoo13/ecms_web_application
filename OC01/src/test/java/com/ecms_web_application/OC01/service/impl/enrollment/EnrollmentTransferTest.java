@@ -298,13 +298,13 @@ class EnrollmentTransferTest {
         stubBase(source, course(SOURCE_COURSE_ID, "CRS-OLD", CourseType.OFFLINE, CourseStatus.ONGOING),
                 course(TARGET_COURSE_ID, "CRS-NEW", CourseType.OFFLINE, CourseStatus.PUBLISHED));
         TerminateEnrollmentRequest request = new TerminateEnrollmentRequest();
-        request.setReason("Học viên xin nghỉ học sau bảo lưu");
+        request.setReason("Học viên xin chấm dứt ghi danh sau bảo lưu");
         request.setTargetCourseId(TARGET_COURSE_ID);
 
         ErrorHandler error = assertThrows(ErrorHandler.class, () -> service.terminate(SOURCE_ID, request));
 
         assertEquals(HttpStatus.BAD_REQUEST, error.getStatus());
-        assertEquals("Chỉ chọn khóa mới khi lý do nghỉ học là Chuyển khóa", error.getMessage());
+        assertEquals("Chỉ chọn khóa mới khi lý do chấm dứt ghi danh là Chuyển khóa", error.getMessage());
         verify(invoiceRepository, never()).save(any());
     }
 

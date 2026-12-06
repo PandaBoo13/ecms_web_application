@@ -32,7 +32,7 @@ public class PermissionAuthorizationFilter extends OncePerRequestFilter {
 
     // Danh sách Auth path (luôn bypass)
     private static final String[] AUTH_PATHS = {
-            "/api/auth/login", "/api/auth/register", "/api/auth/refresh-token",
+            "/api/auth/login", "/api/auth/refresh-token",
             "/api/auth/forgot-password", "/api/auth/verify-otp", "/api/auth/reset-password"
     };
 

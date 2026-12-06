@@ -1,8 +1,8 @@
-import { Modal, Typography, Tag, Button } from 'antd';
-import { CloseOutlined, GiftOutlined } from '@ant-design/icons';
+import { Modal } from 'antd';
+import { CloseOutlined } from '@ant-design/icons';
+import ecmsWordmark from '@/assets/ecms-wordmark.svg';
+import { useTranslation } from '@/hooks/useTranslation';
 import LeadRegistrationForm from './LeadRegistrationForm';
-
-const { Title, Paragraph } = Typography;
 
 interface LeadRegistrationModalProps {
   open: boolean;
@@ -14,105 +14,75 @@ interface LeadRegistrationModalProps {
 export default function LeadRegistrationModal({
   open,
   initialCourseId,
-  initialCourseTitle,
   onClose,
 }: LeadRegistrationModalProps) {
+  const { t } = useTranslation();
+
   return (
     <Modal
       open={open}
       onCancel={onClose}
       footer={null}
       destroyOnClose
-      width={620}
+      width={960}
       centered
+      className="lead-modal"
       closeIcon={<CloseOutlined style={{ fontSize: 18, color: '#64748b' }} />}
       styles={{
         body: {
           padding: 0,
+          maxHeight: 'calc(100vh - 64px)',
+          overflowY: 'auto',
         },
       }}
       style={{
-        borderRadius: 20,
+        borderRadius: 22,
         overflow: 'hidden',
       }}
     >
-      {/* Top Banner Header giống PMP English */}
-      <div
-        style={{
-          background: 'linear-gradient(135deg, #0f172a 0%, #1e3a8a 60%, #2563eb 100%)',
-          color: '#ffffff',
-          padding: '28px 28px 20px',
-          position: 'relative',
-        }}
-      >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 8 }}>
-          <Tag
-            color="warning"
-            style={{
-              fontWeight: 700,
-              borderRadius: 12,
-              padding: '2px 10px',
-              fontSize: 12,
-              display: 'flex',
-              alignItems: 'center',
-              gap: 4,
+      <div className="lead-split lead-modal-split">
+        <aside className="lead-poster lead-modal-poster" aria-label={t('lead.modal.aria', 'Giới thiệu ECMS')}>
+          <span className="lead-modal-sparkle lead-modal-sparkle--one" aria-hidden="true">✦</span>
+          <span className="lead-modal-sparkle lead-modal-sparkle--two" aria-hidden="true">✧</span>
+          <span className="lead-modal-sparkle lead-modal-sparkle--three" aria-hidden="true">✦</span>
+          <span className="lead-modal-sparkle lead-modal-sparkle--four" aria-hidden="true">✧</span>
+
+          <div className="lead-modal-brand">
+            <img className="lead-modal-wordmark" src={ecmsWordmark} alt="ECMS" />
+          </div>
+
+          <div className="lead-modal-copy">
+            <h3 className="lead-poster-title">
+              {t('lead.modal.title1', 'Bắt đầu từ mục tiêu')} <span>{t('lead.modal.title2', 'của bạn.')}</span>
+            </h3>
+            <p className="lead-poster-lead">
+              {t('lead.modal.description', 'Chia sẻ nhu cầu học tập để tìm khóa học phù hợp và nhận tư vấn từ ECMS.')}
+            </p>
+          </div>
+
+          <div className="lead-modal-note" aria-hidden="true">
+            <span className="lead-modal-note-star">✦</span>
+            <span className="lead-modal-note-lines"><i /><i /><i /></span>
+            <span className="lead-modal-note-dot" />
+          </div>
+
+          <div className="lead-modal-footer">
+            <span className="lead-modal-footer-star" aria-hidden="true">✧</span>
+            <span>{t('lead.modal.footer', 'Học đúng hướng, tiến bộ từng ngày')}</span>
+          </div>
+        </aside>
+
+        <div className="lead-form-only lead-modal-form">
+          <LeadRegistrationForm
+            initialCourseId={initialCourseId}
+            compact
+            onSuccess={() => {
+              // Tự động đóng modal sau khi thành công
+              setTimeout(() => {
+                onClose();
+              }, 1000);
             }}
-          >
-            <GiftOutlined /> ƯU ĐÃI ĐẶC QUYỀN
-          </Tag>
-          <span style={{ fontSize: 12, color: '#cbd5e1' }}>Dành riêng cho khách đăng ký trực tuyến</span>
-        </div>
-
-        <Title
-          level={3}
-          style={{
-            margin: '0 0 6px 0',
-            color: '#ffffff',
-            fontSize: 'clamp(20px, 3vw, 24px)',
-            fontWeight: 800,
-          }}
-        >
-          {initialCourseTitle
-            ? `Tư Vấn Khóa Học: ${initialCourseTitle}`
-            : 'Đăng Ký Nhận Tư Vấn & Kiểm Tra Trình Độ'}
-        </Title>
-
-        <Paragraph
-          style={{
-            margin: 0,
-            color: '#e2e8f0',
-            fontSize: 14,
-            lineHeight: 1.5,
-          }}
-        >
-          {initialCourseTitle
-            ? 'Để lại thông tin để nhận lộ trình chi tiết, học phí ưu đãi và xếp lịch test miễn phí.'
-            : 'Tặng 100% lệ phí bài kiểm tra năng lực tiếng Anh (Placement Test) & tư vấn lộ trình 1-1.'}
-        </Paragraph>
-      </div>
-
-      {/* Form Content */}
-      <div style={{ padding: '24px 28px 20px', background: '#ffffff' }}>
-        <LeadRegistrationForm
-          initialCourseId={initialCourseId}
-          compact
-          onSuccess={() => {
-            // Tự động đóng modal sau khi thành công
-            setTimeout(() => {
-              onClose();
-            }, 1000);
-          }}
-        />
-
-        <div style={{ textAlign: 'center', marginTop: 12 }}>
-          <Button
-            type="link"
-            size="small"
-            onClick={onClose}
-            style={{ color: '#94a3b8', fontSize: 13 }}
-          >
-            Đóng lại và tiếp tục xem website
-          </Button>
+          />
         </div>
       </div>
     </Modal>

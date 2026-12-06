@@ -29,7 +29,7 @@ import EnrollmentStatusTag from '@/components/enrollment/EnrollmentStatusTag';
 const { Text } = Typography;
 
 const SHORT_LABEL: Record<AttendanceStatus, string> = {
-  NOT_MARKED: '—',
+  NOT_MARKED: 'Chưa điểm danh',
   PRESENT: 'Có',
   ABSENT: 'Vắng',
   EXCUSED: 'Phép',
@@ -268,7 +268,7 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
       width: 130,
       render: (code: string | null) => (
         <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded border border-slate-200">
-          {code || '—'}
+          {code || 'Chưa có thông tin'}
         </span>
       ),
     },
@@ -374,7 +374,7 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
   const matrixColumns: ColumnsType<AttendanceMatrixStudent> = [
     {
       title: 'Mã HV', dataIndex: 'studentCode', width: 120, fixed: isAllSessions ? 'left' : undefined,
-      render: (value: string | null) => <Text>{value || '—'}</Text>,
+      render: (value: string | null) => <Text>{value || 'Chưa cập nhật'}</Text>,
     },
     {
       title: 'Học viên', dataIndex: 'studentName', width: 220, fixed: isAllSessions ? 'left' : undefined,
@@ -594,7 +594,7 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
                 {selectedStudentForDrawer.studentName || `Ghi danh #${selectedStudentForDrawer.enrollmentId}`}
               </div>
               <div className="text-xs text-slate-500 font-normal mt-0.5">
-                Mã: {selectedStudentForDrawer.studentCode || '—'} {selectedStudentForDrawer.email ? `· ${selectedStudentForDrawer.email}` : ''}
+                Mã: {selectedStudentForDrawer.studentCode || 'Chưa có thông tin'} {selectedStudentForDrawer.email ? `· ${selectedStudentForDrawer.email}` : ''}
               </div>
             </div>
           )
@@ -681,7 +681,7 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
                   title: 'Ghi chú',
                   render: (_, r) => (
                     <span className="text-xs text-slate-600">
-                      {r.note || '—'}
+                      {r.note || 'Không có ghi chú'}
                     </span>
                   ),
                 },

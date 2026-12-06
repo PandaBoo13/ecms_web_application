@@ -10,7 +10,6 @@ import {
   Button,
   Progress,
   Tag,
-  Space,
   Empty,
   List,
   Avatar,
@@ -36,7 +35,7 @@ import { progressApi } from '@/services/api/course';
 import { enrollmentApi } from '@/services/api/enrollment';
 import type { EnrollmentResponse } from '@/services/types/enrollment';
 
-const { Text, Title } = Typography;
+const { Text } = Typography;
 
 export default function StudentDashboardPage() {
   const { user } = useAuth();
@@ -97,7 +96,7 @@ export default function StudentDashboardPage() {
       case 'COMPLETED': return <Tag color="success">Hoàn thành</Tag>;
       case 'PENDING': return <Tag color="warning">Chờ thanh toán</Tag>;
       case 'RESERVED': return <Tag color="default">Bảo lưu</Tag>;
-      case 'TERMINATED': return <Tag color="error">Nghỉ học</Tag>;
+      case 'TERMINATED': return <Tag color="error">Chấm dứt ghi danh</Tag>;
       default: return <Tag>{status}</Tag>;
     }
   };
@@ -238,7 +237,7 @@ export default function StudentDashboardPage() {
                           description={
                             <div className="flex flex-col gap-1 mt-1">
                               <span className="text-xs text-slate-500 font-mono">
-                                Mã: {item.courseCode || '—'}
+                                Mã: {item.courseCode || 'Chưa cập nhật'}
                               </span>
                               {/* Nếu API enrollment không trả về progress, ta có thể ẩn hoặc mock. 
                                   Ở đây tạm thời hiển thị thanh progress dựa trên dữ liệu giả định nếu cần */}

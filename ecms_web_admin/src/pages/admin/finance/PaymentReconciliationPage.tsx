@@ -40,11 +40,11 @@ export default function PaymentReconciliationPage() {
         <Table<PaymentReconciliationResponse> rowKey="id" loading={loading} dataSource={rows} onChange={onChange} pagination={{ current: pagination.current, pageSize: pagination.pageSize, total: pagination.total, showSizeChanger: true }} scroll={{ x: 950 }} columns={[
           { title: 'Thời gian nhận', dataIndex: 'receivedAt', width: 170, render: (v: string) => dayjs(v).format('DD/MM/YYYY HH:mm:ss') },
           { title: 'Cổng thanh toán', dataIndex: 'gateway', width: 130 },
-          { title: 'Mã hóa đơn', dataIndex: 'invoiceId', width: 120, render: (v: number | null) => v ? `#${v}` : '—' },
+          { title: 'Mã hóa đơn', dataIndex: 'invoiceId', width: 120, render: (v: number | null) => v ? `#${v}` : 'Chưa có hóa đơn' },
           { title: 'Chữ ký', dataIndex: 'signatureValid', width: 110, render: (v: boolean) => <Tag color={v ? 'green' : 'red'}>{v ? 'Hợp lệ' : 'Không hợp lệ'}</Tag> },
           { title: 'Kết quả xử lý', dataIndex: 'processingStatus', width: 160, render: (v: PaymentReconciliationResponse['processingStatus']) => <Tag color={statusColor[v]}>{statusText[v]}</Tag> },
-          { title: 'Ghi chú', dataIndex: 'processingNote', render: (v: string | null) => <Typography.Text>{v || '—'}</Typography.Text> },
-          { title: 'Xử lý lúc', dataIndex: 'processedAt', width: 170, render: (v: string | null) => v ? dayjs(v).format('DD/MM/YYYY HH:mm:ss') : '—' },
+          { title: 'Ghi chú', dataIndex: 'processingNote', render: (v: string | null) => <Typography.Text>{v || 'Không có ghi chú'}</Typography.Text> },
+          { title: 'Xử lý lúc', dataIndex: 'processedAt', width: 170, render: (v: string | null) => v ? dayjs(v).format('DD/MM/YYYY HH:mm:ss') : 'Chưa cập nhật' },
         ]} />
       </Card>
     </PageContainer>

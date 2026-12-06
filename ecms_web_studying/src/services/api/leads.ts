@@ -12,6 +12,7 @@ import type {
   LeadInteractionCreatePayload,
   LeadPlacementTest,
   LeadPlacementTestCreatePayload,
+  PublicStatusLookupResponse,
 } from '../types/lead';
 
 export const leadApi = {
@@ -46,6 +47,14 @@ export const leadApi = {
     const { data } = await api.post<RequestResponse<number>>(
       API_ENDPOINT.LEAD_PUBLIC_REGISTER,
       payload
+    );
+    return data.data;
+  },
+
+  lookupPublicStatus: async (identifier: string): Promise<PublicStatusLookupResponse> => {
+    const { data } = await api.post<RequestResponse<PublicStatusLookupResponse>>(
+      API_ENDPOINT.LEAD_PUBLIC_LOOKUP,
+      { identifier }
     );
     return data.data;
   },

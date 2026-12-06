@@ -4,7 +4,6 @@ import StudentRoute from './StudentRoute';
 import PublicLayout from '@/components/layout/PublicLayout';
 import StudentLayout from '@/components/layout/StudentLayout';
 import LoginPage from '@/pages/auth/LoginPage';
-import RegisterPage from '@/pages/auth/RegisterPage';
 import ForgotPasswordPage from '@/pages/auth/ForgotPasswordPage';
 import NotFoundPage from '@/pages/NotFoundPage';
 import ForbiddenPage from '@/pages/ForbiddenPage';
@@ -12,7 +11,6 @@ import HomePage from '@/pages/landing/HomePage';
 import CourseCatalogPage from '@/pages/landing/CourseCatalogPage';
 import CourseDetailPage from '@/pages/landing/CourseDetailPage';
 import PricingPage from '@/pages/landing/PricingPage';
-import BlogPage from '@/pages/landing/BlogPage';
 import AboutPage from '@/pages/landing/AboutPage';
 import ContactPage from '@/pages/landing/ContactPage';
 import StudentDashboardPage from '@/pages/student/dashboard/StudentDashboardPage';
@@ -42,7 +40,6 @@ export default function AppRouter() {
         <Route path="/courses" element={<CourseCatalogPage />} />
         <Route path="/courses/:id" element={<CourseDetailPage />} />
         <Route path="/pricing" element={<PricingPage />} />
-        <Route path="/blog" element={<BlogPage />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/pay" element={<PaymentLinkPage />} />
@@ -52,7 +49,6 @@ export default function AppRouter() {
       
       <Route element={<PublicRoute redirectIfAuthenticated />}>
         <Route path="/login" element={<LoginPage />} />
-        <Route path="/register" element={<RegisterPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       </Route>
       

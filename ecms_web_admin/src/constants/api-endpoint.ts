@@ -3,7 +3,6 @@ export const API_ENDPOINT = {
   // AUTH
   // ══════════════════════════════════════════════════════════════
   AUTH_LOGIN: '/api/auth/login',
-  AUTH_REGISTER: '/api/auth/register',
   AUTH_LOGOUT: '/api/auth/logout',
   AUTH_REFRESH_TOKEN: '/api/auth/refresh-token',
   AUTH_ME: '/api/auth/me',

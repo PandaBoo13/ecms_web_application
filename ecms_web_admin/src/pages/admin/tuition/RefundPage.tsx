@@ -50,9 +50,9 @@ const methodLabels: Record<string, string> = {
   BANK_TRANSFER: 'Chuyển khoản',
 };
 const dateText = (value?: string | null) =>
-  value ? dayjs(value).format('DD/MM/YYYY HH:mm') : '—';
+  value ? dayjs(value).format('DD/MM/YYYY HH:mm') : 'Chưa cập nhật';
 const moneyText = (value?: number | null) =>
-  value == null ? '—' : `${Number(value).toLocaleString('vi-VN')} ₫`;
+  value == null ? 'Chưa cập nhật' : `${Number(value).toLocaleString('vi-VN')} ₫`;
 
 const approvalStatusMeta: Record<string, { label: string; color: string }> = {
   NONE: { label: 'Chưa có yêu cầu', color: 'default' },
@@ -266,22 +266,22 @@ const RefundPage = () => {
       title: 'Hóa đơn gốc',
       dataIndex: 'originalInvoiceCode',
       width: 170,
-      render: (value: string | null, row) => value || (row.originalInvoiceId ? `#${row.originalInvoiceId}` : '—'),
+      render: (value: string | null, row) => value || (row.originalInvoiceId ? `#${row.originalInvoiceId}` : 'Chưa có thông tin'),
     },
     {
       title: 'Người nhận hoàn',
       dataIndex: 'ownerName',
       width: 190,
       render: (value: string | null, row) => (
-        <Text strong>{value || row.ownerEmail || `ID ${row.studentId ?? row.leadId ?? '—'}`}</Text>
+        <Text strong>{value || row.ownerEmail || `ID ${row.studentId ?? row.leadId ?? 'Chưa có thông tin'}`}</Text>
       ),
     },
     { title: 'Khóa học', dataIndex: 'courseTitle', width: 200, render: (value: string | null, row) => value || `Khóa học #${row.courseId}` },
     { title: 'Số tiền', dataIndex: 'amount', width: 140, render: moneyText },
-    { title: 'Phương thức', dataIndex: 'paymentMethod', width: 140, render: (value?: string) => (value ? methodLabels[value] ?? value : '—') },
-    { title: 'Mã giao dịch', dataIndex: 'transactionReference', width: 180, render: (value: string | null) => value || '—' },
+    { title: 'Phương thức', dataIndex: 'paymentMethod', width: 140, render: (value?: string) => (value ? methodLabels[value] ?? value : 'Chưa ghi nhận') },
+    { title: 'Mã giao dịch', dataIndex: 'transactionReference', width: 180, render: (value: string | null) => value || 'Chưa ghi nhận' },
     { title: 'Ngày hoàn', dataIndex: 'paidAt', width: 165, render: dateText },
-    { title: 'Lý do', dataIndex: 'reason', width: 220, ellipsis: true, render: (value: string | null) => value || '—' },
+    { title: 'Lý do', dataIndex: 'reason', width: 220, ellipsis: true, render: (value: string | null) => value || 'Không có ghi chú' },
     {
       title: 'Thao tác',
       fixed: 'right',
@@ -373,7 +373,7 @@ const RefundPage = () => {
               notFoundContent={loadingPaid ? 'Đang tìm...' : 'Không có hóa đơn phù hợp'}
               options={paidOptions.map((invoice) => ({
                 value: invoice.invoiceId,
-                label: `${invoice.invoiceCode} · ${invoice.ownerName || invoice.ownerEmail || '—'} · ${moneyText(invoice.amount)}`,
+                label: `${invoice.invoiceCode} · ${invoice.ownerName || invoice.ownerEmail || 'Chưa có thông tin'} · ${moneyText(invoice.amount)}`,
               }))}
             />
           </Form.Item>
@@ -418,7 +418,7 @@ const RefundPage = () => {
               notFoundContent={loadingRecordOptions ? 'Đang tìm...' : 'Không có hóa đơn phù hợp'}
               options={recordOptions.map((invoice) => ({
                 value: invoice.invoiceId,
-                label: `${invoice.invoiceCode} · ${invoice.ownerName || invoice.ownerEmail || '—'} · ${moneyText(invoice.amount)}`,
+                label: `${invoice.invoiceCode} · ${invoice.ownerName || invoice.ownerEmail || 'Chưa có thông tin'} · ${moneyText(invoice.amount)}`,
               }))}
             />
           </Form.Item>
@@ -463,8 +463,8 @@ const RefundPage = () => {
           <Form.Item name="payerName" label="Họ tên người nhận hoàn" rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập họ tên người nhận hoàn' }]}>
             <Input placeholder="Họ tên người nhận tiền hoàn" />
           </Form.Item>
-          <Form.Item name="payerEmail" label="Email người nhận hoàn" rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập email' }, { type: 'email', message: 'Email không hợp lệ' }]}>
-            <Input placeholder="email@example.com" />
+          <Form.Item name="payerEmail" label="Email người nhận hoàn (mặc định theo hóa đơn gốc)" rules={[{ type: 'email', message: 'Email không hợp lệ' }]}>
+            <Input placeholder="Bỏ trống để dùng email trên hóa đơn gốc" />
           </Form.Item>
           <Form.Item name="payerPhone" label="Số điện thoại người nhận hoàn">
             <Input placeholder="Số điện thoại liên hệ" />
@@ -489,22 +489,22 @@ const RefundPage = () => {
           <Space direction="vertical" size="middle" className="w-full">
             <Descriptions title="Thông tin hoàn tiền" bordered size="small" column={2}>
               <Descriptions.Item label="Mã hoàn tiền">{detailInvoice.invoiceCode}</Descriptions.Item>
-              <Descriptions.Item label="Hóa đơn gốc">{detailInvoice.originalInvoiceCode || (detailInvoice.originalInvoiceId ? `#${detailInvoice.originalInvoiceId}` : '—')}</Descriptions.Item>
+              <Descriptions.Item label="Hóa đơn gốc">{detailInvoice.originalInvoiceCode || (detailInvoice.originalInvoiceId ? `#${detailInvoice.originalInvoiceId}` : 'Chưa có thông tin')}</Descriptions.Item>
               <Descriptions.Item label="Trạng thái"><Tag color={detailInvoice.status === 'PAID' ? 'green' : 'default'}>{detailInvoice.status === 'PAID' ? 'Đã hoàn tiền' : statusLabels[detailInvoice.status]}</Tag></Descriptions.Item>
               <Descriptions.Item label="Số tiền">{moneyText(detailInvoice.amount)}</Descriptions.Item>
-              <Descriptions.Item label="Phương thức">{detailInvoice.paymentMethod ? methodLabels[detailInvoice.paymentMethod] ?? detailInvoice.paymentMethod : '—'}</Descriptions.Item>
-              <Descriptions.Item label="Mã giao dịch">{detailInvoice.transactionReference || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Phương thức">{detailInvoice.paymentMethod ? methodLabels[detailInvoice.paymentMethod] ?? detailInvoice.paymentMethod : 'Chưa ghi nhận'}</Descriptions.Item>
+              <Descriptions.Item label="Mã giao dịch">{detailInvoice.transactionReference || 'Chưa ghi nhận'}</Descriptions.Item>
               <Descriptions.Item label="Ngày hoàn">{dateText(detailInvoice.paidAt)}</Descriptions.Item>
-              <Descriptions.Item label="Người xác nhận">{detailInvoice.confirmedBy ?? '—'}</Descriptions.Item>
-              <Descriptions.Item label="Lý do" span={2}>{detailInvoice.reason || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Người xác nhận">{detailInvoice.confirmedBy ?? 'Chưa ghi nhận'}</Descriptions.Item>
+              <Descriptions.Item label="Lý do" span={2}>{detailInvoice.reason || 'Không có ghi chú'}</Descriptions.Item>
               <Descriptions.Item label="Ảnh minh chứng" span={2}>
-                {detailInvoice.paymentProofUrl ? <Image src={detailInvoice.paymentProofUrl} alt="Ảnh minh chứng hoàn tiền" width={220} style={{ borderRadius: 8, objectFit: 'cover' }} /> : '—'}
+                {detailInvoice.paymentProofUrl ? <Image src={detailInvoice.paymentProofUrl} alt="Ảnh minh chứng hoàn tiền" width={220} style={{ borderRadius: 8, objectFit: 'cover' }} /> : 'Chưa có minh chứng'}
               </Descriptions.Item>
             </Descriptions>
             <Descriptions title="Người nhận hoàn" bordered size="small" column={2}>
-              <Descriptions.Item label="Họ tên">{detailInvoice.ownerName || '—'}</Descriptions.Item>
-              <Descriptions.Item label="Email">{detailInvoice.ownerEmail || '—'}</Descriptions.Item>
-              <Descriptions.Item label="Số điện thoại">{detailInvoice.ownerPhone || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Họ tên">{detailInvoice.ownerName || 'Chưa có thông tin'}</Descriptions.Item>
+              <Descriptions.Item label="Email">{detailInvoice.ownerEmail || 'Chưa có thông tin'}</Descriptions.Item>
+              <Descriptions.Item label="Số điện thoại">{detailInvoice.ownerPhone || 'Chưa có thông tin'}</Descriptions.Item>
               <Descriptions.Item label="Khóa học">{detailInvoice.courseTitle || `Khóa học #${detailInvoice.courseId}`}</Descriptions.Item>
             </Descriptions>
           </Space>

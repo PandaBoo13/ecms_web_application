@@ -104,7 +104,7 @@ class EnrollmentStatusChangedNotificationTest {
                 forInstructor.getExtraData().get("targetUrl"));
     }
 
-    /** 3. Nghỉ học → giảng viên nhận chuông, học viên không nhận. */
+    /** 3. Chấm dứt ghi danh → giảng viên nhận chuông, học viên không nhận. */
     @Test
     void toTerminated_notifiesInstructorOnly() {
         stubBase();
@@ -113,9 +113,23 @@ class EnrollmentStatusChangedNotificationTest {
                 "Học viên chuyển trường", ADMIN_ID));
 
         List<NotificationRequest> sent = captured(1);
-        assertEquals("Học viên đã nghỉ học", sent.get(0).getTitle());
+        assertEquals("Ghi danh đã chấm dứt", sent.get(0).getTitle());
         assertEquals(List.of(INSTRUCTOR_ID), sent.get(0).getReceiverAccountIds());
         assertTrue(sent.get(0).getContent().contains("Học viên chuyển trường"), sent.get(0).getContent());
+    }
+
+    /** 3b. Bảo lưu → Chấm dứt ghi danh → giảng viên vẫn nhận chuông. */
+    @Test
+    void reservedToTerminated_notifiesInstructor() {
+        stubBase();
+        listener().notifyByStatus(new EnrollmentStatusChangedEvent(
+                ENROLLMENT_ID, EnrollmentStatus.RESERVED, EnrollmentStatus.TERMINATED,
+                "Học viên thôi học sau bảo lưu", ADMIN_ID));
+
+        List<NotificationRequest> sent = captured(1);
+        assertEquals("Ghi danh đã chấm dứt", sent.get(0).getTitle());
+        assertEquals(List.of(INSTRUCTOR_ID), sent.get(0).getReceiverAccountIds());
+        assertTrue(sent.get(0).getContent().contains("Học viên thôi học sau bảo lưu"), sent.get(0).getContent());
     }
 
     /** 4. Bảo lưu thành công → học viên nhận email. */

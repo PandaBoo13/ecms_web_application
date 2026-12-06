@@ -9,6 +9,13 @@ import type {
 import type { CourseResourceResponse } from './resource';
 import type { SessionResponse } from './session';
 
+/** Số lượng khóa học theo danh mục — dùng cho badge ở bộ lọc trang danh mục. */
+export interface CategoryCourseCountResponse {
+  categoryId: number;
+  categoryName: string;
+  count: number;
+}
+
 export interface CourseResponse {
   id: number;
   code: string;

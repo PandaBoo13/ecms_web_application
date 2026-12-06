@@ -31,8 +31,8 @@ const methodLabels: Record<string, string> = {
   CASH: 'Tiền mặt',
   BANK_TRANSFER: 'Chuyển khoản',
 };
-const dateText = (value?: string | null) => value ? dayjs(value).format('DD/MM/YYYY HH:mm') : '—';
-const moneyText = (value?: number | null) => value == null ? '—' : `${Number(value).toLocaleString('vi-VN')} ₫`;
+const dateText = (value?: string | null) => value ? dayjs(value).format('DD/MM/YYYY HH:mm') : 'Chưa cập nhật';
+const moneyText = (value?: number | null) => value == null ? 'Chưa cập nhật' : `${Number(value).toLocaleString('vi-VN')} ₫`;
 
 export default function TuitionPage() {
   const { user } = useAuth();
@@ -151,7 +151,7 @@ export default function TuitionPage() {
       dataIndex: 'ownerName',
       render: (value: string | null, row) => (
         <div>
-          <Text strong>{value || row.ownerEmail || `ID ${row.studentId ?? row.leadId ?? '—'}`}</Text>
+          <Text strong>{value || row.ownerEmail || `ID ${row.studentId ?? row.leadId ?? 'Chưa có thông tin'}`}</Text>
         </div>
       ),
     },
@@ -168,7 +168,7 @@ export default function TuitionPage() {
     {
       title: 'Phương thức',
       dataIndex: 'paymentMethod',
-      render: (value?: string) => (value ? methodLabels[value] ?? value : '—'),
+      render: (value?: string) => (value ? methodLabels[value] ?? value : 'Chưa ghi nhận'),
     },
     {
       title: 'Trạng thái',
@@ -330,7 +330,7 @@ export default function TuitionPage() {
         onCancel={() => { setInvoiceAction(null); setSelectedInvoice(null); }} onOk={() => invoiceAction === 'update' ? (updateAction ? invoiceForm.submit() : toast.error('Vui lòng chọn thao tác cập nhật')) : invoiceForm.submit()} destroyOnClose>
         <Form form={invoiceForm} layout="vertical" onFinish={performInvoiceAction}>
           {invoiceAction === 'update' && <>
-            {selectedInvoice && <Descriptions size="small" column={1} className="mb-4"><Descriptions.Item label="Hóa đơn">{selectedInvoice.invoiceCode}</Descriptions.Item><Descriptions.Item label="Học viên">{selectedInvoice.ownerName || selectedInvoice.ownerEmail || '—'}</Descriptions.Item><Descriptions.Item label="Khóa học">{selectedInvoice.courseTitle || `#${selectedInvoice.courseId}`}</Descriptions.Item><Descriptions.Item label="Trạng thái">{statusLabels[selectedInvoice.status]}</Descriptions.Item></Descriptions>}
+            {selectedInvoice && <Descriptions size="small" column={1} className="mb-4"><Descriptions.Item label="Hóa đơn">{selectedInvoice.invoiceCode}</Descriptions.Item><Descriptions.Item label="Học viên">{selectedInvoice.ownerName || selectedInvoice.ownerEmail || 'Chưa có thông tin'}</Descriptions.Item><Descriptions.Item label="Khóa học">{selectedInvoice.courseTitle || `#${selectedInvoice.courseId}`}</Descriptions.Item><Descriptions.Item label="Trạng thái">{statusLabels[selectedInvoice.status]}</Descriptions.Item></Descriptions>}
             <Form.Item name="updateAction" label="Thao tác cập nhật" rules={[{ required: true }]}><Select placeholder="Chọn thao tác" options={updateOptions} /></Form.Item>
             {updateAction === 'extend' && <Form.Item name="dueAt" label="Hạn thanh toán mới" rules={[{ required: true }]}><DatePicker showTime className="w-full" /></Form.Item>}
             {updateAction === 'cancel' && <Form.Item name="reason" label="Lý do hủy" rules={[{ required: true }]}><Input.TextArea rows={3} /></Form.Item>}
@@ -365,29 +365,29 @@ export default function TuitionPage() {
             <Descriptions.Item label="Số tiền">{moneyText(detailInvoice.amount)}</Descriptions.Item>
           </Descriptions>
           <Descriptions title="Người thanh toán" bordered size="small" column={2}>
-            <Descriptions.Item label="Họ tên">{detailInvoice.ownerName || '—'}</Descriptions.Item>
-            <Descriptions.Item label="Email">{detailInvoice.ownerEmail || '—'}</Descriptions.Item>
-            <Descriptions.Item label="Số điện thoại">{detailInvoice.ownerPhone || '—'}</Descriptions.Item>
+            <Descriptions.Item label="Họ tên">{detailInvoice.ownerName || 'Chưa có thông tin'}</Descriptions.Item>
+            <Descriptions.Item label="Email">{detailInvoice.ownerEmail || 'Chưa có thông tin'}</Descriptions.Item>
+            <Descriptions.Item label="Số điện thoại">{detailInvoice.ownerPhone || 'Chưa có thông tin'}</Descriptions.Item>
             {detailInvoice.studentId != null && <Descriptions.Item label="Mã học viên">{detailInvoice.studentId}</Descriptions.Item>}
             {detailInvoice.leadId != null && <Descriptions.Item label="Mã Lead">{detailInvoice.leadId}</Descriptions.Item>}
           </Descriptions>
           <Descriptions title="Khóa học" bordered size="small" column={2}>
             <Descriptions.Item label="Tên khóa học">{detailInvoice.courseTitle || `Khóa học #${detailInvoice.courseId}`}</Descriptions.Item>
-            <Descriptions.Item label="Hình thức khóa">{detailInvoice.courseType || '—'}</Descriptions.Item>
+            <Descriptions.Item label="Hình thức khóa">{detailInvoice.courseType || 'Chưa cập nhật'}</Descriptions.Item>
           </Descriptions>
           <Descriptions title="Thanh toán" bordered size="small" column={2}>
-            <Descriptions.Item label="Phương thức">{detailInvoice.paymentMethod ? methodLabels[detailInvoice.paymentMethod] ?? detailInvoice.paymentMethod : '—'}</Descriptions.Item>
+            <Descriptions.Item label="Phương thức">{detailInvoice.paymentMethod ? methodLabels[detailInvoice.paymentMethod] ?? detailInvoice.paymentMethod : 'Chưa ghi nhận'}</Descriptions.Item>
             <Descriptions.Item label="Hạn thanh toán">{dateText(detailInvoice.dueAt)}</Descriptions.Item>
             <Descriptions.Item label="Ngày tạo hóa đơn">{dateText(detailInvoice.createdAt)}</Descriptions.Item>
             <Descriptions.Item label="Ngày thanh toán">{dateText(detailInvoice.paidAt)}</Descriptions.Item>
-            <Descriptions.Item label="Mã giao dịch">{detailInvoice.transactionReference || '—'}</Descriptions.Item>
-            <Descriptions.Item label="Người xác nhận">{detailInvoice.confirmedBy ?? '—'}</Descriptions.Item>
+            <Descriptions.Item label="Mã giao dịch">{detailInvoice.transactionReference || 'Chưa ghi nhận'}</Descriptions.Item>
+            <Descriptions.Item label="Người xác nhận">{detailInvoice.confirmedBy ?? 'Chưa ghi nhận'}</Descriptions.Item>
             <Descriptions.Item label="Người tạo hóa đơn">{detailInvoice.createdBy}</Descriptions.Item>
           </Descriptions>
           {(detailInvoice.originalInvoiceId != null || detailInvoice.reason) && (
             <Descriptions title="Thông tin bổ sung" bordered size="small" column={2}>
               {detailInvoice.originalInvoiceId != null && <Descriptions.Item label="Hóa đơn gốc">{detailInvoice.originalInvoiceCode || detailInvoice.originalInvoiceId}</Descriptions.Item>}
-              <Descriptions.Item label="Lý do / ghi chú" span={2}>{detailInvoice.reason || '—'}</Descriptions.Item>
+              <Descriptions.Item label="Lý do / ghi chú" span={2}>{detailInvoice.reason || 'Không có ghi chú'}</Descriptions.Item>
             </Descriptions>
           )}
           {detailInvoice.paymentProofUrl && (

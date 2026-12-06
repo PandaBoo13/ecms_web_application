@@ -1,0 +1,121 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="900" viewBox="0 0 1200 900">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#e8f1ff"/>
+      <stop offset="1" stop-color="#f8fbff"/>
+    </linearGradient>
+    <linearGradient id="navy" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#16294d"/>
+      <stop offset="1" stop-color="#0e1b36"/>
+    </linearGradient>
+    <linearGradient id="blue" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#1d4ed8"/>
+    </linearGradient>
+    <filter id="shadow" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="18" stdDeviation="22" flood-color="#0e1b36" flood-opacity="0.26"/>
+    </filter>
+    <filter id="soft" x="-30%" y="-30%" width="160%" height="160%">
+      <feDropShadow dx="0" dy="10" stdDeviation="14" flood-color="#0e1b36" flood-opacity="0.16"/>
+    </filter>
+    <filter id="glow" x="-50%" y="-50%" width="200%" height="200%">
+      <feGaussianBlur stdDeviation="28"/>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="900" fill="url(#bg)"/>
+  <circle cx="1070" cy="120" r="180" fill="#a9d1ff" opacity="0.55"/>
+  <circle cx="110" cy="790" r="165" fill="#bfdbfe" opacity="0.5"/>
+  <path d="M108 118 l7 16 16 7 -16 7 -7 16 -7 -16 -16 -7 16 -7z" fill="#3b82f6" opacity="0.5"/>
+  <path d="M1130 700 l5 12 12 5 -12 5 -5 12 -5 -12 -12 -5 12 -5z" fill="#3b82f6" opacity="0.45"/>
+
+  <g transform="translate(80 70)">
+    <rect width="1040" height="620" rx="44" fill="url(#navy)" filter="url(#shadow)"/>
+    <circle cx="250" cy="330" r="214" fill="none" stroke="#60a5fa" stroke-width="3" stroke-dasharray="10 16" opacity="0.35"/>
+    <circle cx="250" cy="320" r="160" fill="url(#blue)" opacity="0.22" filter="url(#glow)"/>
+
+    <text x="56" y="64" fill="#dbeafe" font-family="Arial, sans-serif" font-size="26" font-weight="bold" letter-spacing="1">KẾT NỐI VỚI ECMS</text>
+    <text x="56" y="96" fill="#93c5fd" font-family="Arial, sans-serif" font-size="15">Đội ngũ tư vấn luôn sẵn sàng hỗ trợ bạn</text>
+
+    <rect x="812" y="38" width="172" height="44" rx="22" fill="#a9d1ff"/>
+    <circle cx="838" cy="60" r="6" fill="#0e1b36"/>
+    <text x="898" y="66" fill="#0e1b36" font-family="Arial, sans-serif" font-size="15" font-weight="bold" text-anchor="middle">HỖ TRỢ 24/7</text>
+
+    <g transform="translate(250 330)">
+      <circle r="150" fill="none" stroke="#93c5fd" stroke-width="2" opacity="0.28"/>
+      <circle r="118" fill="url(#blue)"/>
+      <circle r="72" fill="none" stroke="#ffffff" stroke-width="2" opacity="0.18"/>
+      <path d="M-58 -12 a58 58 0 0 1 116 0" fill="none" stroke="#ffffff" stroke-width="14" stroke-linecap="round"/>
+      <rect x="-74" y="-18" width="28" height="68" rx="14" fill="#ffffff"/>
+      <rect x="46" y="-18" width="28" height="68" rx="14" fill="#ffffff"/>
+      <path d="M52 50 q18 26 44 24" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round"/>
+      <rect x="90" y="64" width="26" height="16" rx="8" fill="#a9d1ff"/>
+      <path d="M-38 -6 v30" stroke="#1d4ed8" stroke-width="6" stroke-linecap="round" opacity="0.35"/>
+      <path d="M38 -6 v30" stroke="#1d4ed8" stroke-width="6" stroke-linecap="round" opacity="0.35"/>
+    </g>
+
+    <text x="250" y="520" fill="#93c5fd" font-family="Arial, sans-serif" font-size="14" font-weight="bold" letter-spacing="2" text-anchor="middle">HOTLINE</text>
+    <text x="250" y="562" fill="#ffffff" font-family="Arial, sans-serif" font-size="36" font-weight="bold" text-anchor="middle">1900 8888</text>
+
+    <g transform="translate(430 150)" filter="url(#soft)">
+      <rect width="550" height="260" rx="26" fill="#ffffff"/>
+      <circle cx="38" cy="40" r="17" fill="#1d4ed8"/>
+      <path d="M30 44 Q38 34 46 44" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+      <circle cx="38" cy="35" r="6" fill="#ffffff"/>
+      <text x="66" y="45" fill="#55627a" font-family="Arial, sans-serif" font-size="13" font-weight="bold" letter-spacing="1">TIN NHẮN TƯ VẤN</text>
+      <circle cx="504" cy="38" r="5" fill="#22c55e"/>
+      <text x="516" y="43" fill="#55627a" font-family="Arial, sans-serif" font-size="11">Đang trực</text>
+      <path d="M20 66 H530" stroke="#e8f1ff" stroke-width="2"/>
+      <rect x="20" y="84" width="330" height="54" rx="16" fill="#e8f1ff"/>
+      <text x="40" y="118" fill="#182741" font-family="Arial, sans-serif" font-size="14">Chào ECMS, mình cần tư vấn lộ trình.</text>
+      <rect x="190" y="154" width="340" height="54" rx="16" fill="#1d4ed8"/>
+      <text x="510" y="188" fill="#ffffff" font-family="Arial, sans-serif" font-size="14" text-anchor="end">ECMS phản hồi trong 24h nhé!</text>
+      <circle cx="30" cy="232" r="5" fill="#93c5fd"/>
+      <circle cx="52" cy="232" r="5" fill="#93c5fd" opacity="0.7"/>
+      <circle cx="74" cy="232" r="5" fill="#93c5fd" opacity="0.4"/>
+      <text x="96" y="237" fill="#55627a" font-family="Arial, sans-serif" font-size="12">Tư vấn viên đang nhập...</text>
+    </g>
+
+    <g transform="translate(400 440)">
+      <rect width="185" height="96" rx="18" fill="#ffffff" opacity="0.08" stroke="#93c5fd" stroke-opacity="0.35"/>
+      <circle cx="34" cy="34" r="16" fill="#1d4ed8"/>
+      <path d="M28 28 q12 -6 12 6 q0 8 -8 8 q-6 0 -8 -6" fill="none" stroke="#ffffff" stroke-width="3" stroke-linecap="round"/>
+      <text x="62" y="32" fill="#93c5fd" font-family="Arial, sans-serif" font-size="11" font-weight="bold" letter-spacing="1">HOTLINE</text>
+      <text x="62" y="60" fill="#ffffff" font-family="Arial, sans-serif" font-size="16" font-weight="bold">1900 8888</text>
+
+      <rect x="200" width="185" height="96" rx="18" fill="#ffffff" opacity="0.08" stroke="#93c5fd" stroke-opacity="0.35"/>
+      <circle cx="234" cy="34" r="16" fill="#2563eb"/>
+      <path d="M227 30 H241 V42 H227 Z" fill="none" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/>
+      <path d="M227 30 L234 36 L241 30" fill="none" stroke="#ffffff" stroke-width="3" stroke-linejoin="round"/>
+      <text x="262" y="32" fill="#93c5fd" font-family="Arial, sans-serif" font-size="11" font-weight="bold" letter-spacing="1">EMAIL</text>
+      <text x="262" y="60" fill="#ffffff" font-family="Arial, sans-serif" font-size="12" font-weight="bold">contact@ecms.edu.vn</text>
+
+      <rect x="400" width="185" height="96" rx="18" fill="#ffffff" opacity="0.08" stroke="#93c5fd" stroke-opacity="0.35"/>
+      <circle cx="434" cy="34" r="16" fill="#60a5fa"/>
+      <path d="M434 24 c-7 0 -12 5 -12 12 c0 9 12 18 12 18 c0 0 12 -9 12 -18 c0 -7 -5 -12 -12 -12z" fill="none" stroke="#0e1b36" stroke-width="3"/>
+      <circle cx="434" cy="36" r="3.5" fill="#0e1b36"/>
+      <text x="462" y="32" fill="#93c5fd" font-family="Arial, sans-serif" font-size="11" font-weight="bold" letter-spacing="1">CƠ SỞ</text>
+      <text x="462" y="60" fill="#ffffff" font-family="Arial, sans-serif" font-size="16" font-weight="bold">Q9, TP.HCM</text>
+    </g>
+
+    <path d="M950 500 l5 11 11 5 -11 5 -5 11 -5 -11 -11 -5 11 -5z" fill="#60a5fa" opacity="0.6"/>
+    <circle cx="960" cy="560" r="4" fill="#93c5fd" opacity="0.6"/>
+  </g>
+
+  <g transform="translate(110 728)" filter="url(#shadow)">
+    <rect width="470" height="104" rx="26" fill="#ffffff"/>
+    <circle cx="54" cy="52" r="28" fill="#1d4ed8"/>
+    <path d="M42 52 l8 8 16 -18" fill="none" stroke="#ffffff" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="100" y="44" fill="#182741" font-family="Arial, sans-serif" font-size="18" font-weight="bold">PHẢN HỒI TRONG 24H</text>
+    <text x="100" y="72" fill="#55627a" font-family="Arial, sans-serif" font-size="13">Đội ngũ học vụ hỗ trợ trong giờ làm việc</text>
+  </g>
+
+  <g transform="translate(620 728)" filter="url(#shadow)">
+    <rect width="470" height="104" rx="26" fill="#1d4ed8"/>
+    <circle cx="54" cy="52" r="28" fill="#a9d1ff"/>
+    <circle cx="54" cy="52" r="15" fill="none" stroke="#0e1b36" stroke-width="3"/>
+    <path d="M54 44 v9 l7 4" fill="none" stroke="#0e1b36" stroke-width="3" stroke-linecap="round"/>
+    <text x="100" y="44" fill="#ffffff" font-family="Arial, sans-serif" font-size="17" font-weight="bold">T2 – T7: 8:00 – 21:00</text>
+    <text x="100" y="72" fill="#bfdbfe" font-family="Arial, sans-serif" font-size="13">Chủ nhật: 8:00 – 17:30</text>
+  </g>
+</svg>

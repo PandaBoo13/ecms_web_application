@@ -4,7 +4,6 @@ import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.security.core.userdetails.UserDetailsService;
 import com.ecms_web_application.OC01.dto.request.auth.*;
 import com.ecms_web_application.OC01.dto.response.auth.LoginResponse;
-import com.ecms_web_application.OC01.dto.response.auth.RegisterResponse;
 import com.ecms_web_application.OC01.dto.response.auth.UserInfoResponse;
 
 /**
@@ -12,9 +11,6 @@ import com.ecms_web_application.OC01.dto.response.auth.UserInfoResponse;
  * Extends UserDetailsService để tích hợp Spring Security.
  */
 public interface AuthenticationService extends UserDetailsService {
-
-    // ============ AUTH-01: REGISTER ============
-    RegisterResponse register(RegisterRequest request);
 
     // ============ AUTH-02: LOGIN ============
     LoginResponse login(LoginRequest request);

@@ -74,8 +74,8 @@ export default function FinanceOverviewPage() {
       <Card title="Hóa đơn gần đây" extra={<Space><Button onClick={() => navigate('/admin/reports/revenue')}>Báo cáo doanh thu</Button><Button type="primary" onClick={() => navigate('/admin/tuition')}>Quản lý hóa đơn</Button></Space>}>
         <Table<InvoiceResponse> rowKey="invoiceId" loading={loading} pagination={false} dataSource={recent} scroll={{ x: 800 }} columns={[
           { title: 'Mã hóa đơn', dataIndex: 'invoiceCode', render: (v: string) => <Typography.Text strong>{v}</Typography.Text> },
-          { title: 'Người thanh toán', dataIndex: 'ownerName', render: (v: string | null, row) => v || row.ownerEmail || '—' },
-          { title: 'Khóa học', dataIndex: 'courseTitle', render: (v: string | null) => v || '—' },
+          { title: 'Người thanh toán', dataIndex: 'ownerName', render: (v: string | null, row) => v || row.ownerEmail || 'Chưa có thông tin' },
+          { title: 'Khóa học', dataIndex: 'courseTitle', render: (v: string | null) => v || 'Chưa có thông tin' },
           { title: 'Số tiền', dataIndex: 'amount', align: 'right' as const, render: money },
           { title: 'Ngày tạo', dataIndex: 'createdAt', render: (v: string) => dayjs(v).format('DD/MM/YYYY HH:mm') },
           { title: 'Trạng thái', dataIndex: 'status', render: (v: string) => <Tag color={statusColor[v] ?? 'default'}>{statusText[v] ?? v}</Tag> },

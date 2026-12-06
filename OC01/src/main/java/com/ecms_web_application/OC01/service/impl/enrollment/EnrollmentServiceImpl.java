@@ -450,12 +450,12 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         if (enrollment.getStatus() != EnrollmentStatus.ACTIVE
                 && enrollment.getStatus() != EnrollmentStatus.RESERVED) {
             throw new ErrorHandler(HttpStatus.CONFLICT,
-                    "Chỉ có thể chuyển ghi danh đang học hoặc bảo lưu sang nghỉ học");
+                    "Chỉ có thể chuyển ghi danh đang học hoặc bảo lưu sang chấm dứt ghi danh");
         }
         String reason = request.getReason().trim();
         if ("Chuyển khóa".equals(reason)) {
             if (enrollment.getStatus() != EnrollmentStatus.RESERVED) {
-                throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ học viên đang bảo lưu mới được nghỉ học để chuyển khóa");
+                throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ học viên đang bảo lưu mới được chấm dứt ghi danh để chuyển khóa");
             }
             if (request.getTargetCourseId() == null) {
                 throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Vui lòng chọn khóa học nhận chuyển");
@@ -463,7 +463,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
             return terminateAndTransfer(enrollment, request.getTargetCourseId());
         }
         if (request.getTargetCourseId() != null) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ chọn khóa mới khi lý do nghỉ học là Chuyển khóa");
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ chọn khóa mới khi lý do chấm dứt ghi danh là Chuyển khóa");
         }
         enrollment.setTerminationReason(reason);
         enrollment.setTerminatedAt(LocalDateTime.now());

@@ -2,6 +2,7 @@ package com.ecms_web_application.OC01.service.impl.tuition;
 
 import com.ecms_web_application.OC01.entity.Invoice;
 import com.ecms_web_application.OC01.entity.enums.CourseType;
+import com.ecms_web_application.OC01.entity.enums.CourseStatus;
 import com.ecms_web_application.OC01.entity.enums.InvoiceStatus;
 import com.ecms_web_application.OC01.entity.enums.InvoiceType;
 import com.ecms_web_application.OC01.event.InvoicePaidEvent;
@@ -35,6 +36,7 @@ public class PaidOnlineEnrollmentReconciliationJob {
                     InvoiceType.TUITION_PAYMENT,
                     InvoiceStatus.PAID,
                     CourseType.ONLINE,
+                    List.of(CourseStatus.PUBLISHED, CourseStatus.ONGOING),
                     afterId,
                     PageRequest.of(0, BATCH_SIZE));
             if (pending.isEmpty()) return;

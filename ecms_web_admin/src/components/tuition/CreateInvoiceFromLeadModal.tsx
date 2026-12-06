@@ -136,15 +136,15 @@ const CreateInvoiceFromLeadModal = ({ open, lead, course, onCancel, onCreated }:
             <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
               <div>
                 <Text type="secondary" style={{ fontSize: 12 }}>Khách hàng</Text>
-                <div style={{ fontWeight: 700, color: '#0f172a' }}>{lead?.fullName || '—'}</div>
+                <div style={{ fontWeight: 700, color: '#0f172a' }}>{lead?.fullName || 'Chưa có thông tin'}</div>
                 <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>
-                  {lead?.phone || lead?.email || '—'}
+                  {lead?.phone || lead?.email || 'Chưa có thông tin liên hệ'}
                 </div>
               </div>
               <div>
                 <Text type="secondary" style={{ fontSize: 12 }}>Khóa học</Text>
                 <div style={{ fontWeight: 600, color: '#0f172a' }}>
-                  {course?.title || (lead?.courseId ? `Khóa học #${lead.courseId}` : '—')}
+                  {course?.title || (lead?.courseId ? `Khóa học #${lead.courseId}` : 'Chưa có thông tin')}
                 </div>
                 {course?.code && (
                   <div style={{ fontSize: 12, color: '#64748b', marginTop: 2 }}>{course.code}</div>

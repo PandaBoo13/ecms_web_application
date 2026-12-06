@@ -4,7 +4,6 @@ export const API_ENDPOINT = {
   // AUTH
   // ══════════════════════════════════════════════════════════════
   AUTH_LOGIN: '/api/auth/login',
-  AUTH_REGISTER: '/api/auth/register',
   AUTH_LOGOUT: '/api/auth/logout',
   AUTH_REFRESH_TOKEN: '/api/auth/refresh-token',
   AUTH_ME: '/api/auth/me',
@@ -19,6 +18,7 @@ export const API_ENDPOINT = {
   COURSES: '/api/courses',
   COURSE_DETAIL: (id: number) => `/api/courses/${id}`,
   COURSE_MY_ENROLLED: '/api/courses/my-enrolled', // 🆕 API lấy khóa học đã đăng ký của Student
+  COURSE_CATEGORY_COUNTS: '/api/courses/category-counts', // Số lượng khóa học theo danh mục
   COURSE_OFFLINE_INFO: (id: number) => `/api/courses/${id}/offline-info`,
   COURSE_SUBMIT_REVIEW: (id: number) => `/api/courses/${id}/submit-review`,
   COURSE_WITHDRAW_REVIEW: (id: number) => `/api/courses/${id}/withdraw-review`,
@@ -193,6 +193,7 @@ export const API_ENDPOINT = {
   // LEADS
   // ══════════════════════════════════════════════════════════════
   LEAD_PUBLIC_REGISTER: '/api/public/leads/register',
+  LEAD_PUBLIC_LOOKUP: '/api/public/leads/lookup',
   LEAD_PUBLIC_CHECK_CONTACT: '/api/public/leads/check-contact',
   LEADS: '/api/leads',
   LEAD_DETAIL: (id: number) => `/api/leads/${id}`,
