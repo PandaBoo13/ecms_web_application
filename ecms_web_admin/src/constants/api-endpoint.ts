@@ -242,6 +242,7 @@ QUESTIONS_IMPORT_TEMPLATE: (courseId: number) =>
   LEAD_ASSIGN: (id: number) => `/api/leads/${id}/assign`,
   LEAD_INTERACTIONS: (id: number) => `/api/leads/${id}/interactions`,
   LEAD_PLACEMENT_TESTS: (id: number) => `/api/leads/${id}/placement-tests`,
+  LEAD_AI_INSIGHTS: (id: number) => `/api/leads/${id}/ai-insights`,
 
   // ══════════════════════════════════════════════════════════════
   // STUDENTS

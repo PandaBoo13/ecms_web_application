@@ -47,6 +47,8 @@ import {
   MoreOutlined,
   DollarOutlined,
   BarChartOutlined,
+  RobotOutlined,
+  CopyOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import toast from 'react-hot-toast';
@@ -75,6 +77,7 @@ import type {
   LeadPlacementTestCreatePayload,
   InteractionType,
   Consultant,
+  LeadAIInsights,
 } from '@/services/types/lead';
 
 const { Option } = Select;
@@ -161,6 +164,8 @@ const LeadListPage = () => {
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [leadDetail, setLeadDetail] = useState<LeadDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
+  const [aiInsights, setAiInsights] = useState<LeadAIInsights | null>(null);
+  const [aiInsightsLoading, setAiInsightsLoading] = useState(false);
 
   const [createForm] = Form.useForm();
   const [assignForm] = Form.useForm();
@@ -317,8 +322,22 @@ const LeadListPage = () => {
 
   const handleOpenDetail = (lead: Lead) => {
     setSelectedLead(lead);
+    setAiInsights(null);
     setDetailDrawerVisible(true);
     loadLeadDetail(lead.id);
+  };
+
+  const handleFetchAIInsights = async (leadId: number) => {
+    setAiInsightsLoading(true);
+    try {
+      const data = await leadApi.getAIInsights(leadId);
+      setAiInsights(data);
+    } catch (err: unknown) {
+      const e = err as { message?: string };
+      toast.error(e?.message || 'Không thể phân tích AI cho Lead');
+    } finally {
+      setAiInsightsLoading(false);
+    }
   };
 
   // ══════════════════════════════════════════════════════════════
@@ -459,7 +478,7 @@ const LeadListPage = () => {
       {
         title: t('lead.code'),
         dataIndex: 'id',
-        width: 90,
+        width: 75,
         render: (id: number, record: Lead) => (
           <Tag
             color="default"
@@ -483,7 +502,7 @@ const LeadListPage = () => {
       {
         title: t('lead.customer'),
         key: 'customer',
-        width: 260,
+        width: 220,
         render: (_, record: Lead) => (
           <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
             <UserAvatar name={record.fullName} size={36} />
@@ -544,9 +563,32 @@ const LeadListPage = () => {
         ),
       },
       {
+        title: 'Tiềm năng',
+        key: 'leadScore',
+        width: 85,
+        align: 'center',
+        sorter: (a: Lead, b: Lead) => (a.leadScore ?? 0) - (b.leadScore ?? 0),
+        render: (_, record: Lead) => {
+          const tier = record.leadScoreTier || 'COLD';
+          const score = record.leadScore ?? 0;
+          const color = tier === 'HOT' ? 'red' : tier === 'WARM' ? 'orange' : 'default';
+          return (
+            <Tooltip title={`Điểm tiềm năng: ${score}/100 (bấm xem chi tiết để AI phân tích)`}>
+              <Tag
+                color={color}
+                style={{ fontWeight: 600, borderRadius: 6, margin: 0, cursor: 'pointer' }}
+                onClick={() => handleOpenDetail(record)}
+              >
+                {score}đ
+              </Tag>
+            </Tooltip>
+          );
+        },
+      },
+      {
         title: t('lead.courseInterest'),
         dataIndex: 'courseId',
-        width: 190,
+        width: 160,
         render: (courseId?: number) => {
           if (!courseId) {
             return (
@@ -581,7 +623,7 @@ const LeadListPage = () => {
       {
         title: t('lead.consultant'),
         key: 'consultant',
-        width: 180,
+        width: 150,
         render: (_, record: Lead) => {
           if (record.assignedConsultantId) {
             const matched = consultants.find((c) => c.id === record.assignedConsultantId);
@@ -643,7 +685,7 @@ const LeadListPage = () => {
       {
         title: t('common.status'),
         dataIndex: 'status',
-        width: 130,
+        width: 105,
         render: (status: LeadStatus, record: Lead) => {
           const isBuyNow = record.sourceName?.includes('Mua ngay') || record.note?.toLowerCase().includes('mua');
           if (isBuyNow && record.hasEnrollment) {
@@ -664,7 +706,7 @@ const LeadListPage = () => {
       {
         title: t('lead.converted'),
         dataIndex: 'studentId',
-        width: 160,
+        width: 135,
         render: (_studentId: number | undefined, record: Lead) =>
           record.studentId ? (
             <Tag
@@ -698,14 +740,14 @@ const LeadListPage = () => {
       {
         title: t('common.createdAt'),
         dataIndex: 'createdAt',
-        width: 140,
+        width: 105,
         render: (date: string) => <DateDisplay value={date} format="short" />,
       },
       {
         title: t('common.actions'),
         key: 'actions',
         fixed: 'right',
-        width: 200,
+        width: 150,
         render: (_, record: Lead) => {
           const invoiceCourse = record.courseId
             ? courses.find((c) => c.id === record.courseId)
@@ -1670,6 +1712,25 @@ const LeadListPage = () => {
                   #{selectedLead?.id}
                 </Tag>
                 <StatusTag status={selectedLead?.status || 'NEW'} />
+                {selectedLead?.leadScoreTier && (
+                  <Tag
+                    color={
+                      selectedLead.leadScoreTier === 'HOT'
+                        ? 'red'
+                        : selectedLead.leadScoreTier === 'WARM'
+                          ? 'orange'
+                          : 'default'
+                    }
+                    style={{ fontWeight: 600, borderRadius: 4 }}
+                  >
+                    {selectedLead.leadScoreTier === 'HOT'
+                      ? '🔥 Nóng'
+                      : selectedLead.leadScoreTier === 'WARM'
+                        ? '☀️ Ấm'
+                        : '❄️ Lạnh'}{' '}
+                    ({selectedLead.leadScore ?? 0}đ)
+                  </Tag>
+                )}
               </div>
             </div>
           </div>
@@ -1745,6 +1806,127 @@ const LeadListPage = () => {
                 ),
                 children: (
                   <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
+                    {/* TRỢ LÝ AI TƯ VẤN (SCORING, TÓM TẮT, KỊCH BẢN & GỢI Ý KHÓA HỌC) */}
+                    <Card
+                      size="small"
+                      style={{
+                        borderRadius: 10,
+                        border: '1px solid #bfdbfe',
+                        background: 'linear-gradient(135deg, #f8fafc 0%, #eff6ff 100%)',
+                      }}
+                      title={
+                        <Space>
+                          <RobotOutlined style={{ color: '#2563eb' }} />
+                          <span style={{ fontWeight: 600, color: '#1e3a8a' }}>
+                            Trợ lý AI: Tóm tắt & Kịch bản gọi lại
+                          </span>
+                        </Space>
+                      }
+                      extra={
+                        <Button
+                          size="small"
+                          type="primary"
+                          icon={<RobotOutlined />}
+                          loading={aiInsightsLoading}
+                          onClick={() => handleFetchAIInsights(leadDetail.id)}
+                        >
+                          {aiInsights ? 'Phân tích lại' : 'Phân tích AI'}
+                        </Button>
+                      }
+                    >
+                      {aiInsights ? (
+                        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+                            <Tag
+                              color={
+                                aiInsights.leadScoreTier === 'HOT'
+                                  ? 'red'
+                                  : aiInsights.leadScoreTier === 'WARM'
+                                    ? 'orange'
+                                    : 'default'
+                              }
+                              style={{ fontWeight: 600 }}
+                            >
+                              Tiềm năng: {aiInsights.leadScoreTierLabel} ({aiInsights.leadScore}/100)
+                            </Tag>
+                            <Tag color={aiInsights.aiGenerated ? 'geekblue' : 'default'}>
+                              {aiInsights.aiGenerated ? 'Gemini AI' : 'Rule-based'}
+                            </Tag>
+                          </div>
+
+                          <div>
+                            <Text strong style={{ fontSize: 12, color: '#475569' }}>
+                              Tóm tắt tình trạng:
+                            </Text>
+                            <div style={{ fontSize: 13, color: '#0f172a', marginTop: 2 }}>
+                              {aiInsights.summary}
+                            </div>
+                          </div>
+
+                          <div
+                            style={{
+                              background: '#ffffff',
+                              border: '1px solid #dbeafe',
+                              borderRadius: 8,
+                              padding: '8px 12px',
+                            }}
+                          >
+                            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                              <Text strong style={{ fontSize: 12, color: '#1d4ed8' }}>
+                                Gợi ý câu mở đầu & lập luận (Next-Best-Action):
+                              </Text>
+                              <Button
+                                type="link"
+                                size="small"
+                                icon={<CopyOutlined />}
+                                onClick={() => {
+                                  navigator.clipboard.writeText(aiInsights.nextBestAction);
+                                  toast.success('Đã sao chép kịch bản gọi lại');
+                                }}
+                              >
+                                Copy
+                              </Button>
+                            </div>
+                            <div style={{ fontSize: 13, color: '#1e293b', marginTop: 2 }}>
+                              {aiInsights.nextBestAction}
+                            </div>
+                          </div>
+
+                          {aiInsights.recommendedCourses?.length > 0 && (
+                            <div>
+                              <Text strong style={{ fontSize: 12, color: '#475569' }}>
+                                Khóa học đề xuất:
+                              </Text>
+                              <div style={{ display: 'flex', flexDirection: 'column', gap: 6, marginTop: 4 }}>
+                                {aiInsights.recommendedCourses.map((c) => (
+                                  <div
+                                    key={c.courseId}
+                                    style={{
+                                      background: '#ffffff',
+                                      border: '1px solid #e2e8f0',
+                                      borderRadius: 6,
+                                      padding: '6px 10px',
+                                      fontSize: 12,
+                                    }}
+                                  >
+                                    <Text strong style={{ color: '#0f172a' }}>
+                                      {c.courseTitle}
+                                    </Text>{' '}
+                                    {c.courseCode && <Tag>{c.courseCode}</Tag>}
+                                    <div style={{ color: '#475569', marginTop: 2 }}>{c.reason}</div>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      ) : (
+                        <Text type="secondary" style={{ fontSize: 13 }}>
+                          Bấm <strong>Phân tích AI</strong> để tóm tắt lịch sử tương tác, chấm điểm tiềm năng và gợi ý kịch bản gọi lại + khóa học phù hợp.
+                        </Text>
+                      )}
+                    </Card>
+
                     {(() => {
                       const isBuyNow = leadDetail.sourceName?.includes('Mua ngay') || leadDetail.note?.toLowerCase().includes('mua');
                       if (isBuyNow) {

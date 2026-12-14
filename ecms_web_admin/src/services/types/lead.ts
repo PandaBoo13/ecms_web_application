@@ -49,6 +49,8 @@ export interface Lead {
   note?: string;
   /** Lead đang có hóa đơn học phí ở trạng thái PENDING/PAID/OVERDUE. */
   hasOpenInvoice?: boolean;
+  leadScore?: number;
+  leadScoreTier?: 'HOT' | 'WARM' | 'COLD';
   createdAt: string;
   updatedAt: string;
 }
@@ -226,6 +228,26 @@ export interface LeadStatisticsResponse {
   timeline: LeadTimePoint[];
   distribution: LeadDistributionPoint[];
   consultants: ConsultantPerformance[];
+}
+
+export interface LeadRecommendedCourse {
+  courseId: number;
+  courseCode?: string;
+  courseTitle: string;
+  price?: number;
+  reason: string;
+}
+
+export interface LeadAIInsights {
+  leadId: number;
+  leadScore: number;
+  leadScoreTier: 'HOT' | 'WARM' | 'COLD';
+  leadScoreTierLabel: string;
+  scoreReasons: string[];
+  summary: string;
+  nextBestAction: string;
+  recommendedCourses: LeadRecommendedCourse[];
+  aiGenerated: boolean;
 }
 
 

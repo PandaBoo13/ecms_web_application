@@ -113,9 +113,18 @@ const LoginPage = () => {
     >
       <Card style={{ width: '100%', maxWidth: 420, boxShadow: '0 20px 60px rgba(0,0,0,0.3)', borderRadius: 12 }}>
         <div style={{ textAlign: 'center', marginBottom: 32 }}>
-          <Title level={2} style={{ marginBottom: 4 }}>
-            ECMS
-          </Title>
+          <img
+            src="/logo.png"
+            alt="ECMS Logo"
+            style={{
+              display: 'block',
+              height: 80,
+              width: 80,
+              objectFit: 'contain',
+              borderRadius: 12,
+              margin: '0 auto 12px',
+            }}
+          />
           <Text type="secondary">Hệ thống quản lý khóa học</Text>
         </div>
 
