@@ -45,6 +45,8 @@ public class LeadResponse {
     private Long duplicateCount;
     private String duplicateType; // PHONE | EMAIL | BOTH
     private String sharedContactWarning;
+    private Integer leadScore;
+    private String leadScoreTier; // HOT | WARM | COLD
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 }

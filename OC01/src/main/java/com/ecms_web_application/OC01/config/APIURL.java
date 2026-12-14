@@ -114,6 +114,8 @@ public class APIURL {
                         "/api/leads/import-template",
                         "/api/leads/consultants/**",
                         "/api/leads/statistics/**",
+                        "/api/leads/*/ai-insights",
+                        "/api/ai-agent/**",
                         "/api/students/*/notify-guardians",
                         "/api/students/notify-bulk",
                         "/api/students/enrolled-course-ids",

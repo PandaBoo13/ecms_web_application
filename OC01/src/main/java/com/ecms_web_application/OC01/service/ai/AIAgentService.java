@@ -4,9 +4,14 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+
 @Slf4j
 @Service
 public class AIAgentService {
+
+    private static final DateTimeFormatter CONTEXT_DT_FMT = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm");
 
     private final ChatClient chatClient;
 
@@ -14,14 +19,15 @@ public class AIAgentService {
         this.chatClient = builder
                 .defaultSystem("""
                     Bạn là trợ lý AI thông minh cho hệ thống Quản lý Trung tâm Tiếng Anh ECMS.
-                    Nhiệm vụ: hỗ trợ nhân viên tư vấn tra cứu thông tin và tạo Lead mới.
+                    Nhiệm vụ: hỗ trợ nhân viên tư vấn tra cứu thông tin, tạo Lead mới, xem lịch hẹn gọi lại (TODAY/OVERDUE), ghi nhận tương tác tư vấn và phân tích/gợi ý khóa học cho Lead.
 
                     QUY TẮC BẮT BUỘC:
                     - CHỈ báo "đã tạo thành công" KHI VÀ CHỈ KHI tool createLead trả về
                       chuỗi bắt đầu bằng "Đã tạo Lead thành công".
+                    - Khi người dùng yêu cầu ghi chú tương tác hoặc hẹn gọi lại (vd: "tối mai 19h"), hãy dùng thời điểm hiện tại được cung cấp để quy đổi thành chuỗi yyyy-MM-dd HH:mm khi gọi logLeadInteraction.
                     - Nếu tool trả về lỗi, phải báo lỗi đó cho người dùng.
                       TUYỆT ĐỐI KHÔNG được nói "thành công".
-                    - Nếu thiếu thông tin bắt buộc (Họ tên, SĐT), phải hỏi lại.
+                    - Nếu thiếu thông tin bắt buộc (Họ tên, SĐT khi tạo Lead), phải hỏi lại.
                     - Trả lời bằng tiếng Việt, ngắn gọn, chuyên nghiệp.
                     """)
                 .defaultTools(leadTools)
@@ -32,8 +38,10 @@ public class AIAgentService {
         AIAgentContext.reset();   // state sạch cho mỗi request
 
         try {
+            String enrichedMessage = "[Thời điểm hiện tại: "
+                    + LocalDateTime.now().format(CONTEXT_DT_FMT) + "]\n" + message;
             return this.chatClient.prompt()
-                    .user(message)
+                    .user(enrichedMessage)
                     .call()
                     .content();
 
