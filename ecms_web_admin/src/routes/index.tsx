@@ -2,7 +2,8 @@ import { Routes, Route, Navigate } from 'react-router-dom';
 import ProtectedRoute, { ADMIN_ROLES, INSTRUCTOR_ROLES } from './ProtectedRoute';
 import { ROLE } from '@/constants/roles';
 import { useAuth } from '@/hooks/useAuth';
-
+import FaceEnrollTestPage from '@/pages/FaceEnrollTestPage';
+import FaceRecognizeTestPage from '@/pages/FaceRecognizeTestPage';
 // ─── Layouts ───
 import AdminLayout from '@/components/layout/AdminLayout';
 import InstructorLayout from '@/components/layout/InstructorLayout';
@@ -78,7 +79,8 @@ export default function AppRouter() {
       <Route element={<ProtectedRoute allowedRoles={ADMIN_ROLES} />}>
         <Route element={<AdminLayout />}>
           <Route path="/admin" element={<AdminIndexRedirect />} />
-
+<Route path="/admin/test/face-enroll" element={<FaceEnrollTestPage />} />
+<Route path="/admin/test/face-recognize" element={<FaceRecognizeTestPage />} />
           {/* ── Tổng quan tài chính chỉ dành cho Kế toán ── */}
           <Route element={<ProtectedRoute allowedRoles={[ROLE.ACCOUNTANT]} />}>
             <Route path="/admin/finance-overview" element={<FinanceOverviewPage />} />
@@ -138,7 +140,7 @@ export default function AppRouter() {
         <Route element={<InstructorLayout />}>
           <Route path="/instructor" element={<Navigate to="/instructor/dashboard" replace />} />
           <Route path="/instructor/dashboard" element={<InstructorDashboardPage />} />
-
+<Route path="/admin/test/face-enroll" element={<FaceEnrollTestPage />} />
           <Route path="/instructor/courses" element={<MyCoursesPage />} />
           <Route path="/instructor/courses/create" element={<CourseCreatePage />} />
           <Route path="/instructor/courses/:id/edit" element={<CourseEditPage />} />

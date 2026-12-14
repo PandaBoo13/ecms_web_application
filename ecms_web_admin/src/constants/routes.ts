@@ -19,6 +19,13 @@ export const ADMIN_MENU: MenuItem[] = [
     roles: [ROLE.ACCOUNTANT],
   },
   {
+  key: '/admin/test/face-recognize',
+  label: 'Test Nhận Diện AI',
+  icon: 'ScanOutlined',
+  path: '/admin/test/face-recognize',
+  roles: [ROLE.ADMIN],
+},
+  {
     key: '/admin/dashboard',
     label: 'Tổng quan',
     icon: 'DashboardOutlined',
@@ -114,6 +121,14 @@ export const ADMIN_MENU: MenuItem[] = [
       { key: '/admin/reports/revenue', label: 'Báo cáo doanh thu', path: '/admin/reports/revenue', roles: [ROLE.ADMIN, ROLE.ACCOUNTANT] },
     ],
   },
+  // 🆕 Mục test đăng ký khuôn mặt AI (Admin)
+  {
+    key: '/admin/test/face-enroll',
+    label: 'Test Face AI',
+    icon: 'ScanOutlined',
+    path: '/admin/test/face-enroll',
+    roles: [ROLE.ADMIN],
+  },
 ];
 
 export const INSTRUCTOR_MENU: MenuItem[] = [
@@ -123,7 +138,6 @@ export const INSTRUCTOR_MENU: MenuItem[] = [
     icon: 'DashboardOutlined',
     path: '/instructor/dashboard',
   },
-  // 🆕 Thêm Lịch giảng dạy ngay dưới Tổng quan
   {
     key: '/instructor/schedule',
     label: 'Lịch giảng dạy',
@@ -154,6 +168,13 @@ export const INSTRUCTOR_MENU: MenuItem[] = [
     icon: 'UserOutlined',
     path: '/instructor/profile',
   },
+  // 🆕 Mục test đăng ký khuôn mặt AI (Instructor)
+  {
+    key: '/instructor/test/face-enroll',
+    label: 'Test Face AI',
+    icon: 'ScanOutlined',
+    path: '/instructor/test/face-enroll',
+  },
 ];
 
 export const ROUTE_TITLE: Record<string, string> = {
@@ -175,11 +196,14 @@ export const ROUTE_TITLE: Record<string, string> = {
   '/admin/audit-logs': 'Nhật ký hệ thống',
   '/admin/reports': 'Báo cáo',
   '/admin/reports/revenue': 'Báo cáo doanh thu',
-  
+  '/admin/test/face-enroll': 'Test Face AI (Đăng ký khuôn mặt)', // 🆕
+  '/admin/test/face-recognize': 'Test Nhận Diện AI (Điểm danh)',
+
   '/instructor/dashboard': 'Tổng quan',
-  '/instructor/schedule': 'Lịch giảng dạy', // 🆕 Thêm title cho lịch
+  '/instructor/schedule': 'Lịch giảng dạy',
   '/instructor/courses': 'Khóa học của tôi',
   '/instructor/students': 'Học viên',
   '/instructor/assignments': 'Bài tập',
   '/instructor/profile': 'Hồ sơ cá nhân',
+  '/instructor/test/face-enroll': 'Test Face AI (Đăng ký khuôn mặt)', // 🆕
 };

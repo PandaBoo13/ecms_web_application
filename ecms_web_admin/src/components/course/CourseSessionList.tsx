@@ -1,6 +1,6 @@
 // src/components/course/CourseSessionList.tsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import type { Key } from 'react'; // 🆕 Thêm import Key cho rowSelection
+import type { Key } from 'react';
 import {
   Card,
   Table,
@@ -72,21 +72,21 @@ interface AssignState {
   type: 'substitute' | 'assistant';
 }
 
+// ✅ Đã fix: Mapping theo quy ước Backend (2 = T2, ..., 8 = CN)
 const DAY_LABELS: Record<number, string> = {
-  0: 'CN',
-  1: 'T2',
-  2: 'T3',
-  3: 'T4',
-  4: 'T5',
-  5: 'T6',
-  6: 'T7',
-  7: 'CN',
+  2: 'T2',
+  3: 'T3',
+  4: 'T4',
+  5: 'T5',
+  6: 'T6',
+  7: 'T7',
+  8: 'CN',
 };
 
 const formatScheduleDays = (days?: number[]): string => {
   if (!days || days.length === 0) return '—';
   return [...days]
-    .sort((a, b) => (a === 0 ? 7 : a) - (b === 0 ? 7 : b))
+    .sort((a, b) => a - b) // ✅ Đã fix: Sort trực tiếp theo số (2 -> 8)
     .map((d) => DAY_LABELS[d] ?? `#${d}`)
     .join(', ');
 };
@@ -132,7 +132,7 @@ const CourseSessionList = ({
   const [generateResult, setGenerateResult] =
     useState<SessionGenerationResult | null>(null);
 
-  // 🆕 State cho Xóa hàng loạt
+  // State cho Xóa hàng loạt
   const [selectedRowKeys, setSelectedRowKeys] = useState<Key[]>([]);
   const [bulkDeleteOpen, setBulkDeleteOpen] = useState(false);
   const [bulkDeleteLoading, setBulkDeleteLoading] = useState(false);
@@ -233,7 +233,7 @@ const CourseSessionList = ({
   }, [fetchSessions, onRefresh]);
 
   // ══════════════════════════════════════════════════════════════
-  // 🆕 BULK SELECTION LOGIC
+  // BULK SELECTION LOGIC
   // ══════════════════════════════════════════════════════════════
   const selectedSessions = useMemo(
     () => sessions.filter((s) => selectedRowKeys.includes(s.id)),
@@ -246,7 +246,8 @@ const CourseSessionList = ({
     [selectedSessions],
   );
 
-  const bulkHasCompleted = selectedSessions.length > bulkDeletableSessions.length;
+  const bulkHasCompleted =
+    selectedSessions.length > bulkDeletableSessions.length;
   const bulkHasScheduled = bulkDeletableSessions.some(
     (s) => s.status === 'SCHEDULED',
   );
@@ -265,27 +266,32 @@ const CourseSessionList = ({
   // HANDLERS
   // ══════════════════════════════════════════════════════════════
 
-  // 🆕 Handler Xóa hàng loạt
+  // Handler Xóa hàng loạt
   const handleBulkDelete = useCallback(async () => {
     if (isReadOnly || bulkDeletableSessions.length === 0) return;
     setBulkDeleteLoading(true);
     try {
       const idsToDelete = bulkDeletableSessions.map((s) => s.id);
-      
+
       const result = await sessionApi.bulkDelete(courseId, idsToDelete);
 
       if (result.skippedIds.length === 0) {
-        toast.success(result.message || `Đã xóa ${result.deletedIds.length} buổi học`);
+        toast.success(
+          result.message || `Đã xóa ${result.deletedIds.length} buổi học`,
+        );
       } else {
         toast(
-          result.message || `Đã xóa ${result.deletedIds.length} buổi. Bỏ qua ${result.skippedIds.length} buổi.`,
+          result.message ||
+            `Đã xóa ${result.deletedIds.length} buổi. Bỏ qua ${result.skippedIds.length} buổi.`,
           { icon: '⚠️' },
         );
       }
 
       // Nếu drawer đang mở đúng session vừa xóa → đóng
       setDrawerState((prev) =>
-        prev?.session?.id && result.deletedIds.includes(prev.session.id) ? null : prev,
+        prev?.session?.id && result.deletedIds.includes(prev.session.id)
+          ? null
+          : prev,
       );
 
       setSelectedRowKeys([]);
@@ -293,7 +299,9 @@ const CourseSessionList = ({
       refreshAll();
     } catch (err: any) {
       toast.error(
-        err?.response?.data?.message || err?.message || 'Xóa hàng loạt thất bại',
+        err?.response?.data?.message ||
+          err?.message ||
+          'Xóa hàng loạt thất bại',
       );
     } finally {
       setBulkDeleteLoading(false);
@@ -1082,14 +1090,15 @@ const CourseSessionList = ({
         title={cardTitle}
         extra={headerExtra}
       >
-        {/* 🆕 BULK TOOLBAR */}
+        {/* BULK TOOLBAR */}
         {!isReadOnly && selectedRowKeys.length > 0 && (
           <div className="mb-3 flex items-center justify-between gap-2 rounded-lg border border-red-200 bg-red-50/70 px-3 py-2">
             <span className="text-sm text-slate-700">
               Đã chọn <b>{selectedSessions.length}</b> buổi học
               {bulkHasCompleted && (
                 <span className="ml-2 text-[11px] text-amber-700">
-                  (bỏ qua {selectedSessions.length - bulkDeletableSessions.length} buổi đã hoàn thành)
+                  (bỏ qua {selectedSessions.length - bulkDeletableSessions.length}{' '}
+                  buổi đã hoàn thành)
                 </span>
               )}
             </span>
@@ -1119,7 +1128,7 @@ const CourseSessionList = ({
           scroll={{ x: 'max-content' }}
           loading={loading}
           size="middle"
-          // 🆕 Row Selection
+          // Row Selection
           rowSelection={
             isReadOnly
               ? undefined
@@ -1231,7 +1240,7 @@ const CourseSessionList = ({
         </Modal>
       )}
 
-      {/* 🆕 Modal xóa hàng loạt */}
+      {/* Modal xóa hàng loạt */}
       {!isReadOnly && (
         <Modal
           title={
@@ -1239,7 +1248,9 @@ const CourseSessionList = ({
               <div className="w-8 h-8 rounded-lg bg-red-50 text-red-600 flex items-center justify-center shrink-0">
                 <DeleteOutlined />
               </div>
-              <span className="font-bold text-slate-900">Xóa hàng loạt buổi học</span>
+              <span className="font-bold text-slate-900">
+                Xóa hàng loạt buổi học
+              </span>
             </div>
           }
           open={bulkDeleteOpen}
@@ -1272,15 +1283,15 @@ const CourseSessionList = ({
 
             {bulkHasScheduled && (
               <div className="rounded-lg border border-amber-200 bg-amber-50/70 px-3 py-2 text-xs text-amber-800">
-                ⚠️ Có buổi đã công bố lịch (SCHEDULED). Hệ thống sẽ gửi thông báo
-                tới giảng viên và học viên.
+                ⚠️ Có buổi đã công bố lịch (SCHEDULED). Hệ thống sẽ gửi thông
+                báo tới giảng viên và học viên.
               </div>
             )}
 
             {bulkHasCompleted && (
               <div className="rounded-lg border border-slate-200 bg-slate-50 px-3 py-2 text-xs text-slate-600">
-                ℹ️ {selectedSessions.length - bulkDeletableSessions.length} buổi ở
-                trạng thái <b>COMPLETED</b> sẽ được bỏ qua (không thể xóa).
+                ℹ️ {selectedSessions.length - bulkDeletableSessions.length} buổi
+                ở trạng thái <b>COMPLETED</b> sẽ được bỏ qua (không thể xóa).
               </div>
             )}
 

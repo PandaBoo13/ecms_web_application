@@ -54,13 +54,13 @@ import type { CertificateTypeResponse } from '@/services/types/cetificate/certif
 const { Paragraph } = Typography;
 
 const DAY_LABELS = [
-  { value: 1, label: 'T2' },
-  { value: 2, label: 'T3' },
-  { value: 3, label: 'T4' },
-  { value: 4, label: 'T5' },
-  { value: 5, label: 'T6' },
-  { value: 6, label: 'T7' },
-  { value: 7, label: 'CN' },
+  { value: 2, label: 'T2' },
+  { value: 3, label: 'T3' },
+  { value: 4, label: 'T4' },
+  { value: 5, label: 'T5' },
+  { value: 6, label: 'T6' },
+  { value: 7, label: 'T7' },
+  { value: 8, label: 'CN' },
 ];
 
 interface Props {

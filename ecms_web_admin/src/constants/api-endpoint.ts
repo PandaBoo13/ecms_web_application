@@ -302,4 +302,8 @@ QUESTIONS_IMPORT_TEMPLATE: (courseId: number) =>
   // ══════════════════════════════════════════════════════════════
   AI_AGENT_CHAT: '/api/ai-agent/chat',
 
+  FACE_ENROLL_STUDENT: (studentId: number) => `/api/students/${studentId}/face/enroll`,
+  FACE_RECOGNIZE_SESSION: (courseId: number, sessionId: number) =>
+    `/api/courses/${courseId}/sessions/${sessionId}/attendance/face/recognize`,
+
 } as const;
