@@ -13,6 +13,7 @@ import type {
   LeadPlacementTest,
   LeadPlacementTestCreatePayload,
   LeadStatisticsResponse,
+  LeadAIInsights,
 } from '../types/lead';
 
 export const leadApi = {
@@ -133,6 +134,13 @@ export const leadApi = {
 
   getStatistics: async (params?: { consultantId?: number; startDate?: string; endDate?: string }): Promise<LeadStatisticsResponse> => {
     const { data } = await api.get<RequestResponse<LeadStatisticsResponse>>('/api/leads/statistics/summary', { params });
+    return data.data;
+  },
+
+  getAIInsights: async (id: number): Promise<LeadAIInsights> => {
+    const { data } = await api.get<RequestResponse<LeadAIInsights>>(
+      API_ENDPOINT.LEAD_AI_INSIGHTS(id)
+    );
     return data.data;
   },
 };

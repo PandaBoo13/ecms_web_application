@@ -155,15 +155,30 @@ const Sidebar = ({ collapsed }: Props) => {
           height: 64,
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'center',
+          justifyContent: collapsed && !isMobile ? 'center' : 'flex-start',
+          gap: 12,
+          padding: collapsed && !isMobile ? '0 12px' : '0 16px',
           color: '#fff',
-          fontSize: collapsed && !isMobile ? 16 : 18,
+          fontSize: 20,
           fontWeight: 700,
           letterSpacing: 1,
           borderBottom: '1px solid rgba(255,255,255,.1)',
         }}
       >
-        {collapsed && !isMobile ? 'E' : 'ECMS'}
+        <img
+          src="/logo.png"
+          alt="ECMS Logo"
+          style={{
+            height: collapsed && !isMobile ? 38 : 48,
+            width: collapsed && !isMobile ? 38 : 48,
+            objectFit: 'contain',
+            backgroundColor: '#fff',
+            padding: 3,
+            borderRadius: 8,
+            flexShrink: 0,
+          }}
+        />
+        {(!collapsed || isMobile) && <span>ECMS</span>}
       </div>
 
       <Menu
