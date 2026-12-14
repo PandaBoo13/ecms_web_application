@@ -1,6 +1,6 @@
 import { Modal } from 'antd';
 import { CloseOutlined } from '@ant-design/icons';
-import ecmsWordmark from '@/assets/ecms-wordmark.svg';
+import ecmsWordmark from '@/assets/ecms-logo.png';
 import { useTranslation } from '@/hooks/useTranslation';
 import LeadRegistrationForm from './LeadRegistrationForm';
 

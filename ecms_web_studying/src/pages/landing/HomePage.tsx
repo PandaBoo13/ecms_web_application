@@ -20,7 +20,7 @@ import LeadRegistrationModal from '@/components/lead/LeadRegistrationModal';
 import StatusLookupSection from '@/components/lead/StatusLookupSection';
 import FloatingLeadButton from '@/components/lead/FloatingLeadButton';
 import heroImg from '@/assets/hero-learning.png';
-import ecmsLogo from '@/assets/ecms-wordmark.svg';
+import ecmsLogo from '@/assets/ecms-logo.png';
 import { useTranslation } from '@/hooks/useTranslation';
 
 const { Title, Paragraph, Text } = Typography;

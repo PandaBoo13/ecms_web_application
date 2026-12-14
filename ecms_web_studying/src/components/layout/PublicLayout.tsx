@@ -7,7 +7,7 @@ import {
 } from '@ant-design/icons';
 import PublicHeader from './PublicHeader';
 import { PUBLIC_MENU } from '@/constants/routes';
-import ecmsWordmark from '@/assets/ecms-wordmark.svg';
+import ecmsWordmark from '@/assets/ecms-logo.png';
 import { useTranslation } from '@/hooks/useTranslation';
 
 const publicStyles = String.raw`
@@ -2805,8 +2805,9 @@ h2.gate-title {
 
 .public-header-brand img {
   display: block;
-  width: 102px;
-  height: auto;
+  height: 38px;
+  width: auto;
+  object-fit: contain;
 }
 
 .public-header-nav {
