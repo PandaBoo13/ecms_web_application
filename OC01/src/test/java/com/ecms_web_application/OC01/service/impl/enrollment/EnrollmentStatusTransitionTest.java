@@ -236,7 +236,7 @@ class EnrollmentStatusTransitionTest {
         approved.setPayload(Map.of("passScore", 50));
         when(requestRepository.findLatestByTargetAndType("COURSE", 10L, RequestType.COURSE_GRADE_APPROVAL))
                 .thenReturn(Optional.of(approved));
-        when(sessionRepository.findConductedSessions(eq(10L), any())).thenReturn(List.of());
+        when(sessionRepository.findConductedSessions(eq(10L))).thenReturn(List.of());
 
         service.complete(1L, new CompleteEnrollmentRequest(CompletionResult.PASSED));
 
@@ -303,7 +303,7 @@ class EnrollmentStatusTransitionTest {
         lenient().when(courseRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(course));
         lenient().when(studentRepository.findById(anyLong())).thenReturn(Optional.empty());
         lenient().when(invoiceRepository.findById(anyLong())).thenReturn(Optional.empty());
-        lenient().when(attendanceRepository.countThresholdAbsences(anyLong(), anyLong(), any())).thenReturn(0L);
+        lenient().when(attendanceRepository.countThresholdAbsences(anyLong(), anyLong())).thenReturn(0L);
         lenient().when(statusLogRepository.findByEnrollmentIdOrderByChangedAtDesc(1L)).thenReturn(List.of());
         lenient().when(entityManager.createNativeQuery(anyString())).thenReturn(nativeQuery);
         lenient().when(nativeQuery.setParameter(anyString(), any())).thenReturn(nativeQuery);

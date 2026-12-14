@@ -140,11 +140,11 @@ class CourseCompletionTest {
         lenient().when(studentRepository.findById(STUDENT_ID)).thenReturn(Optional.of(student));
         lenient().when(accountRepository.findById(5L)).thenReturn(Optional.of(account(5L, "STUDENT")));
         lenient().when(invoiceRepository.findById(any())).thenReturn(Optional.empty());
-        lenient().when(attendanceRepository.countThresholdAbsences(anyLong(), anyLong(), any())).thenReturn(0L);
+        lenient().when(attendanceRepository.countThresholdAbsences(anyLong(), anyLong())).thenReturn(0L);
         lenient().when(requestRepository.findLatestByTargetAndType(
                 "COURSE", COURSE_ID, RequestType.COURSE_GRADE_APPROVAL))
                 .thenReturn(Optional.of(approvedGrade));
-        lenient().when(sessionRepository.findConductedSessions(anyLong(), any())).thenReturn(List.of());
+        lenient().when(sessionRepository.findConductedSessions(anyLong())).thenReturn(List.of());
         lenient().when(attendanceRepository.findByEnrollmentIdAndSessionIdIn(anyLong(), anySet()))
                 .thenReturn(List.of());
     }
@@ -196,7 +196,7 @@ class CourseCompletionTest {
     @Test
     void completionBlockedWhenSessionNotMarked() {
         Session session = session(20L);
-        when(sessionRepository.findConductedSessions(eq(COURSE_ID), any())).thenReturn(List.of(session));
+        when(sessionRepository.findConductedSessions(eq(COURSE_ID))).thenReturn(List.of(session));
         when(attendanceRepository.findByEnrollmentIdAndSessionIdIn(ENROLLMENT_ID, java.util.Set.of(20L)))
                 .thenReturn(List.of());
 
@@ -241,7 +241,7 @@ class CourseCompletionTest {
         for (long id = 22L; id <= 24L; id++) {
             records.add(record(id, AttendanceStatus.PRESENT));
         }
-        when(sessionRepository.findConductedSessions(eq(COURSE_ID), any())).thenReturn(sessions);
+        when(sessionRepository.findConductedSessions(eq(COURSE_ID))).thenReturn(sessions);
         when(attendanceRepository.findByEnrollmentIdAndSessionIdIn(anyLong(), anySet())).thenReturn(records);
 
         ErrorHandler error = assertThrows(ErrorHandler.class,
@@ -261,7 +261,7 @@ class CourseCompletionTest {
         for (long id = 22L; id <= 24L; id++) {
             records.add(record(id, AttendanceStatus.PRESENT));
         }
-        when(sessionRepository.findConductedSessions(eq(COURSE_ID), any())).thenReturn(sessions);
+        when(sessionRepository.findConductedSessions(eq(COURSE_ID))).thenReturn(sessions);
         when(attendanceRepository.findByEnrollmentIdAndSessionIdIn(anyLong(), anySet())).thenReturn(records);
 
         service.complete(ENROLLMENT_ID, new CompleteEnrollmentRequest(CompletionResult.PASSED));

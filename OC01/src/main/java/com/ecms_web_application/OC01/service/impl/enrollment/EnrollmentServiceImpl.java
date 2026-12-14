@@ -875,14 +875,11 @@ public class EnrollmentServiceImpl implements EnrollmentService {
                     "Danh sách điểm danh không được để trống");
         }
 
-        List<Enrollment> activeEnrollments = enrollmentRepository.findByCourseIdAndStatus(
-                courseId, EnrollmentStatus.ACTIVE);
-        Set<Long> allowedIds = activeEnrollments.stream()
+        Set<Long> allowedIds = findAttendanceEnrollmentCandidates(courseId).stream()
                 .filter(enrollment -> isEnrollmentApplicableForSession(enrollment, session))
                 .map(Enrollment::getId)
                 .collect(Collectors.toSet());
         List<AttendanceRecord> existingRecords = attendanceRepository.findBySessionIdOrderByEnrollmentIdAsc(sessionId);
-        existingRecords.forEach(record -> allowedIds.add(record.getEnrollmentId()));
 
         // Đơn nghỉ đã duyệt giữ trạng thái điểm danh — muốn sửa phải thu hồi đơn trước.
         Set<Long> approvedLeaveEnrollmentIds = requestRepository
@@ -1026,7 +1023,6 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Ma trận điểm danh chỉ áp dụng cho khóa OFFLINE");
         }
-        LocalDateTime now = LocalDateTime.now();
         List<Session> sessions = sessionRepository.findAttendanceSessionsByCourse(courseId);
         Set<Long> sessionIds = sessions.stream().map(Session::getId).collect(Collectors.toSet());
         Map<Long, Map<Long, com.ecms_web_application.OC01.entity.request.Request>> leaveByEnrollment =
@@ -1041,8 +1037,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
 
         List<Enrollment> enrollments = enrollmentRepository.findByCourseIdOrderByEnrolledAtAscIdAsc(courseId)
                 .stream()
-                .filter(enrollment -> enrollment.getStatus() != EnrollmentStatus.TERMINATED
-                        || recordsByEnrollment.containsKey(enrollment.getId()))
+                .filter(enrollment -> enrollment.getStatus() == EnrollmentStatus.ACTIVE)
                 .toList();
         Set<Long> studentIds = enrollments.stream().map(Enrollment::getStudentId)
                 .filter(Objects::nonNull).collect(Collectors.toSet());
@@ -1061,7 +1056,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
                 }).toList();
 
         int conductedSessions = (int) sessions.stream()
-                .filter(session -> session.getEndTime() != null && !session.getEndTime().isAfter(now))
+                .filter(session -> session.getStatus() == SessionStatus.COMPLETED)
                 .count();
 
         List<AttendanceMatrixResponse.StudentRow> studentsRows = new ArrayList<>();
@@ -1093,7 +1088,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
                             leaveRequestId, leaveRequestStatus, leaveReason));
                 }
 
-                boolean conducted = session.getEndTime() != null && !session.getEndTime().isAfter(now);
+                boolean conducted = session.getStatus() == SessionStatus.COMPLETED;
                 if (!conducted || !applicableForSession) {
                     continue;
                 }
@@ -1251,14 +1246,12 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         Map<Long, AttendanceRecord> existingByEnrollment = existing.stream()
                 .collect(Collectors.toMap(AttendanceRecord::getEnrollmentId, record -> record));
         Map<Long, AttendanceRecord> merged = new LinkedHashMap<>();
-        enrollmentRepository.findByCourseIdAndStatus(courseId, EnrollmentStatus.ACTIVE).stream()
+        findAttendanceEnrollmentCandidates(courseId).stream()
                 .filter(enrollment -> isEnrollmentApplicableForSession(enrollment, session))
                 .sorted(Comparator.comparing(Enrollment::getId))
                 .forEach(enrollment -> merged.put(enrollment.getId(),
                         existingByEnrollment.getOrDefault(enrollment.getId(),
                                 virtualAttendanceRecord(enrollment.getId(), session.getId()))));
-        // Giữ nguyên lịch sử của học viên không còn ACTIVE tại thời điểm hiện tại.
-        existing.forEach(record -> merged.putIfAbsent(record.getEnrollmentId(), record));
         List<AttendanceRecord> records = merged.values().stream()
                 .sorted(Comparator.comparing(AttendanceRecord::getEnrollmentId))
                 .toList();
@@ -1266,6 +1259,10 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         return new SessionAttendanceResponse(courseId, session.getId(),
                 editability.editable(), editability.reason(), editability.deadline(),
                 attendanceResponses(records));
+    }
+
+    private List<Enrollment> findAttendanceEnrollmentCandidates(Long courseId) {
+        return enrollmentRepository.findByCourseIdAndStatus(courseId, EnrollmentStatus.ACTIVE);
     }
 
     private AttendanceRecord virtualAttendanceRecord(Long enrollmentId, Long sessionId) {
@@ -1301,7 +1298,6 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     }
 
     private AttendanceEditability attendanceEditability(Session session, boolean gradeSheetPublished) {
-        LocalDateTime now = LocalDateTime.now();
         if (SecurityUtils.hasRole("ADMIN")) {
             return new AttendanceEditability(false, "Quản trị viên chỉ được xem điểm danh", null);
         }
@@ -1309,11 +1305,11 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         if (!isAssignedToSession(session, accountId)) {
             return new AttendanceEditability(false, "Bạn không được phân công buổi học này", null);
         }
-        if (session.getStatus() == SessionStatus.CANCELLED) {
-            return new AttendanceEditability(false, "Buổi học đã bị hủy nên không thể điểm danh", null);
-        }
-        if (session.getStartTime() != null && session.getStartTime().isAfter(now)) {
-            return new AttendanceEditability(false, "Buổi học chưa diễn ra nên chưa thể điểm danh", null);
+        if (session.getStatus() != SessionStatus.SCHEDULED
+                && session.getStatus() != SessionStatus.ONGOING
+                && session.getStatus() != SessionStatus.COMPLETED) {
+            return new AttendanceEditability(false,
+                    "Chỉ có thể điểm danh session SCHEDULED, ONGOING hoặc COMPLETED", null);
         }
         if (session.getCourse() != null) {
             CourseStatus courseStatus = session.getCourse().getStatus();
@@ -1574,7 +1570,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
      */
     private AttendanceThreshold evaluateAttendanceThreshold(Enrollment enrollment, Course course) {
         return evaluateAttendanceThreshold(enrollment,
-                sessionRepository.findConductedSessions(course.getId(), LocalDateTime.now()));
+                sessionRepository.findConductedSessions(course.getId()));
     }
 
     private AttendanceThreshold evaluateAttendanceThreshold(Enrollment enrollment, List<Session> conducted) {
@@ -1624,7 +1620,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
             return 0;
         }
         return attendanceRepository.countThresholdAbsences(
-                enrollment.getId(), enrollment.getCourseId(), LocalDateTime.now());
+                enrollment.getId(), enrollment.getCourseId());
     }
 
     private record AttendanceThreshold(boolean eligible, String reason,
@@ -2104,7 +2100,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
                     "Còn " + missingScore + " học viên chưa có điểm cuối khóa; hãy nhập đủ điểm trước khi gửi duyệt");
         }
         long unmarkedStudents = attendanceRepository
-                .countActiveEnrollmentsWithUnmarkedSessions(courseId, EnrollmentStatus.ACTIVE, LocalDateTime.now());
+                .countActiveEnrollmentsWithUnmarkedSessions(courseId, EnrollmentStatus.ACTIVE);
         if (unmarkedStudents > 0) {
             throw new ErrorHandler(HttpStatus.CONFLICT,
                     "Còn " + unmarkedStudents + " học viên chưa điểm danh đủ buổi; hãy hoàn tất điểm danh trước khi gửi duyệt");
@@ -2117,7 +2113,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         requireGradeSheetEditable(courseId, "gửi duyệt lại bảng điểm");
 
         long totalActive = activeEnrollments.size();
-        List<Session> conductedSessions = sessionRepository.findConductedSessions(courseId, LocalDateTime.now());
+        List<Session> conductedSessions = sessionRepository.findConductedSessions(courseId);
         Set<Long> studentIds = activeEnrollments.stream()
                 .map(Enrollment::getStudentId).filter(Objects::nonNull).collect(Collectors.toSet());
         Map<Long, Student> students = studentRepository.findAllById(studentIds).stream()

@@ -354,7 +354,7 @@ class EnrollmentTransferTest {
             return Long.valueOf(ZERO_INVOICE_ID).equals(id)
                     ? Optional.ofNullable(savedZeroInvoice.get()) : Optional.empty();
         });
-        lenient().when(attendanceRepository.countThresholdAbsences(anyLong(), anyLong(), any())).thenReturn(0L);
+        lenient().when(attendanceRepository.countThresholdAbsences(anyLong(), anyLong())).thenReturn(0L);
         lenient().when(entityManager.createNativeQuery(anyString())).thenReturn(nativeQuery);
         lenient().when(nativeQuery.setParameter(anyString(), any())).thenReturn(nativeQuery);
         lenient().when(nativeQuery.getSingleResult()).thenReturn(1L);

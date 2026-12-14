@@ -189,31 +189,26 @@ public interface SessionRepository extends IRepository<Session, Long> {
       @Param("courseId") Long courseId,
       @Param("accountId") Long accountId);
 
-  /**
-   * Các buổi đã kết thúc (bỏ buổi hủy và buổi nháp) — dùng cho ngưỡng vắng/hoàn
-   * thành.
-   */
+  /** Các buổi đã hoàn thành theo trạng thái — dùng cho ngưỡng vắng/hoàn thành. */
   @Query("""
           SELECT s FROM Session s
           WHERE s.course.id = :courseId
-            AND s.status <> com.ecms_web_application.OC01.entity.enums.SessionStatus.CANCELLED
-            AND s.status <> com.ecms_web_application.OC01.entity.enums.SessionStatus.DRAFT
-            AND s.endTime <= :now
+            AND s.status = com.ecms_web_application.OC01.entity.enums.SessionStatus.COMPLETED
+            AND s.endTime IS NOT NULL
           ORDER BY s.sessionNumber ASC
       """)
   List<Session> findConductedSessions(
-      @Param("courseId") Long courseId,
-      @Param("now") LocalDateTime now);
+      @Param("courseId") Long courseId);
 
-  /**
-   * Toàn bộ buổi chính thức của khóa (bỏ buổi hủy và buổi nháp) — dùng cho ma
-   * trận điểm danh.
-   */
+  /** Các buổi có thể điểm danh — dùng cho ma trận điểm danh. */
   @Query("""
           SELECT s FROM Session s
           WHERE s.course.id = :courseId
-            AND s.status <> com.ecms_web_application.OC01.entity.enums.SessionStatus.CANCELLED
-            AND s.status <> com.ecms_web_application.OC01.entity.enums.SessionStatus.DRAFT
+            AND s.status IN (
+              com.ecms_web_application.OC01.entity.enums.SessionStatus.SCHEDULED,
+              com.ecms_web_application.OC01.entity.enums.SessionStatus.ONGOING,
+              com.ecms_web_application.OC01.entity.enums.SessionStatus.COMPLETED
+            )
           ORDER BY s.sessionNumber ASC
       """)
   List<Session> findAttendanceSessionsByCourse(@Param("courseId") Long courseId);

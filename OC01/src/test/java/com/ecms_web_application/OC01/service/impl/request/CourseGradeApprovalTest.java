@@ -125,7 +125,7 @@ class CourseGradeApprovalTest {
         lenient().when(enrollmentRepository.findByCourseIdAndStatus(COURSE_ID, EnrollmentStatus.ACTIVE))
                 .thenReturn(List.of(enrollment));
         lenient().when(attendanceRecordRepository.countActiveEnrollmentsWithUnmarkedSessions(
-                eq(COURSE_ID), eq(EnrollmentStatus.ACTIVE), any())).thenReturn(0L);
+                eq(COURSE_ID), eq(EnrollmentStatus.ACTIVE))).thenReturn(0L);
     }
 
     @AfterEach
@@ -169,7 +169,7 @@ class CourseGradeApprovalTest {
     @Test
     void approvalBlockedWhenAttendanceNotComplete() {
         org.mockito.Mockito.when(attendanceRecordRepository.countActiveEnrollmentsWithUnmarkedSessions(
-                eq(COURSE_ID), eq(EnrollmentStatus.ACTIVE), any())).thenReturn(1L);
+                eq(COURSE_ID), eq(EnrollmentStatus.ACTIVE))).thenReturn(1L);
 
         ErrorHandler error = assertThrows(ErrorHandler.class,
                 () -> service.review(REQUEST_ID, approve("Duyệt")));

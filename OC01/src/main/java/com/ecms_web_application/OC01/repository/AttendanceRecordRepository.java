@@ -9,7 +9,6 @@ import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import org.springframework.stereotype.Repository;
 
-import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
@@ -23,7 +22,7 @@ public interface AttendanceRecordRepository extends IRepository<AttendanceRecord
     Optional<AttendanceRecord> findByEnrollmentIdAndSessionId(Long enrollmentId, Long sessionId);
 
     /**
-     * Đếm buổi vắng theo đúng phạm vi ngưỡng xét hoàn thành: buổi đã kết thúc, không hủy/nháp,
+     * Đếm buổi vắng theo đúng phạm vi ngưỡng xét hoàn thành: buổi đã COMPLETED,
      * và học viên thực sự thuộc diện buổi đó (ghi danh trước khi buổi kết thúc, không bảo lưu).
      */
     @Query("""
@@ -32,10 +31,8 @@ public interface AttendanceRecordRepository extends IRepository<AttendanceRecord
           AND a.status = com.ecms_web_application.OC01.entity.enums.AttendanceStatus.ABSENT
           AND s.id = a.sessionId
           AND s.course.id = :courseId
-          AND s.status <> com.ecms_web_application.OC01.entity.enums.SessionStatus.CANCELLED
-          AND s.status <> com.ecms_web_application.OC01.entity.enums.SessionStatus.DRAFT
+          AND s.status = com.ecms_web_application.OC01.entity.enums.SessionStatus.COMPLETED
           AND s.endTime IS NOT NULL
-          AND s.endTime <= :now
           AND e.id = a.enrollmentId
           AND (e.enrolledAt IS NULL OR e.enrolledAt <= s.endTime)
           AND (e.holdStartDate IS NULL OR e.holdEndDate IS NULL
@@ -43,8 +40,7 @@ public interface AttendanceRecordRepository extends IRepository<AttendanceRecord
                OR s.sessionDate < e.holdStartDate OR s.sessionDate > e.holdEndDate)
     """)
     long countThresholdAbsences(@Param("enrollmentId") Long enrollmentId,
-                               @Param("courseId") Long courseId,
-                               @Param("now") LocalDateTime now);
+                               @Param("courseId") Long courseId);
 
     /** Số học viên ACTIVE còn buổi chưa điểm danh (đúng phạm vi ngưỡng) — chặn duyệt bảng điểm. */
     @Query("""
@@ -54,10 +50,8 @@ public interface AttendanceRecordRepository extends IRepository<AttendanceRecord
           AND EXISTS (
               SELECT s FROM Session s
               WHERE s.course.id = :courseId
-                AND s.status <> com.ecms_web_application.OC01.entity.enums.SessionStatus.CANCELLED
-                AND s.status <> com.ecms_web_application.OC01.entity.enums.SessionStatus.DRAFT
+                AND s.status = com.ecms_web_application.OC01.entity.enums.SessionStatus.COMPLETED
                 AND s.endTime IS NOT NULL
-                AND s.endTime <= :now
                 AND (e.enrolledAt IS NULL OR e.enrolledAt <= s.endTime)
                 AND NOT (e.holdStartDate IS NOT NULL AND e.holdEndDate IS NOT NULL
                          AND s.sessionDate IS NOT NULL
@@ -71,8 +65,7 @@ public interface AttendanceRecordRepository extends IRepository<AttendanceRecord
           )
     """)
     long countActiveEnrollmentsWithUnmarkedSessions(@Param("courseId") Long courseId,
-                                                    @Param("activeStatus") EnrollmentStatus activeStatus,
-                                                    @Param("now") LocalDateTime now);
+                                                    @Param("activeStatus") EnrollmentStatus activeStatus);
 
     /** Khóa bản ghi điểm danh khi duyệt/từ chối/thu hồi đơn nghỉ để tránh race với điểm danh thủ công. */
     @Lock(LockModeType.PESSIMISTIC_WRITE)

@@ -123,11 +123,11 @@ class GradeSubmissionTest {
         lenient().when(enrollmentRepository.findByCourseIdOrderByEnrolledAtAscIdAsc(COURSE_ID))
                 .thenReturn(List.of(passed, failed));
         lenient().when(studentRepository.findAllById(anySet())).thenReturn(List.of(student1, student2));
-        lenient().when(sessionRepository.findConductedSessions(anyLong(), any())).thenReturn(List.of());
+        lenient().when(sessionRepository.findConductedSessions(anyLong())).thenReturn(List.of());
         lenient().when(attendanceRepository.findByEnrollmentIdAndSessionIdIn(anyLong(), anySet()))
                 .thenReturn(List.of());
         lenient().when(attendanceRepository.countActiveEnrollmentsWithUnmarkedSessions(
-                eq(COURSE_ID), eq(EnrollmentStatus.ACTIVE), any())).thenReturn(0L);
+                eq(COURSE_ID), eq(EnrollmentStatus.ACTIVE))).thenReturn(0L);
         lenient().when(requestRepository.existsByRequestTypeAndTargetEntityTypeAndTargetEntityIdAndStatus(
                 RequestType.COURSE_GRADE_APPROVAL, "COURSE", COURSE_ID, RequestStatus.PENDING))
                 .thenReturn(false);
@@ -198,7 +198,7 @@ class GradeSubmissionTest {
     @Test
     void submittingWithUnmarkedAttendanceIsRejected() {
         when(attendanceRepository.countActiveEnrollmentsWithUnmarkedSessions(
-                eq(COURSE_ID), eq(EnrollmentStatus.ACTIVE), any())).thenReturn(1L);
+                eq(COURSE_ID), eq(EnrollmentStatus.ACTIVE))).thenReturn(1L);
 
         ErrorHandler error = assertThrows(ErrorHandler.class, () -> service.submitGradeReview(COURSE_ID));
 

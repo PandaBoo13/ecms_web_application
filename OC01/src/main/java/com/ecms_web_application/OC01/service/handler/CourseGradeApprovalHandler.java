@@ -83,7 +83,7 @@ public class CourseGradeApprovalHandler implements RequestHandler {
                                 + "Hãy yêu cầu giảng viên nhập đủ điểm trước khi duyệt.");
             }
             long unmarkedStudents = attendanceRecordRepository
-                    .countActiveEnrollmentsWithUnmarkedSessions(course.getId(), EnrollmentStatus.ACTIVE, LocalDateTime.now());
+                    .countActiveEnrollmentsWithUnmarkedSessions(course.getId(), EnrollmentStatus.ACTIVE);
             if (unmarkedStudents > 0) {
                 throw new ErrorHandler(HttpStatus.CONFLICT,
                         "Còn " + unmarkedStudents + " học viên chưa điểm danh đủ buổi — không thể duyệt bảng điểm. "

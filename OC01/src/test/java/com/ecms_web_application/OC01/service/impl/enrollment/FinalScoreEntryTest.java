@@ -134,7 +134,7 @@ class FinalScoreEntryTest {
         lenient().when(studentRepository.findById(STUDENT_ID)).thenReturn(Optional.of(student));
         lenient().when(accountRepository.findById(5L)).thenReturn(Optional.of(account(5L, "STUDENT")));
         lenient().when(invoiceRepository.findById(any())).thenReturn(Optional.empty());
-        lenient().when(attendanceRepository.countThresholdAbsences(any(), any(), any())).thenReturn(0L);
+        lenient().when(attendanceRepository.countThresholdAbsences(any(), any())).thenReturn(0L);
         lenient().when(requestRepository.existsByRequestTypeAndTargetEntityTypeAndTargetEntityIdAndStatus(
                 RequestType.COURSE_GRADE_APPROVAL, "COURSE", COURSE_ID, RequestStatus.PENDING))
                 .thenReturn(false);
