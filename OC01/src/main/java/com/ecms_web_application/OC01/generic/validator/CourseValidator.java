@@ -64,9 +64,9 @@ public class CourseValidator {
                         "schedule_days không được rỗng nếu gửi lên");
             }
             for (Integer d : req.getScheduleDays()) {
-                if (d == null || d < 1 || d > 7) {
+                if (d == null || d < 2 || d > 8) {
                     throw new ErrorHandler(HttpStatus.BAD_REQUEST,
-                            "schedule_days chỉ chấp nhận giá trị 1..7 (CN..T7)");
+                            "schedule_days chỉ chấp nhận giá trị 2..8 (CN..T7)");
                 }
             }
         }

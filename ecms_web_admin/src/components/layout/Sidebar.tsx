@@ -13,9 +13,10 @@ import {
   FolderOutlined,
   DollarOutlined,
   SolutionOutlined,
-  HomeOutlined, 
-  CalendarOutlined, // 🆕 Import icon Lịch
+  HomeOutlined,
+  CalendarOutlined,
   AuditOutlined,
+  ScanOutlined, // 🆕 Icon cho Face AI
 } from '@ant-design/icons';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '@/hooks/useAuth';
@@ -41,9 +42,10 @@ const ICON_MAP: Record<string, React.ReactNode> = {
   FolderOutlined: <FolderOutlined />,
   DollarOutlined: <DollarOutlined />,
   SolutionOutlined: <SolutionOutlined />,
-  HomeOutlined: <HomeOutlined />, 
-  CalendarOutlined: <CalendarOutlined />, // 🆕 Thêm vào map
+  HomeOutlined: <HomeOutlined />,
+  CalendarOutlined: <CalendarOutlined />,
   AuditOutlined: <AuditOutlined />,
+  ScanOutlined: <ScanOutlined />, // 🆕 Map icon Face AI
 };
 
 const MENU_KEY_TRANSLATION_MAP: Record<string, string> = {
@@ -64,7 +66,7 @@ const MENU_KEY_TRANSLATION_MAP: Record<string, string> = {
   'courses': 'menu.courses',
   '/admin/courses': 'menu.courseList',
   '/admin/categories': 'menu.categories',
-  '/admin/rooms': 'Phòng học', 
+  '/admin/rooms': 'Phòng học',
   'users': 'menu.users',
   '/admin/users': 'menu.userList',
   'system': 'menu.system',
@@ -73,7 +75,7 @@ const MENU_KEY_TRANSLATION_MAP: Record<string, string> = {
   'reports': 'menu.reports',
   '/admin/reports': 'menu.generalReports',
   '/instructor/dashboard': 'menu.dashboard',
-  '/instructor/schedule': 'Lịch giảng dạy', // 🆕 Thêm key dịch cho lịch
+  '/instructor/schedule': 'Lịch giảng dạy',
   '/instructor/courses': 'menu.myCourses',
   '/instructor/students': 'menu.students',
   '/instructor/assignments': 'menu.assignments',
@@ -91,9 +93,8 @@ const Sidebar = ({ collapsed }: Props) => {
   const navigate = useNavigate();
   const { toggleSidebar } = useUIStore();
 
-  // Nhận biết kích thước màn hình
   const screens = useBreakpoint();
-  const isMobile = !screens.md; // Màn hình nhỏ hơn 768px
+  const isMobile = !screens.md;
 
   const userRole = user?.roleCode;
 
@@ -104,7 +105,6 @@ const Sidebar = ({ collapsed }: Props) => {
     children: item.children?.map(renderItem),
   });
 
-  // Lọc bỏ hoàn toàn các trang người dùng không có quyền truy cập
   const filterMenuItem = (item: MenuItem): MenuItem | null => {
     if (item.roles && userRole && !item.roles.includes(userRole)) {
       return null;
@@ -190,7 +190,6 @@ const Sidebar = ({ collapsed }: Props) => {
         onClick={({ key }) => {
           if (typeof key === 'string' && key.startsWith('/')) {
             navigate(key);
-            // Tự đóng menu trượt khi chuyển trang trên Mobile
             if (isMobile) {
               toggleSidebar();
             }
@@ -200,12 +199,11 @@ const Sidebar = ({ collapsed }: Props) => {
     </>
   );
 
-  // Trên Mobile: Hiển thị dạng Drawer trượt (không làm mất diện tích khung nhìn chính)
   if (isMobile) {
     return (
       <Drawer
         placement="left"
-        open={!collapsed} // Khi collapsed = false -> Mở Drawer
+        open={!collapsed}
         onClose={toggleSidebar}
         closable={false}
         width={240}
@@ -216,7 +214,6 @@ const Sidebar = ({ collapsed }: Props) => {
     );
   }
 
-  // Trên Desktop: Hiển thị Sider cố định như bình thường
   return (
     <Sider
       trigger={null}

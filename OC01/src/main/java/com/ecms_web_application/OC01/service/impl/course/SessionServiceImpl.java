@@ -78,9 +78,6 @@ public class SessionServiceImpl implements SessionService {
     }
 
     // ============================================================
-    // ADD MANUAL SESSION -> Gửi thông báo cho Instructor của course
-    // ============================================================
-    // ============================================================
     // ADD MANUAL SESSION -> Gửi thông báo cho Instructor & Student
     // ============================================================
     @Override
@@ -140,7 +137,9 @@ public class SessionServiceImpl implements SessionService {
             }
         }
 
-        Integer nextNum = sessionRepository.maxSessionNumber(courseId) + 1;
+        // 🟢 FIX NPE: Nếu maxSessionNumber trả về null (chưa có session nào), gán = 0
+        Integer maxNum = sessionRepository.maxSessionNumber(courseId);
+        Integer nextNum = (maxNum != null ? maxNum : 0) + 1;
 
         Session s = new Session();
         s.setCourse(course);
@@ -568,7 +567,9 @@ public class SessionServiceImpl implements SessionService {
         List<LocalDate> matchedDates = new ArrayList<>();
         LocalDate cur = course.getStartDate();
         while (!cur.isAfter(course.getEndDate())) {
-            int dow = (cur.getDayOfWeek().getValue() % 7) + 1;
+            // 🟢 FIX BUG: Chủ Nhật map thành 8 thay vì 1
+            int dow = cur.getDayOfWeek().getValue() + 1;
+
             if (course.getScheduleDays().contains(dow)) {
                 matchedDates.add(cur);
             }
@@ -784,12 +785,13 @@ public class SessionServiceImpl implements SessionService {
     }
 
     /**
-     * Gom toàn bộ người liên quan (Instructor + Student ACTIVE) khi điều chỉnh buổi học.
+     * Gom toàn bộ người liên quan (Instructor + Student) khi điều chỉnh buổi học.
      */
     private Set<Long> collectAllRelatedAccountIds(Course course, Session session) {
         Set<Long> ids = collectSessionInstructorIds(course, session);
         if (course != null && course.getId() != null) {
-            ids.addAll(collectActiveStudentAccountIds(course.getId()));
+            // 🟢 FIX LOGIC: Dùng collectEnrolledStudentAccountIds để bao gồm cả PENDING, RESERVED
+            ids.addAll(collectEnrolledStudentAccountIds(course.getId()));
         }
         return ids;
     }
@@ -950,7 +952,6 @@ public class SessionServiceImpl implements SessionService {
                 anyScheduled
         );
 
-        // 🟢 SỬA LỖI TẠI ĐÂY: Dùng Builder để truyền đủ 4 tham số
         return SessionBulkDeleteResult.builder()
                 .deletedIds(deletedIds)
                 .skippedIds(skippedIds)
@@ -959,6 +960,7 @@ public class SessionServiceImpl implements SessionService {
                         deletedIds.size(), skippedIds.size()))
                 .build();
     }
+
     /**
      * Truy xuất Account ID của toàn bộ học viên đã ghi danh (bao gồm ACTIVE, PENDING, RESERVED).
      * Chỉ sử dụng các hàm có sẵn của EnrollmentRepository.
