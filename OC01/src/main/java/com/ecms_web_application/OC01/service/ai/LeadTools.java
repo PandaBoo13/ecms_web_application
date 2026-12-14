@@ -1,6 +1,8 @@
 package com.ecms_web_application.OC01.service.ai;
 
 import com.ecms_web_application.OC01.dto.request.LeadCreateRequest;
+import com.ecms_web_application.OC01.dto.request.LeadInteractionCreateRequest;
+import com.ecms_web_application.OC01.dto.response.LeadAIInsightsResponse;
 import com.ecms_web_application.OC01.dto.response.LeadResponse;
 import com.ecms_web_application.OC01.service.LeadService;
 import org.springframework.ai.tool.annotation.Tool;
@@ -9,13 +11,28 @@ import org.springframework.data.domain.PageRequest;
 import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 
+import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter;
+import java.util.List;
+import java.util.Locale;
+
 @Component
 public class LeadTools {
 
-    private final LeadService leadService;
+    private static final DateTimeFormatter DT_FMT = DateTimeFormatter.ofPattern("dd/MM/yyyy HH:mm");
+    private static final List<DateTimeFormatter> INPUT_DT_FORMATS = List.of(
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd'T'HH:mm"),
+            DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss"),
+            DateTimeFormatter.ISO_LOCAL_DATE_TIME
+    );
 
-    public LeadTools(LeadService leadService) {
+    private final LeadService leadService;
+    private final LeadAIService leadAIService;
+
+    public LeadTools(LeadService leadService, LeadAIService leadAIService) {
         this.leadService = leadService;
+        this.leadAIService = leadAIService;
     }
 
     @Tool(description = "Tạo một khách hàng tiềm năng (Lead) mới trong hệ thống.")
@@ -36,7 +53,6 @@ public class LeadTools {
 
             LeadResponse response = leadService.create(request);
 
-            // ✅ CHỈ ghi nhận thành công SAU KHI service trả về bình thường
             AIAgentContext.current().recordCreatedLead(
                     response.getId(), response.getFullName());
 
@@ -44,9 +60,7 @@ public class LeadTools {
                     + ", Tên: " + response.getFullName();
 
         } catch (Exception e) {
-            // ✅ Ghi nhận lỗi để AIAgentService biết tool đã chạy nhưng FAIL
             AIAgentContext.current().recordToolError(e.getMessage());
-            // Throw lại để Spring AI báo lỗi cho LLM xử lý tiếp
             throw e;
         }
     }
@@ -69,8 +83,125 @@ public class LeadTools {
                         .append(" | Tên: ").append(lead.getFullName())
                         .append(" | SĐT: ").append(lead.getPhone())
                         .append(" | Trạng thái: ").append(lead.getStatus())
+                        .append(" | Tiềm năng: ").append(lead.getLeadScoreTier() != null ? lead.getLeadScoreTier() : "N/A")
+                        .append(" (").append(lead.getLeadScore() != null ? lead.getLeadScore() : 0).append("đ)")
                         .append("\n")
         );
         return sb.toString();
+    }
+
+    @Tool(description = "Tra cứu danh sách Lead cần gọi lại hôm nay (TODAY), đã quá hạn gọi lại (OVERDUE), hoặc tất cả Lead có lịch hẹn (HAS_SCHEDULE).")
+    public String getFollowUpLeads(
+            @Nullable @ToolParam(description = "Bộ lọc lịch hẹn: TODAY, OVERDUE, hoặc HAS_SCHEDULE. Mặc định TODAY.") String followUpFilter) {
+
+        String filter = (followUpFilter == null || followUpFilter.isBlank())
+                ? "TODAY"
+                : followUpFilter.trim().toUpperCase(Locale.ROOT);
+
+        var page = leadService.search(
+                null, null, null, null, null, null, null, filter,
+                PageRequest.of(0, 10));
+
+        if (page.isEmpty()) {
+            return "Hiện không có Lead nào thuộc nhóm lịch hẹn: " + filter;
+        }
+
+        StringBuilder sb = new StringBuilder("Có " + page.getTotalElements() + " Lead (" + filter + "):\n");
+        page.getContent().forEach(lead ->
+                sb.append("- ID: ").append(lead.getId())
+                        .append(" | Tên: ").append(lead.getFullName())
+                        .append(" | SĐT: ").append(lead.getPhone())
+                        .append(" | Lịch hẹn: ").append(lead.getNextFollowUpAt() != null ? lead.getNextFollowUpAt().format(DT_FMT) : "N/A")
+                        .append(" | Tiềm năng: ").append(lead.getLeadScoreTier() != null ? lead.getLeadScoreTier() : "N/A")
+                        .append("\n")
+        );
+        return sb.toString();
+    }
+
+    @Tool(description = "Ghi nhận nhật ký tương tác tư vấn cho một Lead (ví dụ: vừa gọi khách bận, hẹn giờ gọi lại).")
+    public String logLeadInteraction(
+            @ToolParam(description = "ID của Lead hoặc tên/SĐT khách hàng") String leadIdOrKeyword,
+            @Nullable @ToolParam(description = "Loại tương tác: CALL, MEETING, EMAIL, CHAT, OTHER. Mặc định CALL.") String interactionType,
+            @Nullable @ToolParam(description = "Kết quả: INTERESTED, CONSIDERING, REJECTED, CANNOT_CONTACT. Mặc định CONSIDERING.") String result,
+            @ToolParam(description = "Nội dung ghi chú tương tác") String notes,
+            @Nullable @ToolParam(description = "Thời gian hẹn gọi lại định dạng yyyy-MM-dd HH:mm (nếu có)") String nextFollowUpAt) {
+
+        try {
+            Long leadId = resolveLeadId(leadIdOrKeyword);
+            if (leadId == null) {
+                return "Không tìm thấy Lead khớp với: " + leadIdOrKeyword;
+            }
+
+            LeadInteractionCreateRequest req = new LeadInteractionCreateRequest();
+            req.setInteractionType((interactionType != null && !interactionType.isBlank())
+                    ? interactionType.trim().toUpperCase(Locale.ROOT)
+                    : "CALL");
+            req.setResult((result != null && !result.isBlank())
+                    ? result.trim().toUpperCase(Locale.ROOT)
+                    : "CONSIDERING");
+            req.setNotes(notes);
+            if (nextFollowUpAt != null && !nextFollowUpAt.isBlank()) {
+                req.setNextFollowUpAt(parseDateTime(nextFollowUpAt.trim()));
+            }
+
+            var saved = leadService.logInteraction(leadId, req);
+            return "Đã ghi nhận tương tác cho Lead #" + leadId
+                    + " | Kết quả: " + saved.getResult()
+                    + (saved.getNextFollowUpAt() != null
+                        ? " | Hẹn gọi lại: " + saved.getNextFollowUpAt().format(DT_FMT)
+                        : "");
+        } catch (Exception e) {
+            AIAgentContext.current().recordToolError(e.getMessage());
+            return "Lỗi khi ghi nhận tương tác: " + e.getMessage();
+        }
+    }
+
+    @Tool(description = "Phân tích AI cho một Lead: chấm điểm Nóng/Ấm/Lạnh, tóm tắt lịch sử, gợi ý câu mở đầu gọi lại và đề xuất 1-2 khóa học phù hợp.")
+    public String getLeadAIInsights(
+            @ToolParam(description = "ID của Lead hoặc tên/SĐT khách hàng") String leadIdOrKeyword) {
+
+        Long leadId = resolveLeadId(leadIdOrKeyword);
+        if (leadId == null) {
+            return "Không tìm thấy Lead khớp với: " + leadIdOrKeyword;
+        }
+
+        LeadAIInsightsResponse insights = leadAIService.generateInsights(leadId);
+        StringBuilder sb = new StringBuilder();
+        sb.append("Phân tích Lead #").append(leadId).append(":\n");
+        sb.append("- Điểm tiềm năng: ").append(insights.getLeadScore())
+                .append("/100 (").append(insights.getLeadScoreTierLabel()).append(")\n");
+        sb.append("- Tóm tắt: ").append(insights.getSummary()).append("\n");
+        sb.append("- Gợi ý gọi lại (Next-Best-Action): ").append(insights.getNextBestAction()).append("\n");
+        if (insights.getRecommendedCourses() != null && !insights.getRecommendedCourses().isEmpty()) {
+            sb.append("- Khóa học đề xuất:\n");
+            insights.getRecommendedCourses().forEach(c ->
+                    sb.append("  + ").append(c.getCourseTitle())
+                            .append(" (ID ").append(c.getCourseId()).append("): ")
+                            .append(c.getReason()).append("\n"));
+        }
+        return sb.toString();
+    }
+
+    private Long resolveLeadId(String leadIdOrKeyword) {
+        if (leadIdOrKeyword == null || leadIdOrKeyword.isBlank()) {
+            return null;
+        }
+        String trimmed = leadIdOrKeyword.trim();
+        if (trimmed.matches("\\d+")) {
+            return Long.parseLong(trimmed);
+        }
+        var page = leadService.search(trimmed, null, null, null, null, null, null, null, PageRequest.of(0, 1));
+        return page.isEmpty() ? null : page.getContent().get(0).getId();
+    }
+
+    private LocalDateTime parseDateTime(String input) {
+        for (DateTimeFormatter fmt : INPUT_DT_FORMATS) {
+            try {
+                return LocalDateTime.parse(input, fmt);
+            } catch (Exception ignored) {
+                // try next format
+            }
+        }
+        throw new IllegalArgumentException("Định dạng thời gian không hợp lệ (cần yyyy-MM-dd HH:mm): " + input);
     }
 }

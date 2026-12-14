@@ -6,6 +6,7 @@ import com.ecms_web_application.OC01.dto.request.LeadInteractionCreateRequest;
 import com.ecms_web_application.OC01.dto.request.LeadPlacementTestCreateRequest;
 import com.ecms_web_application.OC01.dto.request.LeadUpdateRequest;
 import com.ecms_web_application.OC01.dto.response.ConsultantResponse;
+import com.ecms_web_application.OC01.dto.response.LeadAIInsightsResponse;
 import com.ecms_web_application.OC01.dto.response.LeadDetailResponse;
 import com.ecms_web_application.OC01.dto.response.LeadInteractionResponse;
 import com.ecms_web_application.OC01.dto.response.LeadPlacementTestResponse;
@@ -13,6 +14,7 @@ import com.ecms_web_application.OC01.dto.response.LeadResponse;
 import com.ecms_web_application.OC01.dto.response.LeadStatisticsResponse;
 import com.ecms_web_application.OC01.dto.response.RequestResponse;
 import com.ecms_web_application.OC01.service.LeadService;
+import com.ecms_web_application.OC01.service.ai.LeadAIService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -41,6 +43,7 @@ import java.util.Map;
 public class LeadController {
 
     private final LeadService leadService;
+    private final LeadAIService leadAIService;
 
     /**
      * POST /api/leads — Tạo mới Lead (cho phép khách đăng ký từ landing page hoặc nhân viên tạo từ admin)
@@ -118,6 +121,16 @@ public class LeadController {
     public ResponseEntity<RequestResponse> getDetailById(@PathVariable Long id) {
         LeadDetailResponse data = leadService.getDetailById(id);
         return ResponseEntity.ok(new RequestResponse(data, "Lấy chi tiết Lead thành công"));
+    }
+
+    /**
+     * GET /api/leads/{id}/ai-insights — Chấm điểm tiềm năng, tóm tắt lịch sử, gợi ý kịch bản gọi lại & khóa học phù hợp
+     */
+    @GetMapping("/{id}/ai-insights")
+    @PreAuthorize("hasAnyRole('ADMIN', 'LEAD', 'CONSULTANT', 'CONSULTANT_MANAGER')")
+    public ResponseEntity<RequestResponse> getAIInsights(@PathVariable Long id) {
+        LeadAIInsightsResponse data = leadAIService.generateInsights(id);
+        return ResponseEntity.ok(new RequestResponse(data, "Phân tích AI cho Lead thành công"));
     }
 
     /**

@@ -33,6 +33,7 @@ import com.ecms_web_application.OC01.repository.NotificationRecipientRepository;
 import com.ecms_web_application.OC01.repository.StudentRepository;
 import com.ecms_web_application.OC01.service.LeadService;
 import com.ecms_web_application.OC01.service.NotificationService;
+import com.ecms_web_application.OC01.service.ai.LeadScoringHelper;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.poi.ss.usermodel.Cell;
@@ -153,9 +154,13 @@ public class LeadServiceImpl implements LeadService {
         }
         return leads.map(lead -> {
             LeadResponse response = toResponse(lead, consultantMap);
-            response.setHasOpenInvoice(leadIdsWithInvoice.contains(lead.getId()));
+            boolean openInvoice = leadIdsWithInvoice.contains(lead.getId());
+            response.setHasOpenInvoice(openInvoice);
             response.setHasPaidInvoice(leadIdsWithPaidInvoice.contains(lead.getId()));
             response.setHasEnrollment(leadIdsWithEnrollment.contains(lead.getId()));
+            var score = LeadScoringHelper.evaluate(lead, openInvoice, response.getMatchedStudentId());
+            response.setLeadScore(score.score());
+            response.setLeadScoreTier(score.tier());
             return response;
         });
     }
@@ -765,6 +770,9 @@ public class LeadServiceImpl implements LeadService {
         }
         response.setDuplicateCount(dupCount);
         response.setDuplicateType(dupType);
+        var score = LeadScoringHelper.evaluate(lead, false, matchedStudentId);
+        response.setLeadScore(score.score());
+        response.setLeadScoreTier(score.tier());
         response.setCreatedAt(lead.getCreatedAt());
         response.setUpdatedAt(lead.getUpdatedAt());
     }
@@ -795,6 +803,9 @@ public class LeadServiceImpl implements LeadService {
     private LeadResponse toResponse(Lead lead, boolean hasOpenInvoice) {
         LeadResponse response = toResponse(lead);
         response.setHasOpenInvoice(hasOpenInvoice);
+        var score = LeadScoringHelper.evaluate(lead, hasOpenInvoice, response.getMatchedStudentId());
+        response.setLeadScore(score.score());
+        response.setLeadScoreTier(score.tier());
         return response;
     }
 
