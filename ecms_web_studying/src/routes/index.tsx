@@ -28,6 +28,8 @@ import TuitionPage from '@/pages/student/tuition/TuitionPage';
 import PaymentLinkPage from '@/pages/payment/PaymentLinkPage';
 import VnpayReturnPage from '@/pages/payment/VnpayReturnPage';
 import OnlineCheckoutPage from '@/pages/checkout/OnlineCheckoutPage';
+import ReviewsPage from '@/pages/landing/ReviewsPage';
+import StoryDetailPage from '@/pages/landing/StoryDetailPage';
 
 // 🆕 Import trang Lịch học
 import StudentSchedulePage from '@/pages/student/schedule/StudentSchedulePage';
@@ -40,6 +42,8 @@ export default function AppRouter() {
         <Route path="/courses" element={<CourseCatalogPage />} />
         <Route path="/courses/:id" element={<CourseDetailPage />} />
         <Route path="/pricing" element={<PricingPage />} />
+        <Route path="/reviews" element={<ReviewsPage />} />
+        <Route path="/reviews/stories/:storyId" element={<StoryDetailPage />} />
         <Route path="/about" element={<AboutPage />} />
         <Route path="/contact" element={<ContactPage />} />
         <Route path="/pay" element={<PaymentLinkPage />} />

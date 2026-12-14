@@ -5,7 +5,7 @@ import { useAuth } from '@/hooks/useAuth';
 import LanguageDropdown from './LanguageDropdown';
 import NotificationDropdown from './NotificationDropdown';
 import UserDropdown from './UserDropdown';
-import ecmsWordmark from '@/assets/ecms-wordmark.svg';
+import ecmsWordmark from '@/assets/ecms-logo.png';
 import { useTranslation } from '@/hooks/useTranslation';
 
 const PublicHeader = () => {
@@ -16,7 +16,7 @@ const PublicHeader = () => {
   return (
     <header className="public-header">
       <Link to="/" className="public-header-brand" aria-label={`ECMS - ${t('public.nav.home', 'Trang chủ')}`}>
-        <img src={ecmsWordmark} alt="ECMS" width="102" height="24" />
+        <img src={ecmsWordmark} alt="ECMS" height="38" />
       </Link>
 
       <nav className="public-header-nav" aria-label={t('public.header.aria', 'Điều hướng chính')}>
