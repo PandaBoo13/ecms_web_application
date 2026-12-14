@@ -25,6 +25,12 @@ spring:
 
             # ✅ Giữ temperature thấp để AI ít bịa đặt
             temperature: 0.2
+
+      face-service:
+        base-url: ${FACE_AI_BASE_URL:http://localhost:8001}
+        internal-key: ${FACE_AI_INTERNAL_KEY:ecms-secret-key}
+        connect-timeout-ms: ${FACE_AI_CONNECT_TIMEOUT_MS:2000}
+        read-timeout-ms: ${FACE_AI_READ_TIMEOUT_MS:5000}
   # ══════════════════════════════════════════════════════════════
   # DATASOURCE — PostgreSQL
   # ══════════════════════════════════════════════════════════════
