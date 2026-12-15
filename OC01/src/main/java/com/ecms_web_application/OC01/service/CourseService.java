@@ -4,10 +4,7 @@
 package com.ecms_web_application.OC01.service;
 
 import com.ecms_web_application.OC01.dto.request.course.*;
-import com.ecms_web_application.OC01.dto.response.course.CategoryCourseCountResponse;
-import com.ecms_web_application.OC01.dto.response.course.CourseDetailResponse;
-import com.ecms_web_application.OC01.dto.response.course.CourseResponse;
-import com.ecms_web_application.OC01.dto.response.course.EnrolledCourseResponse;
+import com.ecms_web_application.OC01.dto.response.course.*;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.transaction.annotation.Transactional;
@@ -46,4 +43,5 @@ public interface CourseService {
      */
     void withdrawReviewRequest(Long courseId);
     List<EnrolledCourseResponse> getMyEnrolledCourses(Long accountId);
+    CourseConflictPreviewResponse previewConflictsForCourse(Long courseId);
 }
