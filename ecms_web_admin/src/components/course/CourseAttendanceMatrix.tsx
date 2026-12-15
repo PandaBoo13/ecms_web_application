@@ -8,6 +8,7 @@ import {
   DownloadOutlined,
   EyeOutlined,
   ReloadOutlined,
+  ScanOutlined,
   TableOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -24,6 +25,7 @@ import type {
 } from '@/services/types/enrollment';
 import type { CourseStatus } from '@/services/types/course';
 import SessionAttendanceEditor, { ATTENDANCE_STATUS_COLOR, ATTENDANCE_STATUS_LABEL } from './SessionAttendanceEditor';
+import FaceAttendanceModal from '../ai/FaceAttendanceModal';
 import EnrollmentStatusTag from '@/components/enrollment/EnrollmentStatusTag';
 
 const { Text } = Typography;
@@ -70,7 +72,7 @@ interface ActiveCell {
   leaveRequestReason?: string | null;
 }
 
-/** Ma trận học viên × buổi học với 2 chế độ xem: Theo học viên (tiện theo dõi) & Ma trận tổng thể */
+/** Ma trận học viên × buổi học với 2 chế độ xem: Theo học viên (tiện theo dõi), Ma trận tổng thể & Điểm danh Face AI */
 export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 'admin' }: CourseAttendanceMatrixProps) {
   const [matrix, setMatrix] = useState<AttendanceMatrixResponse | null>(null);
   const [loading, setLoading] = useState(false);
@@ -83,12 +85,16 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
   const [rejectLeaveId, setRejectLeaveId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState('');
 
+  // ── Face AI Modal state ──
+  const [faceModalOpen, setFaceModalOpen] = useState(false);
+  const [faceTargetSessionId, setFaceTargetSessionId] = useState<number | null>(null);
+
   // ── Chế độ xem & Drawer học viên ──
   const [viewMode, setViewMode] = useState<'students' | 'matrix'>('students');
   const [selectedStudentForDrawer, setSelectedStudentForDrawer] = useState<AttendanceMatrixStudent | null>(null);
   const [drawerFilter, setDrawerFilter] = useState<'all' | 'absent' | 'present'>('all');
 
-  // ── Phân cụm buổi học (Cách 1) ──
+  // ── Phân cụm buổi học (10 buổi / nhóm) ──
   const CHUNK_SIZE = 10;
   const totalSessions = matrix?.sessions?.length ?? 0;
   const [selectedChunkIndex, setSelectedChunkIndex] = useState<number>(0);
@@ -122,6 +128,11 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
 
   const readOnly = mode === 'admin';
   const scheduleNotPublished = ['DRAFT', 'PENDING_REVIEW', 'PLANNED'].includes(courseStatus);
+
+  const hasEditableSessions = useMemo(
+    () => (matrix?.sessions ?? []).some((s) => s.editable),
+    [matrix],
+  );
 
   const load = useCallback(async () => {
     if (scheduleNotPublished) {
@@ -167,6 +178,11 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
     } finally {
       setExporting(false);
     }
+  };
+
+  const openFaceAiModal = (sessionId?: number | null) => {
+    setFaceTargetSessionId(sessionId ?? null);
+    setFaceModalOpen(true);
   };
 
   const openCell = (
@@ -221,10 +237,6 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
     void persistCell(activeCell);
   };
 
-  /**
-   * Duyệt/từ chối đơn nghỉ ngay tại ô điểm danh của từng học viên.
-   * Backend LeaveFeedbackHandler tự đổi attendance: duyệt → EXCUSED, từ chối → ABSENT.
-   */
   const reviewLeave = async (requestId: number, approved: boolean, note?: string) => {
     setLeaveActionLoading(requestId);
     try {
@@ -243,7 +255,6 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
     }
   };
 
-  /** Thu hồi đơn đã duyệt — backend hoàn tác điểm danh về trạng thái trước khi duyệt. */
   const revokeLeave = async (requestId: number) => {
     setLeaveActionLoading(requestId);
     try {
@@ -373,11 +384,19 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
   const isAllSessions = selectedChunkIndex === -1;
   const matrixColumns: ColumnsType<AttendanceMatrixStudent> = [
     {
-      title: 'Mã HV', dataIndex: 'studentCode', width: 120, fixed: isAllSessions ? 'left' : undefined,
-      render: (value: string | null) => <Text>{value || 'Chưa cập nhật'}</Text>,
+      title: 'Mã HV',
+      dataIndex: 'studentCode',
+      width: 130,
+      fixed: 'left',
+      render: (value: string | null) => (
+        <span className="font-mono text-xs text-slate-700">{value || 'Chưa cập nhật'}</span>
+      ),
     },
     {
-      title: 'Học viên', dataIndex: 'studentName', width: 220, fixed: isAllSessions ? 'left' : undefined,
+      title: 'Học viên',
+      dataIndex: 'studentName',
+      width: 220,
+      fixed: 'left',
       render: (name: string | null, row) => (
         <div>
           <div className="flex items-center gap-1.5 flex-wrap">
@@ -390,38 +409,66 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
             </button>
             {row.enrollmentStatus && <EnrollmentStatusTag status={row.enrollmentStatus} />}
           </div>
-          {row.email && <div><Text type="secondary" className="text-xs">{row.email}</Text></div>}
+          {row.email && (
+            <div className="truncate max-w-[200px]" title={row.email}>
+              <Text type="secondary" className="text-xs">{row.email}</Text>
+            </div>
+          )}
         </div>
       ),
     },
     ...activeSessions.map((session) => ({
       title: (
-        <div className="text-center leading-tight">
-          <div>Buổi {session.sessionNumber}</div>
-          <div className="text-xs font-normal">
+        <div className="flex flex-col items-center gap-0.5 text-center leading-tight py-0.5">
+          <div className="font-semibold text-slate-800">Buổi {session.sessionNumber}</div>
+          <div className="text-xs font-normal text-slate-500">
             {session.sessionDate ? dayjs(session.sessionDate).format('DD/MM') : ''}
           </div>
-          <Tooltip title="Xem điểm danh & đơn nghỉ phép của buổi">
-            <Button type="link" size="small" onClick={() => setEditorSession(session)}>Chi tiết</Button>
-          </Tooltip>
+          <div className="flex items-center justify-center gap-1 mt-0.5">
+            <Tooltip title="Xem điểm danh & đơn nghỉ phép của buổi">
+              <Button
+                type="link"
+                size="small"
+                className="!h-6 !px-1.5 !text-xs"
+                onClick={() => setEditorSession(session)}
+              >
+                Chi tiết
+              </Button>
+            </Tooltip>
+            {!readOnly && session.editable && (
+              <Tooltip title="Quét Face AI điểm danh buổi này">
+                <Button
+                  type="text"
+                  size="small"
+                  className="!h-6 !w-6 !p-0 !text-indigo-600 hover:!bg-indigo-50"
+                  icon={<ScanOutlined />}
+                  onClick={() => openFaceAiModal(session.sessionId)}
+                />
+              </Tooltip>
+            )}
+          </div>
           {!readOnly && (
             session.editable ? (
-              <Text type="secondary" className="text-xs">Chọn ô để điểm danh</Text>
+              <div className="text-[11px] font-normal text-slate-400 whitespace-nowrap">Chọn ô để sửa</div>
             ) : (
               <Tooltip title={session.lockReason || 'Buổi học đã khóa'}>
-                <Text type="secondary" className="text-xs">Đã khóa</Text>
+                <div className="text-[11px] font-normal text-slate-400 whitespace-nowrap">Đã khóa</div>
               </Tooltip>
             )
           )}
         </div>
       ),
       key: `session-${session.sessionId}`,
-      width: 95,
+      width: 132,
       align: 'center' as const,
       render: (_: unknown, row: AttendanceMatrixStudent) => {
         const cell = row.cells[String(session.sessionId)];
         if (!cell) return <Text type="secondary">–</Text>;
-        const plainTag = <Tag color={ATTENDANCE_STATUS_COLOR[cell.status]}>{SHORT_LABEL[cell.status]}</Tag>;
+        const plainTag = (
+          <Tag color={ATTENDANCE_STATUS_COLOR[cell.status]} className="!m-0 whitespace-nowrap">
+            {SHORT_LABEL[cell.status]}
+          </Tag>
+        );
         const hasPendingLeave = cell.leaveRequestStatus === 'PENDING';
         const tag = hasPendingLeave
           ? <Badge dot color="orange" offset={[-2, 2]}>{plainTag}</Badge>
@@ -449,11 +496,6 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
         );
       },
     })),
-    ...(!isAllSessions ? [{
-      title: '',
-      key: '_filler',
-      render: () => null,
-    }] : []),
   ];
 
   // ══════════════════════════════════════════════════════════
@@ -512,8 +554,26 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
             placeholder="Tìm tên, mã hoặc email"
             onChange={(event) => setSearch(event.target.value)}
           />
+          {!readOnly && !scheduleNotPublished && (
+            <Tooltip
+              title={
+                hasEditableSessions
+                  ? 'Mở camera quét khuôn mặt điểm danh tự động'
+                  : 'Hiện không có buổi học nào đang mở quyền điểm danh'
+              }
+            >
+              <Button
+                type="primary"
+                icon={<ScanOutlined />}
+                disabled={!hasEditableSessions}
+                onClick={() => openFaceAiModal(null)}
+              >
+                Điểm danh Face AI
+              </Button>
+            </Tooltip>
+          )}
           <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>Làm mới</Button>
-          <Button type="primary" icon={<DownloadOutlined />} loading={exporting} disabled={scheduleNotPublished} onClick={() => void exportExcel()}>
+          <Button icon={<DownloadOutlined />} loading={exporting} disabled={scheduleNotPublished} onClick={() => void exportExcel()}>
             Xuất Excel
           </Button>
         </Space>
@@ -573,17 +633,27 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
         />
       ) : (
         <Table
-          tableLayout="fixed"
           rowKey="enrollmentId"
           size="small"
           loading={loading}
           columns={matrixColumns}
           dataSource={students}
           pagination={{ pageSize: 30, showSizeChanger: true }}
-          scroll={isAllSessions ? { x: 320 + (matrix?.sessions.length ?? 0) * 105, y: 560 } : undefined}
+          scroll={{ x: 'max-content', y: isAllSessions ? 560 : undefined }}
           locale={{ emptyText: 'Không có học viên phù hợp.' }}
         />
       )}
+
+      {/* ── Modal Điểm danh Face AI ── */}
+      <FaceAttendanceModal
+        open={faceModalOpen}
+        courseId={courseId}
+        sessions={matrix?.sessions ?? []}
+        matrixStudents={matrix?.students ?? []}
+        defaultSessionId={faceTargetSessionId}
+        onClose={() => setFaceModalOpen(false)}
+        onSaved={() => void load()}
+      />
 
       {/* ── Drawer: Xem lịch sử điểm danh chi tiết của 1 học viên ── */}
       <Drawer
@@ -608,7 +678,6 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
       >
         {selectedStudentForDrawer && (
           <div className="space-y-4">
-            {/* Thống kê chuyên cần của học viên */}
             <div className="grid grid-cols-4 gap-2 text-center p-3 bg-slate-50 rounded-lg border border-slate-200">
               <div>
                 <div className="text-xs text-slate-400">Có mặt</div>
@@ -628,7 +697,6 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
               </div>
             </div>
 
-            {/* Filter nhanh các buổi trong Drawer */}
             <div className="flex justify-between items-center pt-2">
               <span className="font-semibold text-slate-700">Chi tiết từng buổi học ({studentSessions.length})</span>
               <Radio.Group
@@ -642,7 +710,6 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
               </Radio.Group>
             </div>
 
-            {/* Danh sách từng buổi */}
             <Table
               size="small"
               rowKey={(r) => r.session.sessionId}
@@ -809,7 +876,6 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
         </Space>}
       </Modal>
 
-      {/* Modal từ chối đơn nghỉ: từ chối → attendance = ABSENT */}
       <Modal
         open={rejectLeaveId != null}
         title="Từ chối đơn xin nghỉ phép"
