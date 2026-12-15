@@ -1,592 +1,987 @@
-import React, { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
-  AlertCircle,
-  AlertTriangle,
-  CheckCircle2,
-  Eye,
-  EyeOff,
-  HelpCircle,
-  Loader2,
-  RefreshCw,
-  ScanSearch,
-  Sparkles,
-  Upload,
-  UserCheck,
-  Users,
-  X,
-} from 'lucide-react';
-import { faceAttendanceApi } from '../../services/api/faceAttendanceApi';
+  Alert, Button, Empty, Input, Modal, Select, Space, Switch, Table, Tag, Tooltip, Typography,
+} from 'antd';
+import type { ColumnsType } from 'antd/es/table';
+import {
+  CameraOutlined,
+  CheckCircleOutlined,
+  PauseCircleOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  ScanOutlined,
+  WarningOutlined,
+} from '@ant-design/icons';
+import dayjs from 'dayjs';
+import toast from 'react-hot-toast';
+import { enrollmentApi } from '@/services/api/enrollment';
+import { showError } from '@/utils/errorHelper';
 import type {
-  AiMatchItem,
-  FaceAttendanceResultResponse,
-} from '../../services/types/face';
+  AttendanceMatrixSession,
+  AttendanceMatrixStudent,
+  AttendanceRecordResponse,
+  AttendanceStatus,
+} from '@/services/types/enrollment';
+import { ATTENDANCE_STATUS_COLOR, ATTENDANCE_STATUS_LABEL } from '../course/SessionAttendanceEditor';
 
-export interface SessionStudentLookup {
-  studentCode?: string;
-  fullName?: string;
+const { Text } = Typography;
+
+const FACE_AI_URL = `${(import.meta.env.VITE_FACE_AI_BASE_URL || 'http://127.0.0.1:8001').replace(/\/$/, '')}/api/v1/faces/recognize`;
+const FACE_AI_INTERNAL_KEY = import.meta.env.VITE_FACE_AI_INTERNAL_KEY || 'ecms-secret-key';
+
+interface RawFaceMatch {
+  face_index?: number;
+  faceIndex?: number;
+  external_student_id?: number | null;
+  externalStudentId?: number | null;
+  student_id?: number | null;
+  studentId?: number | null;
+  student_code?: string | null;
+  studentCode?: string | null;
+  full_name?: string | null;
+  fullName?: string | null;
+  student_name?: string | null;
+  studentName?: string | null;
+  similarity?: number;
+  confidence?: number;
+  status: 'MATCHED' | 'UNCERTAIN' | 'UNKNOWN' | string;
+}
+
+interface AiRecognizeResponse {
+  matches?: RawFaceMatch[];
+  results?: RawFaceMatch[];
+  faces?: RawFaceMatch[];
+  detail?: unknown;
+}
+
+interface RosterRow extends AttendanceRecordResponse {
+  studentId?: number | null;
+  accountId?: number | null;
+  userId?: number | null;
+  email?: string | null;
+  originalStatus: AttendanceStatus;
+  detectedByAi: boolean;
+  similarity?: number;
+  detectedAt?: string;
+}
+
+interface LastDetectedBanner {
+  name: string;
+  code?: string | null;
+  similarity: number;
+  inClass: boolean;
 }
 
 interface FaceAttendanceModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+  open: boolean;
   courseId: number;
-  sessionId: number;
-  sessionTitle?: string;
-  studentsMap?: Record<number, SessionStudentLookup>;
-  onAttendanceUpdated?: (result: FaceAttendanceResultResponse) => void;
-  onManualConfirmStudent?: (studentId: number, match: AiMatchItem) => Promise<void> | void;
+  sessions: AttendanceMatrixSession[];
+  matrixStudents: AttendanceMatrixStudent[];
+  defaultSessionId?: number | null;
+  onClose: () => void;
+  onSaved?: () => void;
 }
 
-interface ImageDimensions {
-  naturalWidth: number;
-  naturalHeight: number;
-  clientWidth: number;
-  clientHeight: number;
-}
+const normalizeName = (val?: string | null): string =>
+  (val ?? '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .trim()
+    .toLowerCase();
 
-export const FaceAttendanceModal: React.FC<FaceAttendanceModalProps> = ({
-  isOpen,
-  onClose,
+export default function FaceAttendanceModal({
+  open,
   courseId,
-  sessionId,
-  sessionTitle,
-  studentsMap = {},
-  onAttendanceUpdated,
-  onManualConfirmStudent,
-}) => {
-  const [imageFile, setImageFile] = useState<File | null>(null);
-  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
-  const [isDragging, setIsDragging] = useState(false);
+  sessions,
+  matrixStudents,
+  defaultSessionId,
+  onClose,
+  onSaved,
+}: FaceAttendanceModalProps) {
+  const editableSessions = useMemo(
+    () => sessions.filter((s) => s.editable),
+    [sessions],
+  );
 
-  const [scanning, setScanning] = useState(false);
+  // Thống kê số lượng đã điểm danh của từng buổi từ dữ liệu ma trận để hiển thị & chọn đúng buổi
+  const sessionProgressMap = useMemo(() => {
+    const map = new Map<number, { marked: number; present: number; total: number }>();
+    const total = matrixStudents.length;
+    sessions.forEach((s) => {
+      let marked = 0;
+      let present = 0;
+      matrixStudents.forEach((st) => {
+        const status = st.cells?.[String(s.sessionId)]?.status;
+        if (status && status !== 'NOT_MARKED') {
+          marked += 1;
+          if (status === 'PRESENT') present += 1;
+        }
+      });
+      map.set(s.sessionId, { marked, present, total });
+    });
+    return map;
+  }, [sessions, matrixStudents]);
+
+  const [selectedSessionId, setSelectedSessionId] = useState<number | null>(null);
+  const [roster, setRoster] = useState<RosterRow[]>([]);
+  const [loadingRoster, setLoadingRoster] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [dirty, setDirty] = useState(false);
+  const [editDeadline, setEditDeadline] = useState<string | null>(null);
+
+  // Camera & AI states
+  const [isCameraActive, setIsCameraActive] = useState(false);
+  const [isProcessingFrame, setIsProcessingFrame] = useState(false);
+  const [isSuccess, setIsSuccess] = useState(false);
+  const [autoScan, setAutoScan] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
-  const [result, setResult] = useState<FaceAttendanceResultResponse | null>(null);
+  const [lastLatencyMs, setLastLatencyMs] = useState<number | null>(null);
+  const [lastDetected, setLastDetected] = useState<LastDetectedBanner | null>(null);
+  const [outsideWarning, setOutsideWarning] = useState<string | null>(null);
+  const [excusedWarning, setExcusedWarning] = useState<string | null>(null);
 
-  const [showOverlay, setShowOverlay] = useState(true);
-  const [hoveredFaceIndex, setHoveredFaceIndex] = useState<number | null>(null);
-  const [imgDims, setImgDims] = useState<ImageDimensions | null>(null);
+  const [devices, setDevices] = useState<MediaDeviceInfo[]>([]);
+  const [selectedDeviceId, setSelectedDeviceId] = useState<string | undefined>(undefined);
+  const [appendAiNote, setAppendAiNote] = useState(false);
+  const [rosterFilter, setRosterFilter] = useState<'all' | 'ai' | 'unmarked' | 'present'>('all');
+  const [search, setSearch] = useState('');
 
-  const [confirmingStudentIds, setConfirmingStudentIds] = useState<Record<number, boolean>>({});
-  const [manuallyConfirmedIds, setManuallyConfirmedIds] = useState<Record<number, boolean>>({});
+  const videoRef = useRef<HTMLVideoElement | null>(null);
+  const captureCanvasRef = useRef<HTMLCanvasElement | null>(null);
+  const streamRef = useRef<MediaStream | null>(null);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
-  const imgRef = useRef<HTMLImageElement | null>(null);
+  const isCameraActiveRef = useRef(false);
+  const autoScanRef = useRef(true);
+  const inFlightRef = useRef(false);
+  const timerRef = useRef<number | null>(null);
 
-  const updateImageDimensions = useCallback(() => {
-    const img = imgRef.current;
-    if (!img || !img.naturalWidth || !img.clientWidth) return;
-    setImgDims({
-      naturalWidth: img.naturalWidth,
-      naturalHeight: img.naturalHeight,
-      clientWidth: img.clientWidth,
-      clientHeight: img.clientHeight,
-    });
-  }, []);
+  useEffect(() => {
+    autoScanRef.current = autoScan;
+  }, [autoScan]);
 
-  const resetState = useCallback(() => {
-    setPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return null;
-    });
-    setImageFile(null);
-    setScanning(false);
+  // Chọn buổi học mặc định hợp lý khi mở modal
+  useEffect(() => {
+    if (!open) return;
+    setOutsideWarning(null);
+    setExcusedWarning(null);
     setErrorMsg(null);
-    setResult(null);
-    setHoveredFaceIndex(null);
-    setImgDims(null);
-    setConfirmingStudentIds({});
-    setManuallyConfirmedIds({});
-  }, []);
+    setLastDetected(null);
+    setIsSuccess(false);
+    setSearch('');
+    setRosterFilter('all');
 
-  useEffect(() => {
-    if (!isOpen) {
-      resetState();
+    if (editableSessions.length === 0) {
+      setSelectedSessionId(null);
+      return;
     }
-  }, [isOpen, resetState]);
+
+    // 1. Nếu bấm từ cột buổi học cụ thể trên ma trận
+    if (defaultSessionId && editableSessions.some((s) => s.sessionId === defaultSessionId)) {
+      setSelectedSessionId(defaultSessionId);
+      return;
+    }
+
+    // 2. Nếu có buổi học diễn ra đúng ngày hôm nay
+    const todayStr = dayjs().format('YYYY-MM-DD');
+    const todaySession = editableSessions.find(
+      (s) => s.sessionDate && dayjs(s.sessionDate).format('YYYY-MM-DD') === todayStr,
+    );
+    if (todaySession) {
+      setSelectedSessionId(todaySession.sessionId);
+      return;
+    }
+
+    // 3. Ưu tiên buổi đang điểm danh dở (đã có ít nhất 1 HV được chấm và vẫn còn HV chưa điểm danh)
+    const inProgressSession = editableSessions.find((s) => {
+      const prog = sessionProgressMap.get(s.sessionId);
+      return prog && prog.marked > 0 && prog.marked < prog.total;
+    });
+    if (inProgressSession) {
+      setSelectedSessionId(inProgressSession.sessionId);
+      return;
+    }
+
+    // 4. Nếu các buổi trước đã điểm danh xong hết, chọn buổi chưa điểm danh đầu tiên
+    const firstUnmarkedSession = editableSessions.find((s) => {
+      const prog = sessionProgressMap.get(s.sessionId);
+      return !prog || prog.marked === 0;
+    });
+    if (firstUnmarkedSession) {
+      setSelectedSessionId(firstUnmarkedSession.sessionId);
+      return;
+    }
+
+    // 5. Fallback về buổi đầu tiên (không nhảy xuống buổi cuối)
+    setSelectedSessionId(editableSessions[0].sessionId);
+  }, [open, defaultSessionId, editableSessions, sessionProgressMap]);
+
+  // Tải danh sách điểm danh thật của buổi học đang chọn
+  const loadSessionRoster = useCallback(async (sessionId: number) => {
+    setLoadingRoster(true);
+    setDirty(false);
+    setOutsideWarning(null);
+    setExcusedWarning(null);
+    try {
+      const res = await enrollmentApi.sessionAttendance(courseId, sessionId);
+      setEditDeadline(res.editDeadline ?? null);
+
+      const matrixByEnrollment = new Map<number, AttendanceMatrixStudent>();
+      matrixStudents.forEach((st) => matrixByEnrollment.set(st.enrollmentId, st));
+
+      const rows: RosterRow[] = (res.records ?? []).map((rec) => {
+        const mStudent = matrixByEnrollment.get(rec.enrollmentId);
+        const recAny = rec as unknown as Record<string, unknown>;
+        const matAny = mStudent as unknown as Record<string, unknown> | undefined;
+
+        return {
+          ...rec,
+          studentId: Number(recAny.studentId ?? matAny?.studentId ?? 0) || null,
+          accountId: Number(recAny.accountId ?? matAny?.accountId ?? 0) || null,
+          userId: Number(recAny.userId ?? matAny?.userId ?? 0) || null,
+          studentCode: rec.studentCode ?? mStudent?.studentCode ?? null,
+          studentName: rec.studentName ?? mStudent?.studentName ?? null,
+          email: mStudent?.email ?? null,
+          originalStatus: rec.status,
+          detectedByAi: false,
+        };
+      });
+
+      setRoster(rows);
+    } catch (err) {
+      showError(err, 'Không tải được danh sách học viên của buổi học');
+    } finally {
+      setLoadingRoster(false);
+    }
+  }, [courseId, matrixStudents]);
 
   useEffect(() => {
-    window.addEventListener('resize', updateImageDimensions);
-    return () => window.removeEventListener('resize', updateImageDimensions);
-  }, [updateImageDimensions]);
+    if (open && selectedSessionId != null) {
+      void loadSessionRoster(selectedSessionId);
+    }
+  }, [open, selectedSessionId, loadSessionRoster]);
 
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && isOpen && !scanning) {
-        onClose();
+  // Đối chiếu kết quả MATCHED từ AI với danh sách lớp
+  const applyMatchedFaces = useCallback((matchedInFrame: RawFaceMatch[]) => {
+    setRoster((prevRoster) => {
+      let changed = false;
+      const nextRoster = prevRoster.map((row) => ({ ...row }));
+
+      for (const f of matchedInFrame) {
+        const sid = Number(
+          f.external_student_id ?? f.externalStudentId ?? f.student_id ?? f.studentId ?? 0,
+        ) || null;
+        const rawSim = f.similarity ?? f.confidence ?? 0;
+        const sim = rawSim > 1 ? rawSim / 100 : rawSim;
+        const code = (f.student_code ?? f.studentCode ?? '').trim();
+        const aiName =
+          f.full_name ??
+          f.fullName ??
+          f.student_name ??
+          f.studentName ??
+          (code ? `Học viên ${code}` : sid ? `Học viên #${sid}` : 'Học viên');
+
+        const idx = nextRoster.findIndex((r) => {
+          if (sid != null) {
+            if (r.studentId === sid || r.accountId === sid || r.userId === sid) {
+              return true;
+            }
+          }
+          if (code && r.studentCode && r.studentCode.trim().toUpperCase() === code.toUpperCase()) {
+            return true;
+          }
+          if (!sid && !code && aiName && r.studentName) {
+            return normalizeName(r.studentName) === normalizeName(aiName);
+          }
+          return false;
+        });
+
+        if (idx === -1) {
+          setLastDetected({
+            name: aiName,
+            code: code || (sid ? `ID #${sid}` : null),
+            similarity: sim,
+            inClass: false,
+          });
+          setOutsideWarning(
+            `AI nhận diện được ${aiName}${code ? ` (${code})` : sid ? ` (ID #${sid})` : ''} (${Math.round(sim * 100)}%) nhưng không có trong danh sách lớp này.`,
+          );
+          continue;
+        }
+
+        const matchedRow = nextRoster[idx];
+        const displayName = matchedRow.studentName || aiName;
+
+        setLastDetected({
+          name: displayName,
+          code: matchedRow.studentCode || code,
+          similarity: sim,
+          inClass: true,
+        });
+
+        if (matchedRow.leaveRequestStatus === 'APPROVED') {
+          setExcusedWarning(
+            `Học viên ${displayName} đang có đơn nghỉ phép đã duyệt (Vắng có phép) — giữ nguyên trạng thái.`,
+          );
+          continue;
+        }
+
+        if (matchedRow.status === 'PRESENT') {
+          if (sim > (matchedRow.similarity ?? 0)) {
+            nextRoster[idx] = { ...matchedRow, similarity: sim };
+            changed = true;
+          }
+          continue;
+        }
+
+        const aiTag = `[Face AI ${Math.round(sim * 100)}% - ${dayjs().format('HH:mm')}]`;
+        const updatedNote = appendAiNote
+          ? (matchedRow.note ? `${matchedRow.note} ${aiTag}` : aiTag)
+          : matchedRow.note;
+
+        nextRoster[idx] = {
+          ...matchedRow,
+          status: 'PRESENT',
+          note: updatedNote,
+          detectedByAi: true,
+          similarity: sim,
+          detectedAt: new Date().toLocaleTimeString('vi-VN'),
+        };
+        changed = true;
       }
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, scanning, onClose]);
 
-  if (!isOpen) return null;
-
-  const handleSelectFile = (file?: File) => {
-    if (!file) return;
-    if (!file.type.startsWith('image/')) {
-      setErrorMsg('Vui lòng chọn tệp hình ảnh hợp lệ (JPG, PNG, WEBP).');
-      return;
-    }
-    if (file.size > 10 * 1024 * 1024) {
-      setErrorMsg('Dung lượng ảnh lớp học tối đa là 10MB.');
-      return;
-    }
-
-    setPreviewUrl((prev) => {
-      if (prev) URL.revokeObjectURL(prev);
-      return URL.createObjectURL(file);
+      if (changed) {
+        setDirty(true);
+      }
+      return changed ? nextRoster : prevRoster;
     });
-    setImageFile(file);
-    setResult(null);
+  }, [appendAiNote]);
+
+  // Chụp vùng khung giữa và gọi FastAPI /api/v1/faces/recognize
+  const scanOneFrame = useCallback(async (manualTrigger = false) => {
+    if (!isCameraActiveRef.current || inFlightRef.current) return;
+    if (!manualTrigger && !autoScanRef.current) return;
+
+    const video = videoRef.current;
+    let captureCanvas = captureCanvasRef.current;
+    if (!captureCanvas) {
+      captureCanvas = document.createElement('canvas');
+      captureCanvasRef.current = captureCanvas;
+    }
+
+    if (!video || video.readyState < 2) {
+      if (isCameraActiveRef.current && autoScanRef.current) {
+        timerRef.current = window.setTimeout(() => void scanOneFrame(false), 500);
+      }
+      return;
+    }
+
+    const videoW = video.videoWidth || 1280;
+    const videoH = video.videoHeight || 720;
+    const cropW = videoW * 0.4;
+    const cropH = videoH * 0.7;
+    const startX = (videoW - cropW) / 2;
+    const startY = (videoH - cropH) / 2;
+
+    captureCanvas.width = 480;
+    captureCanvas.height = 640;
+    const ctx = captureCanvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.drawImage(
+      video,
+      startX, startY, cropW, cropH,
+      0, 0, captureCanvas.width, captureCanvas.height,
+    );
+
+    inFlightRef.current = true;
+    setIsProcessingFrame(true);
+
+    captureCanvas.toBlob(
+      async (blob) => {
+        if (!blob) {
+          inFlightRef.current = false;
+          setIsProcessingFrame(false);
+          return;
+        }
+
+        const startTime = performance.now();
+        try {
+          const formData = new FormData();
+          formData.append('image', blob, `live_frame_${Date.now()}.jpg`);
+
+          const res = await fetch(FACE_AI_URL, {
+            method: 'POST',
+            headers: {
+              'X-Internal-Key': FACE_AI_INTERNAL_KEY,
+            },
+            body: formData,
+          });
+
+          const data: AiRecognizeResponse = await res.json();
+          if (!res.ok) {
+            throw new Error(data.detail ? JSON.stringify(data.detail) : `Lỗi AI server (${res.status})`);
+          }
+
+          const elapsed = Math.round(performance.now() - startTime);
+          setLastLatencyMs(elapsed);
+          setErrorMsg(null);
+
+          const faces = data.matches ?? data.results ?? data.faces ?? [];
+          const matchedInFrame = faces.filter(
+            (f) =>
+              f.status === 'MATCHED' &&
+              (f.external_student_id ?? f.externalStudentId ?? f.student_id ?? f.studentId ?? f.student_code ?? f.studentCode),
+          );
+
+          if (matchedInFrame.length > 0) {
+            setIsSuccess(true);
+            applyMatchedFaces(matchedInFrame);
+          } else {
+            setIsSuccess(false);
+          }
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : 'Lỗi kết nối AI.';
+          setErrorMsg(message);
+          setIsSuccess(false);
+        } finally {
+          inFlightRef.current = false;
+          setIsProcessingFrame(false);
+          if (isCameraActiveRef.current && autoScanRef.current) {
+            timerRef.current = window.setTimeout(() => void scanOneFrame(false), 1000);
+          }
+        }
+      },
+      'image/jpeg',
+      0.85,
+    );
+  }, [applyMatchedFaces]);
+
+  const stopCamera = useCallback(() => {
+    isCameraActiveRef.current = false;
+    setIsCameraActive(false);
+    setIsProcessingFrame(false);
+    setIsSuccess(false);
+    if (timerRef.current) {
+      window.clearTimeout(timerRef.current);
+      timerRef.current = null;
+    }
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
+    }
+  }, []);
+
+  const startCamera = useCallback(async (deviceId?: string) => {
     setErrorMsg(null);
-    setManuallyConfirmedIds({});
+    setIsSuccess(false);
+    stopCamera();
+    try {
+      const constraints: MediaStreamConstraints = {
+        video: deviceId
+          ? { deviceId: { exact: deviceId }, width: { ideal: 1280 }, height: { ideal: 720 } }
+          : { width: { ideal: 1280 }, height: { ideal: 720 }, facingMode: 'user' },
+        audio: false,
+      };
+      const stream = await navigator.mediaDevices.getUserMedia(constraints);
+      streamRef.current = stream;
+
+      if (videoRef.current) {
+        videoRef.current.srcObject = stream;
+        await videoRef.current.play();
+      }
+      isCameraActiveRef.current = true;
+      setIsCameraActive(true);
+
+      const allDevices = await navigator.mediaDevices.enumerateDevices();
+      const videoInputs = allDevices.filter((d) => d.kind === 'videoinput');
+      setDevices(videoInputs);
+      if (!deviceId && videoInputs.length > 0) {
+        const currentId = stream.getVideoTracks()[0]?.getSettings()?.deviceId;
+        if (currentId) setSelectedDeviceId(currentId);
+      }
+
+      if (autoScanRef.current) {
+        timerRef.current = window.setTimeout(() => void scanOneFrame(false), 500);
+      }
+    } catch {
+      setErrorMsg('Không thể mở Webcam. Vui lòng kiểm tra quyền truy cập camera.');
+      setIsCameraActive(false);
+    }
+  }, [stopCamera, scanOneFrame]);
+
+  useEffect(() => {
+    if (isCameraActive && autoScan && !inFlightRef.current) {
+      if (timerRef.current) window.clearTimeout(timerRef.current);
+      timerRef.current = window.setTimeout(() => void scanOneFrame(false), 400);
+    }
+  }, [isCameraActive, autoScan, scanOneFrame]);
+
+  useEffect(() => {
+    if (open && editableSessions.length > 0) {
+      void startCamera(selectedDeviceId);
+    } else {
+      stopCamera();
+    }
+    return () => stopCamera();
+  }, [open, editableSessions.length, startCamera, stopCamera]);
+
+  const updateStudentStatus = (enrollmentId: number, status: AttendanceStatus) => {
+    setRoster((prev) =>
+      prev.map((row) =>
+        row.enrollmentId === enrollmentId
+          ? { ...row, status, detectedByAi: status === 'PRESENT' ? row.detectedByAi : false }
+          : row,
+      ),
+    );
+    setDirty(true);
   };
 
-  const handleRecognize = async () => {
-    if (!imageFile || scanning) return;
-    setScanning(true);
-    setErrorMsg(null);
-
+  const handleSave = async () => {
+    if (selectedSessionId == null) return;
+    setSaving(true);
     try {
-      const res = await faceAttendanceApi.recognizeSessionAttendance(
+      await enrollmentApi.saveSessionAttendance(
         courseId,
-        sessionId,
-        imageFile,
-        imageFile.name || 'class-attendance.jpg',
+        selectedSessionId,
+        roster.map(({ enrollmentId, status, note }) => ({
+          enrollmentId,
+          status,
+          note: note?.trim() || null,
+        })),
       );
-      setResult(res);
-      onAttendanceUpdated?.(res);
-    } catch (err: unknown) {
-      const axiosErr = err as { response?: { data?: { message?: string; detail?: string } }; message?: string };
-      const message =
-        axiosErr?.response?.data?.message ||
-        axiosErr?.response?.data?.detail ||
-        axiosErr?.message ||
-        'Không thể nhận diện khuôn mặt từ ảnh này. Vui lòng thử lại hoặc điểm danh thủ công.';
-      setErrorMsg(message);
+      toast.success('Đã lưu kết quả điểm danh Face AI');
+      setDirty(false);
+      stopCamera();
+      onSaved?.();
+      onClose();
+    } catch (err) {
+      showError(err, 'Không lưu được điểm danh');
     } finally {
-      setScanning(false);
+      setSaving(false);
     }
   };
 
-  const handleConfirmUncertain = async (match: AiMatchItem) => {
-    const studentId = match.externalStudentId;
-    if (!studentId || !onManualConfirmStudent) return;
+  const selectedSession = useMemo(
+    () => editableSessions.find((s) => s.sessionId === selectedSessionId) ?? null,
+    [editableSessions, selectedSessionId],
+  );
 
-    setConfirmingStudentIds((prev) => ({ ...prev, [studentId]: true }));
-    try {
-      await onManualConfirmStudent(studentId, match);
-      setManuallyConfirmedIds((prev) => ({ ...prev, [studentId]: true }));
-    } finally {
-      setConfirmingStudentIds((prev) => ({ ...prev, [studentId]: false }));
-    }
-  };
+  const stats = useMemo(() => {
+    const present = roster.filter((r) => r.status === 'PRESENT').length;
+    const aiCount = roster.filter((r) => r.detectedByAi).length;
+    const unmarked = roster.filter((r) => r.status === 'NOT_MARKED').length;
+    return { total: roster.length, present, aiCount, unmarked };
+  }, [roster]);
 
-  const scaleX = imgDims ? imgDims.clientWidth / imgDims.naturalWidth : 1;
-  const scaleY = imgDims ? imgDims.clientHeight / imgDims.naturalHeight : 1;
+  const filteredRoster = useMemo(() => {
+    const q = search.trim().toLocaleLowerCase();
+    return roster.filter((r) => {
+      if (rosterFilter === 'ai' && !r.detectedByAi) return false;
+      if (rosterFilter === 'unmarked' && r.status !== 'NOT_MARKED') return false;
+      if (rosterFilter === 'present' && r.status !== 'PRESENT') return false;
+      if (!q) return true;
+      return `${r.studentName ?? ''} ${r.studentCode ?? ''} ${r.email ?? ''}`
+        .toLocaleLowerCase()
+        .includes(q);
+    });
+  }, [roster, rosterFilter, search]);
+
+  const columns: ColumnsType<RosterRow> = [
+    {
+      title: 'Học viên',
+      dataIndex: 'studentName',
+      render: (name: string | null, row) => (
+        <div>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <Text strong>{name || `Ghi danh #${row.enrollmentId}`}</Text>
+            {row.detectedByAi && (
+              <Tag color="cyan" className="!text-[11px] !px-1.5 !py-0">
+                AI {row.similarity ? `${Math.round(row.similarity * 100)}%` : ''}
+              </Tag>
+            )}
+          </div>
+          <div className="text-xs text-slate-400">
+            {row.studentCode || 'Chưa có mã'}
+            {row.detectedAt ? ` · Quét lúc ${row.detectedAt}` : ''}
+          </div>
+        </div>
+      ),
+    },
+    {
+      title: 'Trạng thái',
+      dataIndex: 'status',
+      width: 165,
+      render: (status: AttendanceStatus, row) => (
+        <Select
+          size="small"
+          className="w-full"
+          value={status}
+          onChange={(val: AttendanceStatus) => updateStudentStatus(row.enrollmentId, val)}
+          options={(Object.entries(ATTENDANCE_STATUS_LABEL) as [AttendanceStatus, string][]).map(
+            ([value, label]) => ({
+              value,
+              label: <Tag color={ATTENDANCE_STATUS_COLOR[value]} className="!mr-0">{label}</Tag>,
+              disabled:
+                (value === 'EXCUSED' && row.leaveRequestStatus !== 'APPROVED') ||
+                (value === 'ABSENT' && row.leaveRequestStatus === 'PENDING') ||
+                (row.leaveRequestStatus === 'APPROVED' && value !== 'EXCUSED'),
+            }),
+          )}
+        />
+      ),
+    },
+  ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-xs">
-      <div
-        className="flex max-h-[90vh] w-full max-w-5xl flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-2xl"
-        role="dialog"
-        aria-modal="true"
-      >
-        {/* Top Bar */}
-        <div className="flex items-center justify-between border-b border-slate-100 bg-slate-50/70 px-6 py-4">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-indigo-600/10 text-indigo-600">
-              <ScanSearch className="h-5 w-5" />
+    <Modal
+      open={open}
+      width={1140}
+      style={{ top: 20, maxWidth: 'calc(100vw - 32px)' }}
+      title={
+        <div className="flex items-center gap-2 flex-wrap pr-6">
+          <ScanOutlined className="text-indigo-600" />
+          <span>Điểm danh bằng nhận diện khuôn mặt (Face AI)</span>
+          {selectedSession && (
+            <Tag color="geekblue" className="!m-0">
+              Buổi {selectedSession.sessionNumber}
+              {selectedSession.sessionDate ? ` · ${dayjs(selectedSession.sessionDate).format('DD/MM/YYYY')}` : ''}
+            </Tag>
+          )}
+        </div>
+      }
+      onCancel={() => {
+        stopCamera();
+        onClose();
+      }}
+      destroyOnHidden
+      footer={[
+        <Button
+          key="cancel"
+          onClick={() => {
+            stopCamera();
+            onClose();
+          }}
+        >
+          Đóng
+        </Button>,
+        <Button
+          key="save"
+          type="primary"
+          icon={<SaveOutlined />}
+          loading={saving}
+          disabled={!dirty || selectedSessionId == null}
+          onClick={() => void handleSave()}
+        >
+          Lưu điểm danh ({stats.present}/{stats.total} có mặt)
+        </Button>,
+      ]}
+    >
+      {editableSessions.length === 0 ? (
+        <Empty
+          className="my-10"
+          description="Hiện không có buổi học nào đang mở quyền chỉnh sửa điểm danh."
+        />
+      ) : (
+        <div className="space-y-3">
+          {/* Thanh chọn buổi học */}
+          <div className="flex flex-wrap items-center justify-between gap-3 p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+            <div className="flex flex-wrap items-center gap-2">
+              <Text strong>Buổi học điểm danh:</Text>
+              <Select
+                className="w-full sm:w-[330px]"
+                value={selectedSessionId ?? undefined}
+                onChange={(val: number) => setSelectedSessionId(val)}
+                options={editableSessions.map((s) => {
+                  const prog = sessionProgressMap.get(s.sessionId);
+                  const statusText = prog && prog.marked > 0
+                    ? `Đã ĐD ${prog.marked}/${prog.total}`
+                    : 'Chưa ĐD';
+                  return {
+                    value: s.sessionId,
+                    label: `Buổi ${s.sessionNumber}${s.sessionDate ? ` · ${dayjs(s.sessionDate).format('DD/MM/YYYY')}` : ''} (${statusText})`,
+                  };
+                })}
+              />
+              {editDeadline && (
+                <Text type="secondary" className="text-xs">
+                  Hạn sửa: {dayjs(editDeadline).format('DD/MM/YYYY HH:mm')}
+                </Text>
+              )}
             </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <h3 className="text-base font-semibold text-slate-900">
-                  Điểm danh tự động bằng nhận diện khuôn mặt
-                </h3>
-                <span className="inline-flex items-center gap-1 rounded-full bg-indigo-50 px-2.5 py-0.5 text-[11px] font-medium text-indigo-700 ring-1 ring-inset ring-indigo-600/20">
-                  <Sparkles className="h-3 w-3" /> InsightFace AI
-                </span>
-              </div>
-              <p className="mt-0.5 text-xs text-slate-500">
-                {sessionTitle ? sessionTitle : `Khóa học #${courseId} • Buổi học #${sessionId}`}
-              </p>
-            </div>
+
+            <Space wrap>
+              <Tooltip title="Tự động ghi độ khớp AI vào cột ghi chú">
+                <Space size={6}>
+                  <Switch size="small" checked={appendAiNote} onChange={setAppendAiNote} />
+                  <Text className="text-xs">Ghi chú độ khớp</Text>
+                </Space>
+              </Tooltip>
+              {selectedSessionId != null && (
+                <Button
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  loading={loadingRoster}
+                  onClick={() => void loadSessionRoster(selectedSessionId)}
+                >
+                  Tải lại DS
+                </Button>
+              )}
+            </Space>
           </div>
 
-          <button
-            type="button"
-            onClick={onClose}
-            disabled={scanning}
-            className="rounded-lg p-1.5 text-slate-400 transition hover:bg-slate-200/60 hover:text-slate-600 disabled:opacity-50"
-          >
-            <X className="h-5 w-5" />
-          </button>
-        </div>
+          {errorMsg && (
+            <Alert
+              type="error"
+              showIcon
+              className="[&_.ant-alert-message]:break-words [&_.ant-alert-description]:break-words"
+              message="Lỗi kết nối / thiết bị"
+              description={errorMsg}
+              action={
+                <Button size="small" onClick={() => void startCamera(selectedDeviceId)}>
+                  Thử lại
+                </Button>
+              }
+            />
+          )}
 
-        {/* Main Content Grid */}
-        <div className="grid flex-1 grid-cols-1 overflow-y-auto lg:grid-cols-12">
-          {/* Left Column: Image Upload + Bounding Box Overlay */}
-          <div className="flex flex-col justify-between border-b border-slate-100 bg-slate-50/40 p-6 lg:col-span-7 lg:border-b-0 lg:border-r">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
-                  Ảnh chụp lớp học
-                </span>
-                <div className="flex items-center gap-2">
-                  {result && result.reviewRequiredMatches.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={() => setShowOverlay((v) => !v)}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-600 transition hover:bg-slate-50"
+          {outsideWarning && (
+            <Alert
+              type="warning"
+              showIcon
+              closable
+              icon={<WarningOutlined />}
+              className="[&_.ant-alert-message]:break-words"
+              message={outsideWarning}
+              onClose={() => setOutsideWarning(null)}
+            />
+          )}
+
+          {excusedWarning && (
+            <Alert
+              type="info"
+              showIcon
+              closable
+              className="[&_.ant-alert-message]:break-words"
+              message={excusedWarning}
+              onClose={() => setExcusedWarning(null)}
+            />
+          )}
+
+          {/* Chia 2 cột: Trái = Camera + Khung giữa, Phải = Danh sách lớp */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+            {/* Cột trái: Camera */}
+            <div className="lg:col-span-6 flex flex-col gap-2.5 min-w-0">
+              <div className="relative w-full aspect-[4/3] max-h-[400px] flex items-center justify-center overflow-hidden rounded-2xl border-2 border-slate-800 bg-slate-900 shadow-md">
+                <video
+                  ref={videoRef}
+                  autoPlay
+                  playsInline
+                  muted
+                  className={`w-full h-full object-cover transform -scale-x-100 ${isCameraActive ? 'block' : 'hidden'}`}
+                />
+
+                {!isCameraActive && (
+                  <div className="p-8 text-center text-slate-400 flex flex-col items-center gap-2">
+                    <CameraOutlined className="text-3xl" />
+                    <p className="text-sm font-medium m-0">Camera đang tắt</p>
+                    <Button type="primary" size="small" onClick={() => void startCamera(selectedDeviceId)}>
+                      Mở Camera
+                    </Button>
+                  </div>
+                )}
+
+                {/* Khung định vị khuôn mặt ở giữa (khớp tỷ lệ crop 40% x 70%) */}
+                {isCameraActive && (
+                  <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
+                    <div
+                      className={`relative w-[42%] h-[72%] max-w-[210px] max-h-[285px] rounded-[36px] border-4 transition-colors duration-300 ${
+                        isSuccess
+                          ? 'border-emerald-500 shadow-[0_0_20px_rgba(16,185,129,0.5)]'
+                          : 'border-slate-300/60'
+                      }`}
                     >
-                      {showOverlay ? (
-                        <>
-                          <EyeOff className="h-3.5 w-3.5" /> Ẩn khung AI
-                        </>
-                      ) : (
-                        <>
-                          <Eye className="h-3.5 w-3.5" /> Hiện khung AI
-                        </>
+                      <div className={`absolute -top-1 -left-1 w-7 h-7 border-t-4 border-l-4 rounded-tl-[36px] ${isSuccess ? 'border-emerald-500' : 'border-indigo-400'}`} />
+                      <div className={`absolute -top-1 -right-1 w-7 h-7 border-t-4 border-r-4 rounded-tr-[36px] ${isSuccess ? 'border-emerald-500' : 'border-indigo-400'}`} />
+                      <div className={`absolute -bottom-1 -left-1 w-7 h-7 border-b-4 border-l-4 rounded-bl-[36px] ${isSuccess ? 'border-emerald-500' : 'border-indigo-400'}`} />
+                      <div className={`absolute -bottom-1 -right-1 w-7 h-7 border-b-4 border-r-4 rounded-br-[36px] ${isSuccess ? 'border-emerald-500' : 'border-indigo-400'}`} />
+
+                      {isProcessingFrame && !isSuccess && (
+                        <div className="absolute top-0 left-0 w-full h-1 bg-indigo-400/70 shadow-[0_0_10px_rgba(99,102,241,0.8)] animate-[scan_2s_ease-in-out_infinite]" />
                       )}
-                    </button>
-                  )}
-                  {previewUrl && !scanning && (
-                    <button
-                      type="button"
-                      onClick={() => fileInputRef.current?.click()}
-                      className="inline-flex items-center gap-1.5 rounded-lg border border-slate-200 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 transition hover:bg-slate-50"
+                    </div>
+                  </div>
+                )}
+
+                {/* Thanh trạng thái trên cùng */}
+                {isCameraActive && (
+                  <div className="absolute top-3 inset-x-3 flex justify-center pointer-events-none">
+                    <div
+                      className={`inline-flex items-center gap-2 max-w-full rounded-full px-3.5 py-1 text-xs font-medium text-white shadow-lg backdrop-blur-md transition-colors ${
+                        isSuccess ? 'bg-emerald-600/90' : 'bg-slate-900/80'
+                      }`}
                     >
-                      <RefreshCw className="h-3.5 w-3.5" /> Đổi ảnh khác
-                    </button>
-                  )}
-                </div>
+                      <span
+                        className={`h-2 w-2 shrink-0 rounded-full ${
+                          isSuccess
+                            ? 'bg-white'
+                            : isProcessingFrame
+                              ? 'bg-amber-400 animate-ping'
+                              : 'bg-indigo-400 animate-pulse'
+                        }`}
+                      />
+                      <span className="truncate">
+                        {isSuccess
+                          ? 'Đã nhận diện thành công!'
+                          : isProcessingFrame
+                            ? 'Đang quét khuôn mặt...'
+                            : autoScan
+                              ? 'Sẵn sàng'
+                              : 'Tạm dừng tự động'}
+                      </span>
+                      {lastLatencyMs !== null && !isSuccess && (
+                        <span className="font-mono text-[11px] text-slate-300 shrink-0">({lastLatencyMs}ms)</span>
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* Banner kết quả dưới đáy khung camera */}
+                {isCameraActive && lastDetected && (
+                  <div
+                    className={`absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 rounded-xl px-3 py-2 text-xs text-white backdrop-blur-md overflow-hidden ${
+                      lastDetected.inClass ? 'bg-emerald-700/90' : 'bg-amber-700/90'
+                    }`}
+                  >
+                    <span className="font-semibold truncate min-w-0 flex-1">
+                      {lastDetected.inClass ? '✓ ' : '⚠ '}
+                      {lastDetected.name}
+                      {lastDetected.code ? ` (${lastDetected.code})` : ''}
+                    </span>
+                    <span className="font-mono font-bold shrink-0">
+                      {(lastDetected.similarity * 100).toFixed(0)}%
+                    </span>
+                  </div>
+                )}
               </div>
 
-              {!previewUrl ? (
-                <div
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setIsDragging(true);
-                  }}
-                  onDragLeave={() => setIsDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setIsDragging(false);
-                    handleSelectFile(e.dataTransfer.files?.[0]);
-                  }}
-                  onClick={() => fileInputRef.current?.click()}
-                  className={`flex min-h-[320px] cursor-pointer flex-col items-center justify-center rounded-2xl border-2 border-dashed p-8 text-center transition ${
-                    isDragging
-                      ? 'border-indigo-500 bg-indigo-50/60'
-                      : 'border-slate-300 bg-white hover:border-indigo-400 hover:bg-indigo-50/20'
-                  }`}
-                >
-                  <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-full bg-indigo-50 text-indigo-600">
-                    <Upload className="h-6 w-6" />
-                  </div>
-                  <p className="text-sm font-semibold text-slate-800">
-                    Tải lên ảnh chụp toàn cảnh lớp học
-                  </p>
-                  <p className="mt-1 max-w-sm text-xs text-slate-500">
-                    Kéo thả hoặc nhấn để chọn ảnh (JPG, PNG, WEBP, tối đa 10MB). Hệ thống tự động
-                    đối chiếu với học viên đang ghi danh trong lớp.
-                  </p>
-                </div>
-              ) : (
-                <div className="relative flex items-center justify-center overflow-hidden rounded-2xl border border-slate-200 bg-slate-950 p-2">
-                  <div className="relative inline-block">
-                    <img
-                      ref={imgRef}
-                      src={previewUrl}
-                      alt="Ảnh điểm danh lớp học"
-                      onLoad={updateImageDimensions}
-                      className="max-h-[400px] w-auto rounded-lg object-contain"
-                    />
+              <canvas ref={captureCanvasRef} className="hidden" />
 
-                    {/* Bounding Box Overlay cho các khuôn mặt cần rà soát */}
-                    {result &&
-                      showOverlay &&
-                      imgDims &&
-                      result.reviewRequiredMatches.map((item) => {
-                        if (!item.bbox || item.bbox.length < 4) return null;
-                        const [x1, y1, x2, y2] = item.bbox;
-                        const left = x1 * scaleX;
-                        const top = y1 * scaleY;
-                        const width = (x2 - x1) * scaleX;
-                        const height = (y2 - y1) * scaleY;
-
-                        const isUncertain = item.status === 'UNCERTAIN';
-                        const isHighlighted = hoveredFaceIndex === item.faceIndex;
-
-                        return (
-                          <div
-                            key={item.faceIndex}
-                            onMouseEnter={() => setHoveredFaceIndex(item.faceIndex)}
-                            onMouseLeave={() => setHoveredFaceIndex(null)}
-                            style={{ left, top, width, height }}
-                            className={`absolute rounded-md border-2 transition-all ${
-                              isUncertain
-                                ? 'border-amber-400 bg-amber-400/10'
-                                : 'border-rose-500 bg-rose-500/10'
-                            } ${isHighlighted ? 'ring-2 ring-white scale-[1.02]' : ''}`}
-                          >
-                            <span
-                              className={`absolute -top-5 left-0 whitespace-nowrap rounded px-1.5 py-0.5 text-[10px] font-semibold text-white shadow-xs ${
-                                isUncertain ? 'bg-amber-500' : 'bg-rose-600'
-                              }`}
-                            >
-                              {isUncertain
-                                ? `${item.studentCode || 'Nghi ngờ'} (${
-                                    item.similarity ? `${(item.similarity * 100).toFixed(0)}%` : '?'
-                                  })`
-                                : `Chưa rõ #${item.faceIndex + 1}`}
-                            </span>
-                          </div>
-                        );
-                      })}
-                  </div>
-
-                  {scanning && (
-                    <div className="absolute inset-0 flex flex-col items-center justify-center bg-slate-950/70 text-white backdrop-blur-xs">
-                      <Loader2 className="h-8 w-8 animate-spin text-indigo-400" />
-                      <p className="mt-3 text-sm font-medium">
-                        Đang phân tích khuôn mặt & đồng bộ điểm danh...
-                      </p>
-                      <p className="mt-1 text-xs text-slate-300">
-                        Quá trình thường mất 1–3 giây tùy số lượng học viên
-                      </p>
-                    </div>
+              {/* Thanh điều khiển Camera */}
+              <div className="flex flex-wrap items-center justify-between gap-2 p-2.5 bg-slate-50 rounded-lg border border-slate-200">
+                <Space wrap>
+                  {isCameraActive ? (
+                    <Button size="small" danger icon={<PauseCircleOutlined />} onClick={stopCamera}>
+                      Tắt camera
+                    </Button>
+                  ) : (
+                    <Button size="small" type="primary" icon={<CameraOutlined />} onClick={() => void startCamera(selectedDeviceId)}>
+                      Mở camera
+                    </Button>
                   )}
-                </div>
-              )}
 
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept="image/jpeg,image/png,image/webp"
-                className="hidden"
-                onChange={(e) => handleSelectFile(e.target.files?.[0])}
+                  <Button
+                    size="small"
+                    icon={<ScanOutlined />}
+                    disabled={!isCameraActive || isProcessingFrame}
+                    onClick={() => void scanOneFrame(true)}
+                  >
+                    Quét ngay
+                  </Button>
+
+                  <Space size={4}>
+                    <Switch
+                      size="small"
+                      checked={autoScan}
+                      disabled={!isCameraActive}
+                      onChange={setAutoScan}
+                    />
+                    <Text className="text-xs">Quét liên tục</Text>
+                  </Space>
+                </Space>
+
+                {devices.length > 1 && (
+                  <Select
+                    size="small"
+                    className="w-44"
+                    value={selectedDeviceId}
+                    onChange={(devId) => {
+                      setSelectedDeviceId(devId);
+                      if (isCameraActive) void startCamera(devId);
+                    }}
+                    options={devices.map((d, idx) => ({
+                      value: d.deviceId,
+                      label: d.label || `Camera ${idx + 1}`,
+                    }))}
+                  />
+                )}
+              </div>
+            </div>
+
+            {/* Cột phải: Danh sách điểm danh thật của buổi học */}
+            <div className="lg:col-span-6 flex flex-col gap-2 min-w-0">
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <Space size={4} wrap>
+                  <Tag color="blue" className="!mr-0">Tổng: {stats.total}</Tag>
+                  <Tag color="green" icon={<CheckCircleOutlined />} className="!mr-0">
+                    Có mặt: {stats.present}
+                  </Tag>
+                  {stats.aiCount > 0 && <Tag color="cyan" className="!mr-0">AI quét: +{stats.aiCount}</Tag>}
+                  {stats.unmarked > 0 && <Tag color="gold" className="!mr-0">Chưa ĐD: {stats.unmarked}</Tag>}
+                </Space>
+
+                <Input.Search
+                  allowClear
+                  size="small"
+                  className="w-44"
+                  placeholder="Tìm tên / mã HV"
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+
+              <div className="flex gap-1.5 flex-wrap">
+                {[
+                  { key: 'all', label: `Tất cả (${stats.total})` },
+                  { key: 'ai', label: `AI vừa quét (${stats.aiCount})` },
+                  { key: 'unmarked', label: `Chưa điểm danh (${stats.unmarked})` },
+                  { key: 'present', label: `Có mặt (${stats.present})` },
+                ].map((tab) => (
+                  <Button
+                    key={tab.key}
+                    size="small"
+                    type={rosterFilter === tab.key ? 'primary' : 'default'}
+                    onClick={() => setRosterFilter(tab.key as typeof rosterFilter)}
+                  >
+                    {tab.label}
+                  </Button>
+                ))}
+              </div>
+
+              <Table
+                rowKey="enrollmentId"
+                size="small"
+                loading={loadingRoster}
+                columns={columns}
+                dataSource={filteredRoster}
+                pagination={false}
+                scroll={{ y: 350 }}
+                locale={{ emptyText: 'Không có học viên phù hợp bộ lọc.' }}
               />
             </div>
-
-            {errorMsg && (
-              <div className="mt-4 flex items-start gap-2.5 rounded-xl border border-rose-200 bg-rose-50 px-4 py-3 text-xs text-rose-700">
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-rose-600" />
-                <div>
-                  <p className="font-semibold">Lỗi xử lý nhận diện</p>
-                  <p className="mt-0.5">{errorMsg}</p>
-                </div>
-              </div>
-            )}
-          </div>
-
-          {/* Right Column: Recognition Metrics & Review Queue */}
-          <div className="flex flex-col p-6 lg:col-span-5">
-            {!result ? (
-              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-slate-50/50 p-6 text-center">
-                <Users className="h-9 w-9 text-slate-300" />
-                <p className="mt-3 text-sm font-medium text-slate-700">
-                  Chưa có dữ liệu quét điểm danh
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  Tải ảnh lớp học bên trái và nhấn{' '}
-                  <span className="font-semibold text-slate-700">Bắt đầu nhận diện</span> để hệ
-                  thống tự động đánh dấu có mặt.
-                </p>
-              </div>
-            ) : (
-              <div className="space-y-5">
-                {/* 3 KPI Summary Cards */}
-                <div className="grid grid-cols-3 gap-2.5">
-                  <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3">
-                    <p className="text-[11px] font-medium text-slate-500">Phát hiện</p>
-                    <p className="mt-1 text-xl font-bold text-slate-900">
-                      {result.detectedFacesCount}
-                    </p>
-                    <p className="text-[10px] text-slate-400">khuôn mặt</p>
-                  </div>
-                  <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3">
-                    <p className="text-[11px] font-medium text-emerald-700">Tự động khớp</p>
-                    <p className="mt-1 text-xl font-bold text-emerald-700">
-                      {result.autoMarkedStudentIds.length}
-                    </p>
-                    <p className="text-[10px] text-emerald-600">đã lưu PRESENT</p>
-                  </div>
-                  <div className="rounded-xl border border-amber-200 bg-amber-50/60 p-3">
-                    <p className="text-[11px] font-medium text-amber-700">Cần rà soát</p>
-                    <p className="mt-1 text-xl font-bold text-amber-700">
-                      {result.reviewRequiredMatches.length}
-                    </p>
-                    <p className="text-[10px] text-amber-600">nghi ngờ / lạ</p>
-                  </div>
-                </div>
-
-                {/* Section 1: Auto Marked Students */}
-                <div>
-                  <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-emerald-700">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    Đã tự động điểm danh ({result.autoMarkedStudentIds.length})
-                  </h4>
-                  {result.autoMarkedStudentIds.length === 0 ? (
-                    <p className="mt-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
-                      Không có khuôn mặt nào đạt ngưỡng tự động khớp (&ge; 55%).
-                    </p>
-                  ) : (
-                    <div className="mt-2 max-h-36 space-y-1.5 overflow-y-auto pr-1">
-                      {result.autoMarkedStudentIds.map((stuId) => {
-                        const info = studentsMap[stuId];
-                        return (
-                          <div
-                            key={stuId}
-                            className="flex items-center justify-between rounded-xl border border-emerald-100 bg-emerald-50/40 px-3 py-2 text-xs"
-                          >
-                            <div>
-                              <p className="font-medium text-slate-800">
-                                {info?.fullName || `Học viên #${stuId}`}
-                              </p>
-                              {info?.studentCode && (
-                                <p className="font-mono text-[11px] text-slate-500">
-                                  {info.studentCode}
-                                </p>
-                              )}
-                            </div>
-                            <span className="rounded-full bg-emerald-100 px-2 py-0.5 text-[11px] font-semibold text-emerald-700">
-                              Có mặt
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-
-                {/* Section 2: Manual Review Queue */}
-                <div>
-                  <h4 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-amber-700">
-                    <AlertTriangle className="h-3.5 w-3.5" />
-                    Cần giảng viên kiểm tra ({result.reviewRequiredMatches.length})
-                  </h4>
-
-                  {result.reviewRequiredMatches.length === 0 ? (
-                    <p className="mt-2 rounded-xl border border-slate-100 bg-slate-50 px-3 py-2.5 text-xs text-slate-500">
-                      Tất cả khuôn mặt phát hiện đều đã được xử lý tự động.
-                    </p>
-                  ) : (
-                    <div className="mt-2 max-h-52 space-y-2 overflow-y-auto pr-1">
-                      {result.reviewRequiredMatches.map((match) => {
-                        const isUncertain = match.status === 'UNCERTAIN';
-                        const stuId = match.externalStudentId;
-                        const info = stuId ? studentsMap[stuId] : undefined;
-                        const isConfirmed = stuId ? manuallyConfirmedIds[stuId] : false;
-                        const isConfirming = stuId ? confirmingStudentIds[stuId] : false;
-
-                        return (
-                          <div
-                            key={match.faceIndex}
-                            onMouseEnter={() => setHoveredFaceIndex(match.faceIndex)}
-                            onMouseLeave={() => setHoveredFaceIndex(null)}
-                            className={`rounded-xl border p-3 text-xs transition ${
-                              hoveredFaceIndex === match.faceIndex
-                                ? 'border-indigo-400 bg-indigo-50/30'
-                                : isUncertain
-                                ? 'border-amber-200 bg-amber-50/30'
-                                : 'border-rose-200 bg-rose-50/30'
-                            }`}
-                          >
-                            <div className="flex items-start justify-between gap-2">
-                              <div>
-                                <div className="flex items-center gap-1.5">
-                                  {isUncertain ? (
-                                    <span className="inline-flex items-center gap-1 rounded bg-amber-100 px-1.5 py-0.5 text-[10px] font-semibold text-amber-800">
-                                      Nghi ngờ •{' '}
-                                      {match.similarity
-                                        ? `${(match.similarity * 100).toFixed(1)}%`
-                                        : 'N/A'}
-                                    </span>
-                                  ) : (
-                                    <span className="inline-flex items-center gap-1 rounded bg-rose-100 px-1.5 py-0.5 text-[10px] font-semibold text-rose-700">
-                                      <HelpCircle className="h-3 w-3" /> Chưa định danh
-                                    </span>
-                                  )}
-                                  <span className="text-[11px] text-slate-400">
-                                    Khuôn mặt #{match.faceIndex + 1}
-                                  </span>
-                                </div>
-
-                                <p className="mt-1 font-medium text-slate-800">
-                                  {isUncertain
-                                    ? info?.fullName ||
-                                      match.studentCode ||
-                                      `Học viên #${match.externalStudentId}`
-                                    : 'Không khớp với học viên nào trong lớp'}
-                                </p>
-                              </div>
-
-                              {isUncertain && stuId && onManualConfirmStudent && (
-                                <button
-                                  type="button"
-                                  disabled={isConfirmed || isConfirming}
-                                  onClick={() => handleConfirmUncertain(match)}
-                                  className={`shrink-0 rounded-lg px-2.5 py-1.5 text-[11px] font-semibold transition ${
-                                    isConfirmed
-                                      ? 'bg-emerald-100 text-emerald-700'
-                                      : 'bg-amber-600 text-white hover:bg-amber-500 disabled:opacity-50'
-                                  }`}
-                                >
-                                  {isConfirming
-                                    ? 'Đang lưu...'
-                                    : isConfirmed
-                                    ? 'Đã xác nhận'
-                                    : 'Xác nhận có mặt'}
-                                </button>
-                              )}
-                            </div>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
           </div>
         </div>
+      )}
 
-        {/* Footer */}
-        <div className="flex items-center justify-between border-t border-slate-100 bg-slate-50/70 px-6 py-3.5">
-          <p className="text-[11px] text-slate-400">
-            {result?.requestId ? `Trace ID: ${result.requestId}` : 'Ngưỡng khớp tự động: ≥ 55%'}
-          </p>
-          <div className="flex items-center gap-2.5">
-            <button
-              type="button"
-              onClick={onClose}
-              disabled={scanning}
-              className="rounded-xl border border-slate-200 bg-white px-4 py-2 text-xs font-medium text-slate-700 transition hover:bg-slate-50 disabled:opacity-50"
-            >
-              Đóng
-            </button>
-            <button
-              type="button"
-              onClick={handleRecognize}
-              disabled={!imageFile || scanning}
-              className="inline-flex items-center gap-2 rounded-xl bg-indigo-600 px-4 py-2 text-xs font-semibold text-white shadow-xs transition hover:bg-indigo-500 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              {scanning ? (
-                <>
-                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                  Đang quét lớp học...
-                </>
-              ) : (
-                <>
-                  <UserCheck className="h-3.5 w-3.5" />
-                  {result ? 'Quét lại ảnh này' : 'Bắt đầu nhận diện'}
-                </>
-              )}
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
+      <style>{`
+        @keyframes scan {
+          0% { top: 0; opacity: 0; }
+          10% { opacity: 1; }
+          90% { opacity: 1; }
+          100% { top: 100%; opacity: 0; }
+        }
+      `}</style>
+    </Modal>
   );
-};
+}

@@ -9,7 +9,7 @@ spring:
     name: OC01
 
   # ══════════════════════════════════════════════════════════════
-  # AI (ĐÃ SỬA LỖI CÚ PHÁP)
+  # AI
   # ══════════════════════════════════════════════════════════════
   ai:
     google:
@@ -17,22 +17,18 @@ spring:
         api-key: ${GEMINI_API_KEY:dummy-api-key}
         chat:
           options:
-            # ✅ Chọn model 2.5+ đang được hỗ trợ và ổn định
             model: gemini-3.8-flash
-
-            # ✅ Tắt tính năng thinking (giữ nguyên như bạn đã làm)
             include-thoughts: false
-
-            # ✅ Giữ temperature thấp để AI ít bịa đặt
             temperature: 0.2
 
       face-service:
-        base-url: ${FACE_AI_BASE_URL:http://localhost:8001}
+        base-url: ${FACE_AI_BASE_URL:http://127.0.0.1:8001}
         internal-key: ${FACE_AI_INTERNAL_KEY:ecms-secret-key}
-        connect-timeout-ms: ${FACE_AI_CONNECT_TIMEOUT_MS:2000}
-        read-timeout-ms: ${FACE_AI_READ_TIMEOUT_MS:5000}
+        connect-timeout-ms: ${FACE_AI_CONNECT_TIMEOUT_MS:5000}
+        read-timeout-ms: ${FACE_AI_READ_TIMEOUT_MS:15000}
+
   # ══════════════════════════════════════════════════════════════
-  # DATASOURCE — PostgreSQL
+  # DATASOURCE — PostgreSQL (Neon)
   # ══════════════════════════════════════════════════════════════
   datasource:
     url: jdbc:postgresql://ep-still-thunder-b34jmg2d-pooler.c-4.ap-southeast-1.aws.neon.tech:5432/neondb?sslmode=require
@@ -41,30 +37,28 @@ spring:
     driver-class-name: org.postgresql.Driver
 
     hikari:
-      # Pool sizing — dev có thể 10, prod nên ≥ CPU*2 + disk
       maximum-pool-size: ${DB_POOL_MAX:15}
-      minimum-idle: ${DB_POOL_MIN:5}
+      minimum-idle: ${DB_POOL_MIN:2}
       connection-timeout: 30000
-      idle-timeout: 600000
-      max-lifetime: 1800000
-      leak-detection-threshold: 60000      # 🆕 cảnh báo connection leak
+      idle-timeout: 180000               # 3 phút (< 5 phút idle timeout của Neon)
+      max-lifetime: 240000               # 4 phút (< 5 phút idle timeout của Neon)
+      keepalive-time: 120000             # Ping mỗi 2 phút để giữ kết nối sống
+      leak-detection-threshold: 60000
 
-      # 🆕 PostgreSQL tuning — tăng tốc batch insert/update
       data-source-properties:
         cachePrepStmts: true
         prepStmtCacheSize: 250
         prepStmtCacheSqlLimit: 2048
         useServerPrepStmts: true
         rewriteBatchedStatements: true
-        # Tăng throughput khi đọc
         defaultRowFetchSize: 100
 
   # ══════════════════════════════════════════════════════════════
-  # JPA / HIBERNATE — TỐI ƯU
+  # JPA / HIBERNATE
   # ══════════════════════════════════════════════════════════════
   jpa:
-    show-sql: false                        # ⚠️ TẮT — trước là true
-    open-in-view: false                    # ✅ Giữ false
+    show-sql: false
+    open-in-view: false
 
     hibernate:
       ddl-auto: validate
@@ -73,36 +67,29 @@ spring:
 
     properties:
       hibernate:
-        # 🆕 TẮT format SQL — tiết kiệm CPU
         format_sql: false
-
-        # 🆕 BATCH INSERT/UPDATE — tăng tốc 5-10x khi insert nhiều
         jdbc:
           batch_size: 30
           time_zone: Asia/Ho_Chi_Minh
-          # 🆕 Chỉ fetch số row cần thiết
           fetch_size: 100
         order_inserts: true
         order_updates: true
         batch_versioned_data: true
 
-        # 🆕 QUERY PLAN CACHE — cache compiled query
         query:
           plan_cache_max_size: 2048
           plan_parameter_metadata_max_size: 128
-          in_clause_parameter_padding: true      # tăng cache hit cho IN (...)
+          in_clause_parameter_padding: true
 
-        # 🆕 Tắt auto-flush trước query không cần thiết
         flush:
           mode: COMMIT
 
-        # 🆕 Tắt Second Level Cache (nếu không dùng)
         cache:
           use_second_level_cache: false
           use_query_cache: false
 
   # ══════════════════════════════════════════════════════════════
-  # REDIS
+  # REDIS & CACHE
   # ══════════════════════════════════════════════════════════════
   data:
     redis:
@@ -112,17 +99,16 @@ spring:
       timeout: 3000ms
       lettuce:
         pool:
-          max-active: 16              # 🆕 tăng từ 8 → 16
+          max-active: 16
           max-idle: 8
           min-idle: 2
-          max-wait: 2000ms            # 🆕 timeout khi hết connection
+          max-wait: 2000ms
 
-  # 🆕 CACHE MANAGER — bật cache annotation @Cacheable
   cache:
     type: redis
     redis:
-      time-to-live: 300000            # 5 phút mặc định
-      cache-null-values: false        # không cache null (tránh stale)
+      time-to-live: 300000
+      cache-null-values: false
       key-prefix: 'ecms:cache:'
       use-key-prefix: true
       enable-statistics: false
@@ -144,14 +130,6 @@ spring:
 
   # ══════════════════════════════════════════════════════════════
   # MAIL
-  # Mặc định: Gmail SMTP. Khi demo có thể trỏ sang email sandbox
-  # (Mailtrap / Ethereal) chỉ bằng biến môi trường, không sửa code:
-  #   Mailtrap:  MAIL_HOST=sandbox.smtp.mailtrap.io  MAIL_PORT=2525
-  #              MAIL_USERNAME=<user>  MAIL_PASSWORD=<pass>
-  #   Ethereal:  MAIL_HOST=smtp.ethereal.email      MAIL_PORT=587
-  #              MAIL_USERNAME=<user>  MAIL_PASSWORD=<pass>
-  #   Mailpit:   MAIL_HOST=localhost  MAIL_PORT=1025
-  #              MAIL_SMTP_AUTH=false  MAIL_SMTP_STARTTLS=false
   # ══════════════════════════════════════════════════════════════
   mail:
     host: ${MAIL_HOST:smtp.gmail.com}
@@ -170,33 +148,27 @@ spring:
           writetimeout: 5000
 
   # ══════════════════════════════════════════════════════════════
-  # FILE UPLOAD
+  # FILE UPLOAD & STATIC RESOURCES
   # ══════════════════════════════════════════════════════════════
   servlet:
     multipart:
       max-file-size: 200MB
       max-request-size: 200MB
-      # 🆕 Ghi file trực tiếp ra disk (không buffer RAM)
       file-size-threshold: 512KB
 
-  # ══════════════════════════════════════════════════════════════
-  # STATIC RESOURCES
-  # ══════════════════════════════════════════════════════════════
   web:
     resources:
       static-locations: classpath:/static/,file:uploads/
-      # 🆕 Cache static resource 1 giờ
       cache:
         period: 3600
 
 # ══════════════════════════════════════════════════════════════════
-# SERVER — TỐI ƯU
+# SERVER
 # ══════════════════════════════════════════════════════════════════
 server:
-  port: ${PORT:8080} # 🔥 ĐÃ SỬA: Đổi SERVER_PORT thành PORT để Render nhận diện
+  port: ${PORT:8080}
   address: 0.0.0.0
 
-  # 🆕 GZIP COMPRESSION — giảm 70-85% payload JSON
   compression:
     enabled: true
     mime-types:
@@ -209,23 +181,20 @@ server:
       - application/javascript
     min-response-size: 1024
 
-  # 🆕 TOMCAT THREAD POOL
   tomcat:
     threads:
-      max: 200                    # default 200
-      min-spare: 20               # tăng từ 10
+      max: 200
+      min-spare: 20
     max-connections: 10000
     accept-count: 200
     connection-timeout: 20000
-    # 🆕 Tắt log access (production only, dev giữ bật)
     accesslog:
       enabled: false
 
-  # Error details
   error:
     include-message: always
     include-binding-errors: always
-    include-stacktrace: on_param    # 🆕 chỉ khi có ?trace=true
+    include-stacktrace: on_param
 
 # ══════════════════════════════════════════════════════════════════
 # SWAGGER / OPENAPI
@@ -236,13 +205,11 @@ springdoc:
     operations-sorter: method
     tags-sorter: alpha
     try-it-out-enabled: true
-    # 🆕 Cache swagger resources
     disable-swagger-default-url: true
+    enabled: true
   api-docs:
     path: /v3/api-docs
-  # 🆕 Tắt springdoc ở production
-  api-docs.enabled: true
-  swagger-ui.enabled: true
+    enabled: true
 
 # ══════════════════════════════════════════════════════════════════
 # JWT
@@ -260,18 +227,13 @@ app:
     dir: ${UPLOAD_DIR:uploads/}
     max-size: ${UPLOAD_MAX_SIZE:10485760}
 
-  # ══════════════════════════════════════════════════════════════
-  # ĐIỂM DANH KHÓA OFFLINE
-  # ══════════════════════════════════════════════════════════════
   attendance:
-    # Tỉ lệ vắng tối đa (%) để được xét hoàn thành khóa OFFLINE.
     max-absence-percent: ${ATTENDANCE_MAX_ABSENCE_PERCENT:25}
 
   mail:
-    # Địa chỉ hiển thị ở người gửi. Sandbox (Mailtrap/Ethereal) chấp nhận mọi địa chỉ,
-    # nên khi demo vẫn có thể hiển thị "ECMS <noreply@ecms.vn>".
     from: "${MAIL_FROM:${MAIL_USERNAME:noreply@ecms.vn}}"
     from-name: ${MAIL_FROM_NAME:ECMS}
+
   password:
     min-length: ${PASSWORD_MIN_LENGTH:6}
     max-length: ${PASSWORD_MAX_LENGTH:128}
@@ -284,12 +246,10 @@ app:
     success-redirect: ${OAUTH2_SUCCESS_REDIRECT:http://localhost:5173/oauth2/redirect}
     failure-redirect: ${OAUTH2_FAILURE_REDIRECT:http://localhost:5173/login?error=oauth2}
 
-  # WebSocket — Chat & Notification realtime
   websocket:
     allowed-origins: ${WS_ALLOWED_ORIGINS:http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173}
     enabled: ${WS_ENABLED:true}
 
-  # 🔥 ĐÃ SỬA: Thêm domain Vercel vào danh sách CORS
   cors:
     allowed-origins:
       - ${CORS_FE_ADMIN_LOCAL:http://localhost:5173}
@@ -298,34 +258,26 @@ app:
       - ${CORS_FE_PUBLIC_LOCAL:http://localhost:3000}
 
 # ══════════════════════════════════════════════════════════════════
-# LOGGING — TỐI ƯU (giảm 90% log volume)
+# LOGGING
 # ══════════════════════════════════════════════════════════════════
 logging:
   charset:
     console: UTF-8
   level:
     root: INFO
-    # 🆕 App — chỉ INFO, không DEBUG
     com.ecms_web_application.OC01: INFO
-    # 🆕 Hibernate — tắt hết
     org.hibernate: WARN
     org.hibernate.SQL: WARN
     org.hibernate.orm.jdbc.bind: WARN
     org.hibernate.orm.jdbc.extract: WARN
-    # Ẩn SQL Warning của JDBC nhưng vẫn giữ lại lỗi Hibernate
     org.hibernate.engine.jdbc.spi.SqlExceptionHelper: ERROR
-    # 🆕 Spring
     org.springframework: WARN
     org.springframework.security: WARN
-    # Đã dùng DaoAuthenticationProvider chủ động → tắt cảnh báo trùng UserDetailsService
     org.springframework.security.config.annotation.authentication.configuration.InitializeUserDetailsBeanManagerConfigurer: ERROR
     org.springframework.web: INFO
     org.springframework.transaction: WARN
-    # 🆕 Cache
     org.springframework.cache: INFO
-    # 🆕 Datasource
     com.zaxxer.hikari: WARN
-
 
 # ══════════════════════════════════════════════════════════════════
 # COOKIE
@@ -335,14 +287,14 @@ cookie:
   refresh-token-name: refresh_token
   domain: ${COOKIE_DOMAIN:}
   path: /
-  secure: ${COOKIE_SECURE:false}       # 🔥 Mặc định false cho localhost HTTP, set true khi chạy HTTPS production
+  secure: ${COOKIE_SECURE:false}
   http-only: true
-  same-site: ${COOKIE_SAME_SITE:Lax}   # 🔥 Mặc định Lax cho localhost, set None khi chạy Cross-site production
+  same-site: ${COOKIE_SAME_SITE:Lax}
   access-token-max-age: 900
   refresh-token-max-age: 2592000
 
 # ══════════════════════════════════════════════════════════════════
-# 🆕 MANAGEMENT — Actuator (optional, để monitor)
+# MANAGEMENT — Actuator
 # ══════════════════════════════════════════════════════════════════
 management:
   endpoints:
@@ -354,11 +306,12 @@ management:
       show-details: when_authorized
   metrics:
     enable:
-      hikaricp: true          # đo connection pool
+      hikaricp: true
       jvm: true
       http: true
+
 # ══════════════════════════════════════════════════════════════════
-# NOTIFICATION — Chat & Notification
+# NOTIFICATION
 # ══════════════════════════════════════════════════════════════════
 notification:
   cleanup:
