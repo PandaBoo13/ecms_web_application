@@ -487,3 +487,36 @@ export interface QuizSubmitRequest {
   attemptId: number;
   answers: string;
 }
+
+export type CourseConflictType = 'TEACHER' | 'ROOM' | string;
+
+export interface CourseConflictDetail {
+  conflictingCourseId: number;
+  conflictingCourseTitle: string;
+  conflictingCourseStatus?: string | null;
+
+  startDate?: string | null;
+  endDate?: string | null;
+  scheduleDays?: number[] | null;
+  sessionStartTime?: string | null;
+  sessionEndTime?: string | null;
+
+  conflictTypes: CourseConflictType[];
+
+  conflictingTeacherId?: number | null;
+  conflictingTeacherName?: string | null;
+  conflictingRoomId?: number | null;
+  conflictingRoomName?: string | null;
+
+  // Có ở tầng session-level (nếu BE trả)
+  conflictingSessionId?: number | null;
+  conflictingSessionNumber?: number | null;
+  conflictingSessionStart?: string | null;
+  conflictingSessionEnd?: string | null;
+}
+
+export interface CourseConflictPreviewResponse {
+  hasConflicts: boolean;
+  conflictCount: number;
+  conflicts: CourseConflictDetail[];
+}

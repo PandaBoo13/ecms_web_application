@@ -178,4 +178,12 @@ public class CourseController {
         courseService.hardDelete(id);
         return ResponseEntity.ok(new RequestResponse("Xóa cứng khóa học thành công"));
     }
+    @GetMapping("/{id}/conflict-preview")
+    public ResponseEntity<RequestResponse> previewConflicts(@PathVariable Long id) {
+        return ResponseEntity.ok(new RequestResponse(
+                courseService.previewConflictsForCourse(id),
+                "Kiểm tra xung đột lịch"
+        ));
+    }
+
 }

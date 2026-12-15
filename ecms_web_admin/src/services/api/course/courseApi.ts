@@ -10,6 +10,7 @@ import type {
   CourseOfflineInfoRequest,
   CourseReviewRequest,
   CourseCopyRequest,
+   CourseConflictPreviewResponse,
 } from '../../types/course/course';
 export const courseApi = {
   search: async (params: Record<string, unknown>): Promise<PageResponse<CourseResponse>> => {
@@ -114,4 +115,11 @@ export const courseApi = {
   // ❌ ĐÃ XOÁ: getCourseProgressStats — endpoint không tồn tại trên BE.
   // Nếu cần stats tiến độ, dùng GET /api/enrollments/summary
   // hoặc liên hệ BE để thêm endpoint mới.
+
+    previewConflicts: async (id: number): Promise<CourseConflictPreviewResponse> => {
+    const { data } = await api.get<RequestResponse<CourseConflictPreviewResponse>>(
+      API_ENDPOINT.COURSE_CONFLICT_PREVIEW(id),
+    );
+    return data.data;
+  },
 };

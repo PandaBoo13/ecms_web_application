@@ -16,6 +16,7 @@ export const API_ENDPOINT = {
   // ══════════════════════════════════════════════════════════════
  // ══════════════════════════════════════════════════════════════
   COURSES: '/api/courses',
+COURSE_CONFLICT_PREVIEW: (id: number) => `/api/courses/${id}/conflict-preview`,
   COURSE_DETAIL: (id: number) => `/api/courses/${id}`,
   COURSE_OFFLINE_INFO: (id: number) => `/api/courses/${id}/offline-info`,
   COURSE_SUBMIT_REVIEW: (id: number) => `/api/courses/${id}/submit-review`,

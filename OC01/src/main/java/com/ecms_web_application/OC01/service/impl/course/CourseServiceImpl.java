@@ -213,13 +213,19 @@ public class CourseServiceImpl implements CourseService {
     }
 
     // ============================================================
-    // UPDATE (nội dung — chỉ DRAFT)
-    // ============================================================
+// UPDATE (nội dung — DRAFT; hoặc chỉ field lịch — PLANNED)
+// ============================================================
     @Override
     @Transactional
     public CourseResponse update(Long id, CourseUpdateRequest request) {
         courseValidator.validateForUpdate(request);
         Course c = getCourseOrThrow(id);
+
+        // ⚡ PLANNED: chỉ cho phép đổi field lịch (totalSessionsExpected, roomId)
+        if (c.getStatus() == CourseStatus.PLANNED) {
+            return updateScheduleFieldsInPlanned(c, request);
+        }
+
         assertCanEditContent(c);
 
         if (StringUtils.hasText(request.getTitle())) {
@@ -274,9 +280,59 @@ public class CourseServiceImpl implements CourseService {
         return mapper.toCourseResponse(saved);
     }
 
+    /**
+     * Xử lý trường hợp khóa đang PLANNED — chỉ cho phép cập nhật các field liên quan lịch:
+     * - totalSessionsExpected (số buổi dự kiến)
+     * - roomId (phòng học chính)
+     * Nếu request cố gắng đổi bất kỳ field nội dung nào → báo 409.
+     */
+    private CourseResponse updateScheduleFieldsInPlanned(Course c, CourseUpdateRequest request) {
+        Long id = c.getId();
+
+        boolean contentChanged =
+                (StringUtils.hasText(request.getTitle()) && !request.getTitle().trim().equals(c.getTitle())) ||
+                        (request.getShortDescription() != null && !Objects.equals(request.getShortDescription(), c.getShortDescription())) ||
+                        (request.getDescription() != null && !Objects.equals(request.getDescription(), c.getDescription())) ||
+                        (request.getThumbnailUrl() != null && !Objects.equals(request.getThumbnailUrl(), c.getThumbnailUrl())) ||
+                        (request.getOutcomes() != null && !Objects.equals(request.getOutcomes(), c.getOutcomes())) ||
+                        (request.getPrice() != null && request.getPrice().compareTo(c.getPrice()) != 0) ||
+                        (request.getOldPrice() != null && !Objects.equals(request.getOldPrice(), c.getOldPrice())) ||
+                        (request.getIsFree() != null && !Objects.equals(request.getIsFree(), c.getIsFree())) ||
+                        (request.getLearningMode() != null && !Objects.equals(request.getLearningMode(), c.getLearningMode())) ||
+                        (request.getAllowedRoomIds() != null && !Objects.equals(request.getAllowedRoomIds(), c.getAllowedRoomIds())) ||
+                        (request.getCategoryId() != null && (c.getCategory() == null || !request.getCategoryId().equals(c.getCategory().getId()))) ||
+                        (request.getCertificateTypeId() != null && !Objects.equals(request.getCertificateTypeId(), c.getCertificateTypeId())) ||
+                        (request.getCertificateConfig() != null && !Objects.equals(request.getCertificateConfig(), c.getCertificateConfig()));
+
+        if (contentChanged) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Khóa đã duyệt nội dung — không thể sửa nội dung. " +
+                            "Chỉ có thể cập nhật thông tin lịch (số buổi dự kiến, phòng học). " +
+                            "Nếu cần sửa nội dung, hãy tạo bản nháp mới từ chức năng Nhân bản.");
+        }
+
+        // Chỉ cập nhật field lịch
+        if (request.getTotalSessionsExpected() != null) {
+            if (request.getTotalSessionsExpected() <= 0) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST, "total_sessions_expected phải > 0");
+            }
+            c.setTotalSessionsExpected(request.getTotalSessionsExpected());
+        }
+        if (request.getRoomId() != null) {
+            c.setRoom(roomRepository.findById(request.getRoomId())
+                    .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Phòng không tồn tại")));
+        }
+
+        Course saved = courseRepository.save(c);
+        auditLogService.log("UPDATE_SCHEDULE", "COURSE", id, "Cập nhật thông tin lịch (PLANNED)");
+        log.info("[Course] updateScheduleFieldsInPlanned courseId={}, totalSessionsExpected={}",
+                id, saved.getTotalSessionsExpected());
+        return mapper.toCourseResponse(saved);
+    }
+
     // ============================================================
-    // UPDATE OFFLINE INFO (cấu hình lịch — DRAFT hoặc PLANNED)
-    // ============================================================
+// UPDATE OFFLINE INFO (cấu hình lịch — DRAFT hoặc PLANNED)
+// ============================================================
     @Override
     @Transactional
     public CourseResponse updateOfflineInfo(Long id, CourseOfflineInfoRequest request) {
@@ -284,8 +340,17 @@ public class CourseServiceImpl implements CourseService {
         Course c = getCourseOrThrow(id);
         assertCanEditOfflineInfo(c);
 
+        // ===== SNAPSHOT giá trị cũ để phát hiện thay đổi =====
         Long oldTeacherId = c.getTeacher() != null ? c.getTeacher().getId() : null;
+        Long oldRoomId = c.getRoom() != null ? c.getRoom().getId() : null;
+        Object oldScheduleDays = c.getScheduleDays() != null ? new HashSet<>(c.getScheduleDays()) : null;
+        LocalTime oldSessionStartTime = c.getSessionStartTime();
+        LocalTime oldSessionEndTime = c.getSessionEndTime();
+        LocalDate oldStartDate = c.getStartDate();
+        LocalDate oldEndDate = c.getEndDate();
+        Integer oldTotalSessions = c.getTotalSessionsExpected();
 
+        // ===== Validate (giữ nguyên) =====
         LocalDate startDate = request.getStartDate() != null ? request.getStartDate() : c.getStartDate();
         LocalDate endDate = request.getEndDate() != null ? request.getEndDate() : c.getEndDate();
         Integer minStudents = request.getMinStudents() != null ? request.getMinStudents() : c.getMinStudents();
@@ -303,6 +368,7 @@ public class CourseServiceImpl implements CourseService {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "session_start_time phải < session_end_time");
         }
 
+        // ===== Cập nhật course fields (giữ nguyên) =====
         if (request.getMinStudents() != null) c.setMinStudents(request.getMinStudents());
         if (request.getMaxStudents() != null) c.setMaxStudents(request.getMaxStudents());
         if (request.getStartDate() != null) c.setStartDate(request.getStartDate());
@@ -310,7 +376,12 @@ public class CourseServiceImpl implements CourseService {
         if (request.getScheduleDays() != null) c.setScheduleDays(request.getScheduleDays());
         if (request.getSessionStartTime() != null) c.setSessionStartTime(request.getSessionStartTime());
         if (request.getSessionEndTime() != null) c.setSessionEndTime(request.getSessionEndTime());
-
+        if (request.getTotalSessionsExpected() != null) {
+            if (request.getTotalSessionsExpected() <= 0) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST, "total_sessions_expected phải > 0");
+            }
+            c.setTotalSessionsExpected(request.getTotalSessionsExpected());
+        }
         c.setCourseType(CourseType.OFFLINE);
         c.setProgressType(ProgressType.SESSION_BASED);
         if (c.getLearningMode() == null) c.setLearningMode("SEQUENTIAL");
@@ -327,8 +398,77 @@ public class CourseServiceImpl implements CourseService {
         Course saved = courseRepository.save(c);
         auditLogService.log("UPDATE_OFFLINE", "COURSE", id, "Cập nhật cấu hình OFFLINE");
 
-        // Thông báo nếu giảng viên chính thay đổi trong cấu hình OFFLINE
+        // ==========================================================
+        // 🔽 BỔ SUNG: ĐỒNG BỘ XUỐNG SESSION (để lịch thực sự có hiệu lực)
+        // ==========================================================
         Long newTeacherId = saved.getTeacher() != null ? saved.getTeacher().getId() : null;
+        Long newRoomId = saved.getRoom() != null ? saved.getRoom().getId() : null;
+
+        // (1) Đồng bộ giảng viên chính xuống tất cả session
+        if (!Objects.equals(oldTeacherId, newTeacherId) && newTeacherId != null) {
+            sessionService.changeCourseMainTeacher(id, newTeacherId);
+            log.info("[Course] updateOfflineInfo courseId={}: đồng bộ teacher {} → session", id, newTeacherId);
+        }
+
+        // (2) Đồng bộ phòng học xuống các session chưa CANCELLED
+        //     Chỉ ghi đè nếu session chưa có room riêng hoặc room hiện tại = old room
+        if (!Objects.equals(oldRoomId, newRoomId) && saved.getRoom() != null) {
+            List<com.ecms_web_application.OC01.entity.course.Session> sessions =
+                    sessionRepository.findByCourse_IdOrderBySessionNumberAsc(id);
+            int updated = 0;
+            for (var s : sessions) {
+                if (s.getStatus() == SessionStatus.CANCELLED) continue;
+                Long currentRoomId = s.getRoom() != null ? s.getRoom().getId() : null;
+                if (currentRoomId == null || Objects.equals(currentRoomId, oldRoomId)) {
+                    s.setRoom(saved.getRoom());
+                    sessionRepository.save(s);
+                    updated++;
+                }
+            }
+            log.info("[Course] updateOfflineInfo courseId={}: đồng bộ room {} xuống {} session", id, newRoomId, updated);
+        }
+
+        // (3) Xử lý khi thông tin lịch (schedule) thay đổi
+        Object newScheduleDays = c.getScheduleDays() != null ? new HashSet<>(c.getScheduleDays()) : null;
+        boolean scheduleChanged =
+                !Objects.equals(oldScheduleDays, newScheduleDays)
+                        || !Objects.equals(oldSessionStartTime, c.getSessionStartTime())
+                        || !Objects.equals(oldSessionEndTime, c.getSessionEndTime())
+                        || !Objects.equals(oldStartDate, c.getStartDate())
+                        || !Objects.equals(oldEndDate, c.getEndDate())
+                        || !Objects.equals(oldTotalSessions, c.getTotalSessionsExpected());
+
+        if (scheduleChanged) {
+            List<com.ecms_web_application.OC01.entity.course.Session> sessions =
+                    sessionRepository.findByCourse_IdOrderBySessionNumberAsc(id);
+
+            // Không cho đổi lịch khi đã có buổi đã chốt
+            boolean hasScheduled = sessions.stream()
+                    .anyMatch(s -> s.getStatus() == SessionStatus.SCHEDULED);
+            if (hasScheduled) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Không thể đổi lịch học khi đã có buổi ở trạng thái SCHEDULED. " +
+                                "Vui lòng hủy hoặc xử lý các buổi đã chốt trước khi đổi lịch.");
+            }
+
+            // Xóa các session DRAFT để chuẩn bị generate lại lịch mới
+            List<com.ecms_web_application.OC01.entity.course.Session> draftSessions = sessions.stream()
+                    .filter(s -> s.getStatus() == SessionStatus.DRAFT)
+                    .toList();
+            if (!draftSessions.isEmpty()) {
+                try {
+                    sessionRepository.deleteAll(draftSessions);
+                    log.info("[Course] updateOfflineInfo courseId={}: đã xóa {} session DRAFT do thay đổi lịch. "
+                                    + "Cần gọi API generate-sessions để tạo lại lịch mới.",
+                            id, draftSessions.size());
+                } catch (Exception ex) {
+                    throw new ErrorHandler(HttpStatus.CONFLICT,
+                            "Không thể xóa session DRAFT cũ do thay đổi lịch. Chi tiết: " + ex.getMessage());
+                }
+            }
+        }
+
+        // ===== Thông báo cho giảng viên mới (giữ nguyên) =====
         if (newTeacherId != null && !Objects.equals(oldTeacherId, newTeacherId)) {
             notifyAccounts(
                     List.of(newTeacherId),
@@ -627,6 +767,18 @@ public class CourseServiceImpl implements CourseService {
         }
 
         return mapper.toCourseResponse(saved);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public CourseConflictPreviewResponse previewConflictsForCourse(Long courseId) {
+        Course c = getCourseOrThrow(courseId);
+        List<CourseConflictDetail> conflicts = courseConflictService.checkCourseConflict(c);
+        return CourseConflictPreviewResponse.builder()
+                .hasConflicts(!conflicts.isEmpty())
+                .conflictCount(conflicts.size())
+                .conflicts(conflicts)
+                .build();
     }
 
     // ============================================================
@@ -1091,4 +1243,6 @@ public class CourseServiceImpl implements CourseService {
                     .build();
         }).toList();
     }
+
+
 }
