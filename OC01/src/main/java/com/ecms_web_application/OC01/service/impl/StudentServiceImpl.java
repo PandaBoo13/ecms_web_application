@@ -1086,7 +1086,6 @@ public class StudentServiceImpl implements StudentService {
      * Quét định kỳ mỗi 1 giờ và gửi thông báo cho Giảng viên / TVV phụ trách (1 lần/ngày/học viên).
      */
     @Scheduled(fixedRate = 3_600_000, initialDelay = 120_000)
-    @Transactional(readOnly = true)
     public void alertAttendanceRiskStudents() {
         LocalDate today = LocalDate.now();
         List<Student> activeStudents = studentRepository.findAll().stream()
