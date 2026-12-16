@@ -80,4 +80,34 @@ public interface AccountRepository extends IRepository<Account, Long> {
                         @Param("isActive") Boolean isActive,
                         @Param("search") String search,
                         Pageable pageable);
+
+        /**
+         * Tìm tài khoản đang hoạt động để mời vào chat / mở private chat.
+         * Tìm theo fullName (user_profile), email, phone.
+         *
+         * ⚠️ Service PHẢI truyền chuỗi "" (không được null) cho :kw
+         *    để tránh lỗi PostgreSQL lower(bytea).
+         */
+        @Query(value = "SELECT a FROM Account a " +
+                "LEFT JOIN FETCH a.role r " +
+                "LEFT JOIN FETCH a.userProfile up " +
+                "WHERE a.deletedAt IS NULL " +
+                "  AND a.isActive = true " +
+                "  AND a.isLocked = false " +
+                "  AND (:kw = '' " +
+                "       OR LOWER(a.email) LIKE LOWER(CONCAT('%', :kw, '%')) " +
+                "       OR LOWER(COALESCE(up.fullName, '')) LIKE LOWER(CONCAT('%', :kw, '%')) " +
+                "       OR LOWER(COALESCE(up.phone, ''))    LIKE LOWER(CONCAT('%', :kw, '%'))) " +
+                "ORDER BY a.createdAt DESC",
+                countQuery = "SELECT COUNT(a) FROM Account a " +
+                        "LEFT JOIN a.role r " +
+                        "LEFT JOIN a.userProfile up " +
+                        "WHERE a.deletedAt IS NULL " +
+                        "  AND a.isActive = true " +
+                        "  AND a.isLocked = false " +
+                        "  AND (:kw = '' " +
+                        "       OR LOWER(a.email) LIKE LOWER(CONCAT('%', :kw, '%')) " +
+                        "       OR LOWER(COALESCE(up.fullName, '')) LIKE LOWER(CONCAT('%', :kw, '%')) " +
+                        "       OR LOWER(COALESCE(up.phone, ''))    LIKE LOWER(CONCAT('%', :kw, '%')))")
+        Page<Account> searchForChat(@Param("kw") String kw, Pageable pageable);
 }

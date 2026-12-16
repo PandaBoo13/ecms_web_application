@@ -1,4 +1,4 @@
-package com.ecms_web_application.OC01.entity;
+package com.ecms_web_application.OC01.entity.chat;
 
 import jakarta.persistence.*;
 import lombok.Getter;
@@ -16,8 +16,9 @@ public class ChatMessageAttachment {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "message_id", nullable = false)
-    private Long messageId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "message_id", nullable = false)
+    private ChatMessage message;
 
     @Column(name = "file_url", nullable = false, length = 500)
     private String fileUrl;

@@ -9,22 +9,30 @@ import {
   FaReply,
   FaTrash,
 } from 'react-icons/fa';
-import type { MessageResponse } from '@/services/types/chat';
+import type { ChatMessageResponse } from '@/services/types/chat';
 import { formatClock } from './chatHelpers';
 
 interface Props {
-  message: MessageResponse;
+  message: ChatMessageResponse;
   isMine: boolean;
   showSender?: boolean;
   /** Cho phép sửa (chỉ tin của mình, chưa bị xoá, còn quyền gửi) */
   canEdit?: boolean;
-  /** Cho phép xoá (tin của mình, hoặc MODERATOR+ xoá tin người khác) */
+  /** Cho phép xoá (tin của mình, hoặc ADMIN/OWNER xoá tin người khác) */
   canDelete?: boolean;
   /** Số người khác đã đọc tới tin này */
   readBy?: number;
-  onReply?: (message: MessageResponse) => void;
+  onReply?: (message: ChatMessageResponse) => void;
   onEdit?: (id: number, content: string) => void;
   onDelete?: (id: number) => void;
+}
+
+interface NormalizedAttachment {
+  key: string | number;
+  fileUrl: string;
+  fileName?: string | null;
+  fileSize?: number | null;
+  mimeType?: string | null;
 }
 
 const formatFileSize = (bytes?: number | null) => {
@@ -32,6 +40,31 @@ const formatFileSize = (bytes?: number | null) => {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+};
+
+const getAttachments = (msg: ChatMessageResponse): NormalizedAttachment[] => {
+  if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
+    return msg.attachments
+      .filter((a) => Boolean(a?.fileUrl))
+      .map((a, idx) => ({
+        key: a.id ?? idx,
+        fileUrl: a.fileUrl,
+        fileName: a.fileName,
+        fileSize: a.fileSize,
+        mimeType: a.mimeType,
+      }));
+  }
+  if (msg.fileUrl) {
+    return [
+      {
+        key: 'legacy',
+        fileUrl: msg.fileUrl,
+        fileName: msg.fileName,
+        fileSize: msg.fileSize,
+      },
+    ];
+  }
+  return [];
 };
 
 const MessageBubble = ({
@@ -53,7 +86,9 @@ const MessageBubble = ({
     return (
       <div className="flex w-full justify-center">
         <div className="rounded-full bg-slate-200/70 px-3 py-1">
-          <div className="text-center text-[11px] italic text-slate-500">{message.content}</div>
+          <div className="text-center text-[11px] italic text-slate-500">
+            {message.content}
+          </div>
         </div>
       </div>
     );
@@ -71,77 +106,147 @@ const MessageBubble = ({
     ? 'bg-brand text-white rounded-2xl rounded-br-[5px]'
     : 'border border-slate-200/80 bg-white text-slate-700 rounded-2xl rounded-bl-[5px]';
 
+  const senderDisplay =
+    message.sender?.fullName ||
+    message.sender?.email ||
+    (message.sender?.accountId != null
+      ? `User #${message.sender.accountId}`
+      : 'Người dùng');
+
   const renderContent = () => {
     if (message.isDeleted) {
       return <em className="text-[11.5px] opacity-70">Tin nhắn đã bị xoá</em>;
     }
 
+    const items = getAttachments(message);
+
     switch (message.messageType) {
       case 'IMAGE':
         return (
-          <div className="max-w-[200px]">
-            {message.fileUrl && (
-              <img
-                src={message.fileUrl}
-                alt={message.fileName || 'Ảnh'}
-                className="block w-full cursor-pointer rounded-[9px] hover:opacity-95"
-                onClick={() => window.open(message.fileUrl!, '_blank')}
-              />
+          <div className="max-w-[220px]">
+            {items.length > 0 && (
+              <div
+                className={
+                  items.length > 1 ? 'grid grid-cols-2 gap-1' : 'block'
+                }
+              >
+                {items.map((att) => (
+                  <img
+                    key={att.key}
+                    src={att.fileUrl}
+                    alt={att.fileName || 'Ảnh'}
+                    className={`block w-full cursor-pointer rounded-[9px] object-cover hover:opacity-95 ${
+                      items.length > 1 ? 'h-24' : ''
+                    }`}
+                    onClick={() =>
+                      window.open(att.fileUrl, '_blank', 'noopener,noreferrer')
+                    }
+                  />
+                ))}
+              </div>
             )}
-            {message.content && <div className="mt-1 text-[13px]">{message.content}</div>}
+            {message.content && (
+              <div className="mt-1 whitespace-pre-wrap break-words text-[13px]">
+                {message.content}
+              </div>
+            )}
           </div>
         );
+
       case 'FILE':
         return (
-          <a
-            href={message.fileUrl || '#'}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={`flex min-w-[168px] items-center gap-2 rounded-[9px] p-1.5 ${
-              isMine ? 'bg-white/20' : 'bg-slate-50'
-            }`}
-          >
-            <span
-              className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] ${
-                isMine ? 'bg-white/25 text-white' : 'bg-white text-brand-700'
-              }`}
-            >
-              <FaFile size={13} />
-            </span>
-            <span className="min-w-0 flex-1">
-              <span className="block truncate text-[11.5px] font-semibold leading-4">
-                {message.fileName || 'Tài liệu'}
-              </span>
-              <span className="block text-[10px] leading-[13px] opacity-75">
-                {formatFileSize(message.fileSize)}
-              </span>
-            </span>
-            <FaDownload size={11} className="shrink-0 opacity-60" />
-          </a>
+          <div className="flex flex-col gap-1.5">
+            {items.map((att) => (
+              <a
+                key={att.key}
+                href={att.fileUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className={`flex min-w-[168px] items-center gap-2 rounded-[9px] p-1.5 ${
+                  isMine ? 'bg-white/20' : 'bg-slate-50'
+                }`}
+              >
+                <span
+                  className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] ${
+                    isMine ? 'bg-white/25 text-white' : 'bg-white text-brand-700'
+                  }`}
+                >
+                  <FaFile size={13} />
+                </span>
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-[11.5px] font-semibold leading-4">
+                    {att.fileName || 'Tài liệu'}
+                  </span>
+                  {att.fileSize ? (
+                    <span className="block text-[10px] leading-[13px] opacity-75">
+                      {formatFileSize(att.fileSize)}
+                    </span>
+                  ) : null}
+                </span>
+                <FaDownload size={11} className="shrink-0 opacity-60" />
+              </a>
+            ))}
+            {message.content && (
+              <div className="whitespace-pre-wrap break-words text-[13px]">
+                {message.content}
+              </div>
+            )}
+          </div>
         );
+
       case 'VIDEO':
         return (
-          <div className="max-w-[200px]">
-            <video src={message.fileUrl || undefined} controls className="w-full rounded-[9px]">
-              Trình duyệt không hỗ trợ video
-            </video>
-            {message.content && <div className="mt-1 text-[13px]">{message.content}</div>}
+          <div className="flex max-w-[220px] flex-col gap-1.5">
+            {items.map((att) => (
+              <video
+                key={att.key}
+                src={att.fileUrl}
+                controls
+                className="w-full rounded-[9px]"
+              >
+                Trình duyệt không hỗ trợ video
+              </video>
+            ))}
+            {message.content && (
+              <div className="whitespace-pre-wrap break-words text-[13px]">
+                {message.content}
+              </div>
+            )}
           </div>
         );
+
       case 'AUDIO':
         return (
-          <div className="min-w-[180px]">
-            <audio src={message.fileUrl || undefined} controls className="w-full" />
-            {message.content && <div className="mt-1 text-[13px]">{message.content}</div>}
+          <div className="flex min-w-[180px] flex-col gap-1.5">
+            {items.map((att) => (
+              <audio
+                key={att.key}
+                src={att.fileUrl}
+                controls
+                className="w-full"
+              />
+            ))}
+            {message.content && (
+              <div className="whitespace-pre-wrap break-words text-[13px]">
+                {message.content}
+              </div>
+            )}
           </div>
         );
+
       default:
-        return <div className="whitespace-pre-wrap break-words">{message.content}</div>;
+        return (
+          <div className="whitespace-pre-wrap break-words">
+            {message.content}
+          </div>
+        );
     }
   };
 
   const actionsVisible = showActions && !isEditing && !message.isDeleted;
-  const hasActions = Boolean(onReply || (canEdit && onEdit) || (canDelete && onDelete));
+  const hasActions = Boolean(
+    onReply || (canEdit && onEdit) || (canDelete && onDelete),
+  );
 
   return (
     <div
@@ -152,9 +257,11 @@ const MessageBubble = ({
       <div className="relative min-w-0 max-w-[72%]">
         {!isMine && showSender && (
           <div className="mb-0.5 ml-2 flex items-center gap-1 text-[10.5px] font-semibold leading-[13px] text-slate-400">
-            <span className="truncate">{message.senderName || `User #${message.senderId}`}</span>
+            <span className="truncate">{senderDisplay}</span>
             {message.isEdited && (
-              <span className="shrink-0 text-[9.5px] font-normal text-slate-300">(đã sửa)</span>
+              <span className="shrink-0 text-[9.5px] font-normal text-slate-300">
+                (đã sửa)
+              </span>
             )}
           </div>
         )}
@@ -168,11 +275,9 @@ const MessageBubble = ({
                   : 'border-brand bg-slate-50 text-slate-500'
               }`}
             >
-              <b className="block text-[10px] font-bold">
-                {message.replyToSenderName || 'Ai đó'}
-              </b>
+              <b className="block text-[10px] font-bold">Trả lời tin nhắn</b>
               <em className="block truncate not-italic">
-                {message.replyToContent || '(tin nhắn không còn)'}
+                {message.replyToPreview || '(tin nhắn không còn)'}
               </em>
             </span>
           )}
@@ -219,7 +324,9 @@ const MessageBubble = ({
           }`}
         >
           <span>{formatClock(message.createdAt)}</span>
-          {isMine && message.isEdited && <span className="text-slate-300">(đã sửa)</span>}
+          {isMine && message.isEdited && (
+            <span className="text-slate-300">(đã sửa)</span>
+          )}
           {isMine &&
             (readBy > 0 ? (
               <span

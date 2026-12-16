@@ -7,12 +7,13 @@ import { useAuth } from '@/hooks/useAuth';
 import { useChat } from '@/hooks/useChat';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import type {
-  ConversationResponse,
+  ChatConversationResponse,
+  ChatMessageResponse,
+  ChatUserSearchResponse,
   MessagePermission,
-  MessageResponse,
   ParticipantRole,
-  UserSearchResponse,
-} from '@/services/types/chat';
+  SendMessageRequest,
+} from '../../services/types/chat';
 
 import ChatWindowHeader from './ChatWindowHeader';
 import ConversationList from './ConversationList';
@@ -23,7 +24,11 @@ import MembersView from './MembersView';
 import type { MuteDuration } from './MembersView';
 import CreateGroupView from './CreateGroupView';
 import AddMembersView from './AddMembersView';
-import { getConvIcon, getConversationAvatar, getConversationTitle } from './chatHelpers';
+import {
+  getConvIcon,
+  getConversationAvatar,
+  getConversationTitle,
+} from './chatHelpers';
 
 type ViewMode = 'list' | 'chat' | 'members' | 'addMembers' | 'createGroup';
 type ListTab = 'conversations' | 'archived' | 'new';
@@ -56,9 +61,10 @@ const ChatWidget = () => {
   const [view, setView] = useState<ViewMode>('list');
   const [tab, setTab] = useState<ListTab>('conversations');
   const [searchTerm, setSearchTerm] = useState('');
-  const [replyingTo, setReplyingTo] = useState<MessageResponse | null>(null);
+  const [replyingTo, setReplyingTo] = useState<ChatMessageResponse | null>(null);
   const [startingId, setStartingId] = useState<number | null>(null);
   const [offline, setOffline] = useState(false);
+  const [nowTick, setNowTick] = useState(() => Date.now());
 
   const notifyError = useCallback((msg: string) => {
     toast.error(msg);
@@ -103,15 +109,14 @@ const ChatWidget = () => {
   } = useChat(notifyError);
 
   // ═══════════════════════════════════════════════════════════════
-  // LOAD
+  // LOAD & SYNC
   // ═══════════════════════════════════════════════════════════════
   useEffect(() => {
     if (!open || !isAuthenticated) return;
     void fetchConversations();
   }, [open, isAuthenticated, fetchConversations]);
 
-  // BE chưa có topic tin nhắn theo từng user → đồng bộ nhẹ danh sách để
-  // badge "chưa đọc" không bị cũ khi widget đóng.
+  // Đồng bộ dự phòng mỗi 60s (ngoài luồng realtime /topic/user/{id})
   useEffect(() => {
     if (!isAuthenticated) return;
     const timer = setInterval(() => {
@@ -120,23 +125,45 @@ const ChatWidget = () => {
     return () => clearInterval(timer);
   }, [isAuthenticated, fetchConversations]);
 
-  // Chỉ báo "mất kết nối" khi WebSocket không lên sau 2.5s (tránh nhấp nháy)
+  // Chỉ báo "mất kết nối" khi WebSocket rớt quá 2.5s và tự ẩn khi kết nối lại
   useEffect(() => {
-    if (connected) return;
+    if (connected) {
+      setOffline(false);
+      return;
+    }
     const timer = setTimeout(() => setOffline(true), 2500);
     return () => clearTimeout(timer);
   }, [connected]);
 
+  // Tự mở khoá ô nhập khi hết thời hạn mute tạm thời
+  useEffect(() => {
+    if (
+      currentParticipant?.chatStatus !== 'MUTED' ||
+      !currentParticipant.mutedUntil
+    ) {
+      return;
+    }
+    const remaining =
+      new Date(currentParticipant.mutedUntil).getTime() - Date.now();
+    if (remaining <= 0) return;
+
+    const timer = setTimeout(() => setNowTick(Date.now()), remaining + 500);
+    return () => clearTimeout(timer);
+  }, [currentParticipant]);
+
   // ═══════════════════════════════════════════════════════════════
   // COMPUTE
   // ═══════════════════════════════════════════════════════════════
-  const myRole = currentParticipant?.roleInConversation ?? null;
-  const canManage = myRole === 'OWNER' || myRole === 'ADMIN';
-  const canModerate = canManage || myRole === 'MODERATOR';
+  const myRole =
+    currentParticipant?.roleInConversation ??
+    activeConversation?.myRole ??
+    null;
   const isOwner = myRole === 'OWNER';
+  const canManage = myRole === 'OWNER' || myRole === 'ADMIN';
   const isGroup = activeConversation
-    ? activeConversation.conversationType !== 'PRIVATE'
+    ? activeConversation.conversationType === 'GROUP'
     : false;
+  const isCourseGroup = isGroup && activeConversation?.courseId != null;
 
   const filterByTab = useCallback(
     (archived: boolean) => {
@@ -145,17 +172,20 @@ const ChatWidget = () => {
         .filter((c) => Boolean(c.isArchived) === archived)
         .filter((c) => {
           if (!kw) return true;
-          const name = (c.name || '').toLowerCase();
+          const title = getConversationTitle(c, currentUserId).toLowerCase();
+          const courseTitle = (c.courseTitle || '').toLowerCase();
           const preview = (c.lastMessagePreview || '').toLowerCase();
-          const people = (c.participants || [])
-            .map((p) => `${p.fullName || ''} ${p.username || ''}`)
-            .join(' ')
-            .toLowerCase();
-          return name.includes(kw) || preview.includes(kw) || people.includes(kw);
+          const peerEmail = (c.peer?.email || '').toLowerCase();
+          return (
+            title.includes(kw) ||
+            courseTitle.includes(kw) ||
+            preview.includes(kw) ||
+            peerEmail.includes(kw)
+          );
         })
         .sort((a, b) => Number(!!b.isPinned) - Number(!!a.isPinned));
     },
-    [conversations, searchTerm],
+    [conversations, searchTerm, currentUserId],
   );
 
   const activeList = useMemo(() => filterByTab(false), [filterByTab]);
@@ -163,21 +193,24 @@ const ChatWidget = () => {
 
   const inputDisabled = useMemo(() => {
     if (!activeConversation) return false;
+    if (currentParticipant?.chatStatus === 'LEFT') return true;
     if (currentParticipant?.chatStatus === 'BANNED') return true;
     if (currentParticipant?.chatStatus === 'MUTED') {
       const until = currentParticipant.mutedUntil;
       if (!until) return true;
-      // BE chỉ tự mở mute khi user gửi tin → cần so với thời điểm hiện tại để mở khoá composer
-      // eslint-disable-next-line react-hooks/purity
-      if (new Date(until).getTime() > Date.now()) return true;
+      if (new Date(until).getTime() > nowTick) return true;
     }
-    if (activeConversation.messagePermission === 'READ_ONLY') return true;
-    if (activeConversation.messagePermission === 'ADMIN_ONLY' && !canModerate) return true;
+    if (activeConversation.messagePermission === 'ADMIN_ONLY' && !canManage) {
+      return true;
+    }
     return false;
-  }, [activeConversation, currentParticipant, canModerate]);
+  }, [activeConversation, currentParticipant, canManage, nowTick]);
 
   const inputDisabledReason = useMemo(() => {
     if (!inputDisabled || !activeConversation) return undefined;
+    if (currentParticipant?.chatStatus === 'LEFT') {
+      return 'Bạn không còn là thành viên của nhóm này';
+    }
     if (currentParticipant?.chatStatus === 'BANNED') {
       return `Bạn đã bị cấm chat${
         currentParticipant.banReason ? `: ${currentParticipant.banReason}` : ''
@@ -189,11 +222,8 @@ const ChatWidget = () => {
         : 'vĩnh viễn';
       return `Bạn đang bị mute đến ${until}`;
     }
-    if (activeConversation.messagePermission === 'READ_ONLY') {
-      return 'Hội thoại đang ở chế độ chỉ đọc';
-    }
     if (activeConversation.messagePermission === 'ADMIN_ONLY') {
-      return 'Chỉ quản trị viên mới được gửi tin nhắn';
+      return 'Chỉ quản trị viên nhóm mới được gửi tin nhắn';
     }
     return undefined;
   }, [inputDisabled, currentParticipant, activeConversation]);
@@ -201,7 +231,7 @@ const ChatWidget = () => {
   // ═══════════════════════════════════════════════════════════════
   // NAVIGATION
   // ═══════════════════════════════════════════════════════════════
-  const openConversation = (conv: ConversationResponse) => {
+  const openConversation = (conv: ChatConversationResponse) => {
     setView('chat');
     setReplyingTo(null);
     void selectConversation(conv);
@@ -222,7 +252,7 @@ const ChatWidget = () => {
     closeConversation();
   };
 
-  const handleStartChat = async (u: UserSearchResponse) => {
+  const handleStartChat = async (u: ChatUserSearchResponse) => {
     if (startingId) return;
     setStartingId(u.accountId);
     try {
@@ -231,7 +261,7 @@ const ChatWidget = () => {
       setView('chat');
       setReplyingTo(null);
     } catch {
-      /* đã toast */
+      /* đã toast ở useChat */
     } finally {
       setStartingId(null);
     }
@@ -240,8 +270,11 @@ const ChatWidget = () => {
   // ═══════════════════════════════════════════════════════════════
   // MESSAGES
   // ═══════════════════════════════════════════════════════════════
-  const handleSend = async (content: string) => {
-    await sendMessage(content, replyingTo?.id ?? null);
+  const handleSend = async (payload: SendMessageRequest) => {
+    await sendMessage({
+      ...payload,
+      replyToMessageId: payload.replyToMessageId ?? replyingTo?.id,
+    });
     setReplyingTo(null);
   };
 
@@ -265,7 +298,7 @@ const ChatWidget = () => {
   // ═══════════════════════════════════════════════════════════════
   // CONVERSATION PREFERENCES
   // ═══════════════════════════════════════════════════════════════
-  const handlePin = async (conv: ConversationResponse) => {
+  const handlePin = async (conv: ChatConversationResponse) => {
     try {
       await handlePinConversation(conv.id, !conv.isPinned);
     } catch {
@@ -273,7 +306,7 @@ const ChatWidget = () => {
     }
   };
 
-  const handleToggleMute = async (conv: ConversationResponse) => {
+  const handleToggleMute = async (conv: ChatConversationResponse) => {
     try {
       await handleMuteConversationByUser(conv.id, !conv.isMutedByUser);
     } catch {
@@ -281,7 +314,7 @@ const ChatWidget = () => {
     }
   };
 
-  const handleToggleArchive = async (conv: ConversationResponse) => {
+  const handleToggleArchive = async (conv: ChatConversationResponse) => {
     try {
       await handleArchiveConversation(conv.id, !conv.isArchived);
     } catch {
@@ -295,7 +328,7 @@ const ChatWidget = () => {
   const handleGrant = async (accountId: number, role: ParticipantRole) => {
     try {
       await handleGrantRole(accountId, role);
-      toast.success(role === 'ADMIN' ? 'Đã cấp quyền ADMIN' : 'Đã cấp quyền MODERATOR');
+      toast.success('Đã cấp quyền ADMIN');
     } catch {
       /* đã toast */
     }
@@ -304,7 +337,7 @@ const ChatWidget = () => {
   const handleRevoke = async (accountId: number) => {
     try {
       await handleRevokeRole(accountId);
-      toast.success('Đã thu hồi quyền');
+      toast.success('Đã hạ xuống thành viên thường');
     } catch {
       /* đã toast */
     }
@@ -312,8 +345,14 @@ const ChatWidget = () => {
 
   const handleMute = async (accountId: number, duration: MuteDuration) => {
     try {
-      await handleMuteMember(accountId, muteUntilFor(duration), MUTE_REASON[duration]);
-      toast.success(duration === 'forever' ? 'Đã mute vĩnh viễn' : `Đã mute ${duration}`);
+      await handleMuteMember(
+        accountId,
+        muteUntilFor(duration),
+        MUTE_REASON[duration],
+      );
+      toast.success(
+        duration === 'forever' ? 'Đã mute vĩnh viễn' : `Đã mute ${duration}`,
+      );
     } catch {
       /* đã toast */
     }
@@ -359,7 +398,9 @@ const ChatWidget = () => {
 
   const handleTransferOwner = async (accountId: number) => {
     if (
-      !window.confirm('Chuyển quyền trưởng nhóm cho thành viên này? Bạn sẽ trở thành ADMIN.')
+      !window.confirm(
+        'Chuyển quyền trưởng nhóm cho thành viên này? Bạn sẽ trở thành ADMIN.',
+      )
     ) {
       return;
     }
@@ -388,6 +429,10 @@ const ChatWidget = () => {
   };
 
   if (!isAuthenticated) return null;
+
+  const activeMembersCount = participants.filter(
+    (p) => p.chatStatus === 'ACTIVE' || p.chatStatus === 'MUTED',
+  ).length;
 
   const tabClass = (active: boolean) =>
     `flex h-7 flex-1 items-center justify-center gap-1.5 rounded-lg border-0 bg-transparent text-[11.5px] font-semibold transition-all ${
@@ -434,24 +479,34 @@ const ChatWidget = () => {
               title={getConversationTitle(activeConversation, currentUserId)}
               subtitle={
                 isGroup
-                  ? `${participants.length} thành viên · ${messages.length} tin nhắn`
+                  ? `${activeMembersCount} thành viên · ${messages.length} tin nhắn`
                   : `Trò chuyện riêng · ${messages.length} tin nhắn`
               }
               showBack
               onBack={backToList}
               onClose={handleClose}
-              avatarUrl={getConversationAvatar(activeConversation, currentUserId)}
-              avatarEmoji={getConvIcon(activeConversation.conversationType)}
+              avatarUrl={getConversationAvatar(
+                activeConversation,
+                currentUserId,
+              )}
+              avatarEmoji={getConvIcon(activeConversation)}
               isGroup={isGroup}
               canManage={canManage}
               messagePermission={
-                (activeConversation.messagePermission as MessagePermission) || 'EVERYONE'
+                (activeConversation.messagePermission as MessagePermission) ||
+                'EVERYONE'
               }
               onShowMembers={() => setView('members')}
-              onAddMembers={isGroup && canManage ? () => setView('addMembers') : undefined}
+              onAddMembers={
+                isGroup && !isCourseGroup && canManage
+                  ? () => setView('addMembers')
+                  : undefined
+              }
               onUpdateName={isGroup && canManage ? handleUpdateName : undefined}
               onUpdatePermission={
-                isGroup && canManage ? handleUpdateMessagePermission : undefined
+                isGroup && canManage
+                  ? handleUpdateMessagePermission
+                  : undefined
               }
             />
           )}
@@ -459,7 +514,7 @@ const ChatWidget = () => {
           {view === 'members' && activeConversation && (
             <ChatWindowHeader
               title="Thành viên"
-              subtitle={`${participants.length} người`}
+              subtitle={`${activeMembersCount} người`}
               showBack
               onBack={() => setView('chat')}
               onClose={handleClose}
@@ -537,7 +592,9 @@ const ChatWidget = () => {
               ) : (
                 <div className="flex min-h-0 flex-1 flex-col">
                   <ConversationList
-                    conversations={tab === 'archived' ? archivedList : activeList}
+                    conversations={
+                      tab === 'archived' ? archivedList : activeList
+                    }
                     currentUserId={currentUserId}
                     loading={loading}
                     searchTerm={searchTerm}
@@ -583,7 +640,7 @@ const ChatWidget = () => {
                 loadingMore={loadingMore}
                 onLoadMore={loadOlderMessages}
                 showSender={isGroup}
-                canModerate={canModerate}
+                canModerate={canManage}
                 canEdit={!inputDisabled}
                 participants={participants}
                 readReceipts={readReceipts}
@@ -603,24 +660,23 @@ const ChatWidget = () => {
 
           {/* ════════ MEMBERS VIEW ════════ */}
           {view === 'members' && activeConversation && (
-            <MembersView
-              participants={participants}
-              currentUserId={currentUserId}
-              isGroup={isGroup}
-              canManage={canManage}
-              canModerate={canModerate}
-              isOwner={isOwner}
-              onGrantRole={handleGrant}
-              onRevokeRole={handleRevoke}
-              onMute={handleMute}
-              onUnmute={handleUnmute}
-              onBan={handleBan}
-              onUnban={handleUnban}
-              onKick={handleKick}
-              onTransferOwner={handleTransferOwner}
-              onStartPrivateChat={handleStartPrivate}
-              onAddMembers={() => setView('addMembers')}
-            />
+           <MembersView
+  participants={participants}
+  currentUserId={currentUserId}
+  isGroup={isGroup}
+  canManage={canManage}
+  isOwner={isOwner}
+  onGrantRole={handleGrant}
+  onRevokeRole={handleRevoke}
+  onMute={handleMute}
+  onUnmute={handleUnmute}
+  onBan={handleBan}
+  onUnban={handleUnban}
+  onKick={handleKick}
+  onTransferOwner={handleTransferOwner}
+  onStartPrivateChat={handleStartPrivate}
+  onAddMembers={() => setView('addMembers')}
+/>
           )}
 
           {/* ════════ ADD MEMBERS VIEW ════════ */}

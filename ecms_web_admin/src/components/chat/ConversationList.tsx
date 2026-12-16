@@ -11,7 +11,7 @@ import {
   FaThumbtack,
   FaUndo,
 } from 'react-icons/fa';
-import type { ConversationResponse } from '@/services/types/chat';
+import type { ChatConversationResponse } from '@/services/types/chat';
 import {
   anchorMenu,
   formatRelative,
@@ -21,7 +21,7 @@ import {
 } from './chatHelpers';
 
 interface Props {
-  conversations: ConversationResponse[];
+  conversations: ChatConversationResponse[];
   currentUserId?: number;
   loading: boolean;
   searchTerm: string;
@@ -30,10 +30,10 @@ interface Props {
   emptyHint?: string;
   emptyActionLabel?: string;
   onEmptyAction?: () => void;
-  onOpen: (conversation: ConversationResponse) => void;
-  onPin: (conversation: ConversationResponse) => void;
-  onToggleMute: (conversation: ConversationResponse) => void;
-  onToggleArchive: (conversation: ConversationResponse) => void;
+  onOpen: (conversation: ChatConversationResponse) => void;
+  onPin: (conversation: ChatConversationResponse) => void;
+  onToggleMute: (conversation: ChatConversationResponse) => void;
+  onToggleArchive: (conversation: ChatConversationResponse) => void;
 }
 
 const menuItem =
@@ -99,8 +99,14 @@ const ConversationList = ({
         ) : conversations.length === 0 ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 px-6 text-center">
             <FaComments className="mb-1 text-[26px] text-slate-300" />
-            <div className="text-[12.5px] font-semibold text-slate-500">{emptyTitle}</div>
-            {emptyHint && <div className="text-[11px] leading-4 text-slate-400">{emptyHint}</div>}
+            <div className="text-[12.5px] font-semibold text-slate-500">
+              {emptyTitle}
+            </div>
+            {emptyHint && (
+              <div className="text-[11px] leading-4 text-slate-400">
+                {emptyHint}
+              </div>
+            )}
             {emptyActionLabel && onEmptyAction && (
               <button
                 type="button"
@@ -115,6 +121,15 @@ const ConversationList = ({
           conversations.map((conv) => {
             const unread = conv.unreadCount || 0;
             const avatar = getConversationAvatar(conv, currentUserId);
+            const memberCount =
+              (
+                conv as ChatConversationResponse & {
+                  participantCount?: number;
+                  participants?: unknown[];
+                }
+              ).participantCount ??
+              (conv as { participants?: unknown[] }).participants?.length;
+
             return (
               <div
                 key={conv.id}
@@ -128,14 +143,20 @@ const ConversationList = ({
                   }
                 }}
                 className={`group relative flex min-h-16 w-full cursor-pointer items-center gap-2.5 border-b border-slate-100 px-3 py-2 text-left transition-colors ${
-                  unread > 0 ? 'bg-brand/[0.045] hover:bg-brand/10' : 'hover:bg-slate-50'
+                  unread > 0
+                    ? 'bg-brand/[0.045] hover:bg-brand/10'
+                    : 'hover:bg-slate-50'
                 } ${menu?.id === conv.id ? 'is-menu-open' : ''}`}
               >
                 <div className="relative flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand/10 text-base font-bold text-brand">
                   {avatar ? (
-                    <img src={avatar} alt="" className="h-full w-full object-cover" />
+                    <img
+                      src={avatar}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
                   ) : (
-                    getConvIcon(conv.conversationType)
+                    getConvIcon(conv)
                   )}
                   {conv.isPinned && (
                     <span className="absolute -bottom-px -right-px text-[9px] leading-none">
@@ -150,17 +171,23 @@ const ConversationList = ({
                       {getConversationTitle(conv, currentUserId)}
                     </span>
                     {conv.isMutedByUser && (
-                      <span className="shrink-0 text-[10px] leading-none">🔕</span>
-                    )}
-                    {conv.conversationType === 'GROUP' && (
-                      <span className="shrink-0 text-[10.5px] font-medium text-slate-400">
-                        ({conv.participants?.length ?? 0})
+                      <span className="shrink-0 text-[10px] leading-none">
+                        🔕
                       </span>
                     )}
+                    {conv.conversationType === 'GROUP' &&
+                      typeof memberCount === 'number' &&
+                      memberCount > 0 && (
+                        <span className="shrink-0 text-[10.5px] font-medium text-slate-400">
+                          ({memberCount})
+                        </span>
+                      )}
                   </div>
                   <div
                     className={`mt-0.5 truncate text-[11.5px] leading-4 ${
-                      unread > 0 ? 'font-semibold text-slate-600' : 'text-slate-400'
+                      unread > 0
+                        ? 'font-semibold text-slate-600'
+                        : 'text-slate-400'
                     }`}
                   >
                     {conv.lastMessagePreview || 'Chưa có tin nhắn'}
@@ -198,7 +225,10 @@ const ConversationList = ({
 
       {menu && current && (
         <>
-          <div className="fixed inset-0 z-[1250]" onClick={() => setMenu(null)} />
+          <div
+            className="fixed inset-0 z-[1250]"
+            onClick={() => setMenu(null)}
+          />
           <div
             className="fixed z-[1300] min-w-[182px] rounded-xl border border-slate-100 bg-white p-1 shadow-[0_12px_28px_-10px_rgba(15,23,42,0.26),0_2px_6px_rgba(15,23,42,0.06)]"
             style={{ top: menu.top, left: menu.left }}
@@ -239,7 +269,8 @@ const ConversationList = ({
                 </>
               ) : (
                 <>
-                  <FaArchive size={10} className="text-slate-400" /> Lưu trữ hội thoại
+                  <FaArchive size={10} className="text-slate-400" /> Lưu trữ
+                  hội thoại
                 </>
               )}
             </button>

@@ -74,4 +74,22 @@ public interface EnrollmentRepository extends IRepository<Enrollment, Long>, Jpa
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT e FROM Enrollment e WHERE e.id = :id")
     Optional<Enrollment> findByIdForUpdate(@Param("id") Long id);
+
+    /**
+     * Lấy danh sách accountId (Student.user_id) của các học viên
+     * thuộc khóa học với các trạng thái enrollment cho trước.
+     * Dùng để đồng bộ thành viên vào nhóm chat của khóa học.
+     */
+    @Query("""
+    SELECT DISTINCT s.userId
+    FROM Enrollment e, Student s
+    WHERE e.studentId = s.id
+      AND e.courseId = :courseId
+      AND e.status IN :statuses
+      AND s.userId IS NOT NULL
+""")
+    List<Long> findAccountIdsByCourseIdAndStatuses(
+            @Param("courseId") Long courseId,
+            @Param("statuses") Collection<EnrollmentStatus> statuses
+    );
 }

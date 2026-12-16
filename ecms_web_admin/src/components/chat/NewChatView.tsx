@@ -1,11 +1,17 @@
 ﻿// src/components/chat/NewChatView.tsx
 import { useEffect, useState } from 'react';
-import { FaComments, FaSearch, FaSpinner, FaUserPlus, FaUsers } from 'react-icons/fa';
+import {
+  FaComments,
+  FaSearch,
+  FaSpinner,
+  FaUserPlus,
+  FaUsers,
+} from 'react-icons/fa';
 import { chatApi } from '@/services/api/chat';
-import type { UserSearchResponse } from '@/services/types/chat';
+import type { ChatUserSearchResponse } from '@/services/types/chat';
 
 interface Props {
-  onStartChat: (user: UserSearchResponse) => void;
+  onStartChat: (user: ChatUserSearchResponse) => void;
   onCreateGroup: () => void;
   /** accountId đang được mở hội thoại */
   startingId?: number | null;
@@ -14,14 +20,18 @@ interface Props {
 interface SearchState {
   keyword: string;
   loading: boolean;
-  users: UserSearchResponse[];
+  users: ChatUserSearchResponse[];
 }
 
 /**
  * Tab "Mới": tìm người dùng để nhắn tin riêng hoặc tạo nhóm chat.
- * BE: GET /api/chat/users/search + POST /api/chat/conversations (PRIVATE)
+ * BE: GET /api/chat/users/search + POST /api/chat/private/{targetAccountId}
  */
-const NewChatView = ({ onStartChat, onCreateGroup, startingId = null }: Props) => {
+const NewChatView = ({
+  onStartChat,
+  onCreateGroup,
+  startingId = null,
+}: Props) => {
   const [keyword, setKeyword] = useState('');
   const [search, setSearch] = useState<SearchState>({
     keyword: '',
@@ -40,7 +50,11 @@ const NewChatView = ({ onStartChat, onCreateGroup, startingId = null }: Props) =
       try {
         const res = await chatApi.searchUsers(kw);
         if (!cancelled) {
-          setSearch({ keyword: kw, loading: false, users: Array.isArray(res) ? res : [] });
+          setSearch({
+            keyword: kw,
+            loading: false,
+            users: Array.isArray(res) ? res : [],
+          });
         }
       } catch {
         if (!cancelled) setSearch({ keyword: kw, loading: false, users: [] });
@@ -90,8 +104,12 @@ const NewChatView = ({ onStartChat, onCreateGroup, startingId = null }: Props) =
         {!isActive ? (
           <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
             <FaUserPlus className="mb-1 text-[26px] text-slate-300" />
-            <div className="text-[12.5px] font-semibold text-slate-500">Tìm kiếm người dùng</div>
-            <div className="text-[11px] text-slate-400">Nhập ít nhất 2 ký tự</div>
+            <div className="text-[12.5px] font-semibold text-slate-500">
+              Tìm kiếm người dùng
+            </div>
+            <div className="text-[11px] text-slate-400">
+              Nhập ít nhất 2 ký tự
+            </div>
           </div>
         ) : loading ? (
           <div className="flex h-full items-center justify-center text-brand">
@@ -106,43 +124,53 @@ const NewChatView = ({ onStartChat, onCreateGroup, startingId = null }: Props) =
             <div className="text-[11px] text-slate-400">Thử từ khoá khác</div>
           </div>
         ) : (
-          users.map((u) => (
-            <div
-              key={u.accountId}
-              className="flex items-center gap-2.5 rounded-[10px] border border-slate-100 p-2 transition-colors hover:bg-slate-50"
-            >
-              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand/10 text-xs font-bold text-brand">
-                {u.avatarUrl ? (
-                  <img src={u.avatarUrl} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  (u.fullName || u.username || '?').charAt(0).toUpperCase()
-                )}
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="truncate text-xs font-semibold leading-4 text-slate-800">
-                  {u.fullName || u.username || `User #${u.accountId}`}
-                </div>
-                <div className="truncate text-[10.5px] leading-[14px] text-slate-400">
-                  {u.email || u.phone || u.username}
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => onStartChat(u)}
-                disabled={startingId === u.accountId}
-                className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-full border border-brand bg-white px-2 text-[10.5px] font-bold text-brand-700 transition-colors hover:bg-brand hover:text-white disabled:opacity-60"
+          users.map((u) => {
+            const displayName =
+              u.fullName || u.email || `User #${u.accountId}`;
+            return (
+              <div
+                key={u.accountId}
+                className="flex items-center gap-2.5 rounded-[10px] border border-slate-100 p-2 transition-colors hover:bg-slate-50"
               >
-                {startingId === u.accountId ? (
-                  <FaSpinner className="animate-spin" size={10} />
-                ) : (
-                  <>
-                    <FaComments size={10} />
-                    {u.hasPrivateConversation ? 'Vào chat' : 'Nhắn tin'}
-                  </>
-                )}
-              </button>
-            </div>
-          ))
+                <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand/10 text-xs font-bold text-brand">
+                  {u.avatarUrl ? (
+                    <img
+                      src={u.avatarUrl}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
+                  ) : (
+                    displayName.charAt(0).toUpperCase()
+                  )}
+                </div>
+                <div className="min-w-0 flex-1">
+                  <div className="truncate text-xs font-semibold leading-4 text-slate-800">
+                    {displayName}
+                  </div>
+                  {u.email && (
+                    <div className="truncate text-[10.5px] leading-[14px] text-slate-400">
+                      {u.email}
+                    </div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onStartChat(u)}
+                  disabled={startingId === u.accountId}
+                  className="inline-flex h-[26px] shrink-0 items-center gap-1 rounded-full border border-brand bg-white px-2 text-[10.5px] font-bold text-brand-700 transition-colors hover:bg-brand hover:text-white disabled:opacity-60"
+                >
+                  {startingId === u.accountId ? (
+                    <FaSpinner className="animate-spin" size={10} />
+                  ) : (
+                    <>
+                      <FaComments size={10} />
+                      Nhắn tin
+                    </>
+                  )}
+                </button>
+              </div>
+            );
+          })
         )}
       </div>
     </div>

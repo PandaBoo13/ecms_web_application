@@ -1,7 +1,6 @@
 package com.ecms_web_application.OC01.entity.enums;
 
-public enum ConversationTypeEnum {
+public enum ConversationType {
     PRIVATE,
-    GROUP,
-    COURSE
+    GROUP
 }

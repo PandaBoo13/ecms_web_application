@@ -1,13 +1,15 @@
-package com.ecms_web_application.OC01.entity;
+package com.ecms_web_application.OC01.entity.chat;
 
-import com.ecms_web_application.OC01.entity.enums.MessageTypeEnum;
+import com.ecms_web_application.OC01.entity.Account;
+import com.ecms_web_application.OC01.entity.enums.MessageType;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
-import org.hibernate.annotations.JdbcTypeCode;
-import org.hibernate.type.SqlTypes;
+import org.hibernate.annotations.Type;
 
 import java.time.LocalDateTime;
+import java.util.ArrayList;
+import java.util.List;
 
 @Setter
 @Getter
@@ -19,20 +21,19 @@ public class ChatMessage {
     @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
-    @Column(name = "conversation_id", nullable = false)
-    private Long conversationId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "conversation_id", nullable = false)
+    private ChatConversation conversation;
 
-    @Column(name = "sender_id", nullable = false)
-    private Long senderId;
+    @ManyToOne(fetch = FetchType.LAZY, optional = false)
+    @JoinColumn(name = "sender_id", nullable = false)
+    private Account sender;
 
-    @Enumerated(EnumType.STRING)
-    @JdbcTypeCode(SqlTypes.NAMED_ENUM)
-    @Column(name = "message_type",
-            columnDefinition = "message_type_enum",
-            nullable = false)
-    private MessageTypeEnum messageType = MessageTypeEnum.TEXT;
+    @Type(ChatPgEnumTypes.MessageTypePg.class)
+    @Column(name = "message_type", nullable = false, columnDefinition = "message_type_enum")
+    private MessageType messageType = MessageType.TEXT;
 
-    @Column(columnDefinition = "TEXT")
+    @Column(name = "content", columnDefinition = "TEXT")
     private String content;
 
     @Column(name = "file_url", length = 500)
@@ -71,12 +72,15 @@ public class ChatMessage {
     @Column(name = "updated_at")
     private LocalDateTime updatedAt;
 
+    @OneToMany(mappedBy = "message", cascade = CascadeType.ALL, orphanRemoval = true)
+    private List<ChatMessageAttachment> attachments = new ArrayList<>();
+
     @PrePersist
     void onCreate() {
         LocalDateTime now = LocalDateTime.now();
         if (createdAt == null) createdAt = now;
-        updatedAt = now;
-        if (messageType == null) messageType = MessageTypeEnum.TEXT;
+        if (updatedAt == null) updatedAt = now;
+        if (messageType == null) messageType = MessageType.TEXT;
         if (isDeleted == null) isDeleted = false;
         if (isEdited == null) isEdited = false;
     }

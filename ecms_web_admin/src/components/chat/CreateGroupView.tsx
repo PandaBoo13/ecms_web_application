@@ -1,30 +1,36 @@
 ﻿// src/components/chat/CreateGroupView.tsx
 import { useState } from 'react';
 import { FaSpinner, FaTimes, FaUsers } from 'react-icons/fa';
-import type { ConversationResponse, UserSearchResponse } from '@/services/types/chat';
+import type {
+  ChatConversationDetailResponse,
+  ChatUserSearchResponse,
+} from '@/services/types/chat';
 import UserPicker from './UserPicker';
 
 interface Props {
   /** Gọi API tạo nhóm (GROUP) — thường là useChat().createGroupConversation */
-  onCreate: (name: string, participantIds: number[]) => Promise<ConversationResponse>;
+  onCreate: (
+    name: string,
+    memberAccountIds: number[],
+  ) => Promise<ChatConversationDetailResponse>;
   /** Điều hướng sau khi tạo xong */
-  onCreated: (conversation: ConversationResponse) => void;
+  onCreated: (conversation: ChatConversationDetailResponse) => void;
 }
 
 /**
  * View tạo nhóm chat: nhập tên + chọn thành viên.
- * BE: POST /api/chat/conversations { conversationType: 'GROUP', name, participantIds }
+ * BE: POST /api/chat/groups { name, memberAccountIds }
  */
 const CreateGroupView = ({ onCreate, onCreated }: Props) => {
   const [name, setName] = useState('');
-  const [selected, setSelected] = useState<UserSearchResponse[]>([]);
+  const [selected, setSelected] = useState<ChatUserSearchResponse[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
   const selectedIds = selected.map((u) => u.accountId);
   const canSubmit = name.trim().length > 0 && selected.length > 0 && !submitting;
 
-  const toggle = (u: UserSearchResponse) => {
+  const toggle = (u: ChatUserSearchResponse) => {
     setError(null);
     setSelected((prev) =>
       prev.some((x) => x.accountId === u.accountId)
@@ -50,7 +56,13 @@ const CreateGroupView = ({ onCreate, onCreated }: Props) => {
       setSelected([]);
       onCreated(conv);
     } catch (err) {
-      setError((err as { message?: string })?.message || 'Không thể tạo nhóm chat');
+      const e = err as {
+        response?: { data?: { message?: string } };
+        message?: string;
+      };
+      setError(
+        e?.response?.data?.message || e?.message || 'Không thể tạo nhóm chat',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -92,12 +104,14 @@ const CreateGroupView = ({ onCreate, onCreated }: Props) => {
                 className="inline-flex items-center gap-1 rounded-full bg-brand/10 py-0.5 pl-2 pr-1 text-[10.5px] font-semibold leading-4 text-brand-700"
               >
                 <span className="max-w-[120px] truncate">
-                  {u.fullName || u.username || `User #${u.accountId}`}
+                  {u.fullName || u.email || `User #${u.accountId}`}
                 </span>
                 <button
                   type="button"
                   onClick={() =>
-                    setSelected((prev) => prev.filter((x) => x.accountId !== u.accountId))
+                    setSelected((prev) =>
+                      prev.filter((x) => x.accountId !== u.accountId),
+                    )
                   }
                   className="rounded-full border-0 bg-transparent p-0.5 transition-colors hover:bg-brand/20"
                   title="Bỏ chọn"
@@ -118,7 +132,11 @@ const CreateGroupView = ({ onCreate, onCreated }: Props) => {
       />
 
       <div className="shrink-0 border-t border-slate-200 px-3 pb-2.5 pt-2">
-        {error && <div className="mb-1.5 text-[11px] font-semibold text-rose-500">{error}</div>}
+        {error && (
+          <div className="mb-1.5 text-[11px] font-semibold text-rose-500">
+            {error}
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <button
             type="button"
