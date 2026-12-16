@@ -89,7 +89,10 @@ const ChatMessageList = ({
   );
 
   const countReaders = (messageId: number) =>
-    readMarks.reduce((count, mark) => (mark >= messageId ? count + 1 : count), 0);
+    readMarks.reduce(
+      (count, mark) => (mark >= messageId ? count + 1 : count),
+      0,
+    );
 
   const handleLoadMore = async () => {
     if (!onLoadMore || loadingMore) return;
@@ -106,7 +109,7 @@ const ChatMessageList = ({
 
   if (loading && messages.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 items-center justify-center bg-slate-50 text-brand">
+      <div className="flex min-h-0 flex-1 items-center justify-center bg-slate-50/80 p-6 text-brand-700">
         <FaSpinner className="animate-spin" size={22} />
       </div>
     );
@@ -114,13 +117,13 @@ const ChatMessageList = ({
 
   if (messages.length === 0) {
     return (
-      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1 bg-slate-50 px-6 text-center">
-        <FaComments className="mb-1 text-[26px] text-slate-300" />
-        <div className="text-[12.5px] font-semibold text-slate-500">
+      <div className="flex min-h-0 flex-1 flex-col items-center justify-center gap-1.5 bg-slate-50/80 px-6 py-8 text-center">
+        <FaComments className="mb-1 text-[28px] text-slate-300" />
+        <div className="text-xs font-semibold text-slate-600">
           Chưa có tin nhắn nào
         </div>
         <div className="text-[11px] text-slate-400">
-          Hãy gửi tin nhắn đầu tiên
+          Hãy gửi tin nhắn đầu tiên để bắt đầu cuộc trò chuyện
         </div>
       </div>
     );
@@ -129,21 +132,21 @@ const ChatMessageList = ({
   return (
     <div
       ref={listRef}
-      className="flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto bg-slate-50 p-3"
+      className="flex min-h-0 flex-1 flex-col gap-2.5 overflow-y-auto bg-slate-50/80 px-3.5 py-3"
     >
       {(hasMore || loadingMore) && (
         <button
           type="button"
           onClick={handleLoadMore}
           disabled={loadingMore}
-          className="inline-flex shrink-0 items-center gap-1.5 self-center rounded-full border border-slate-200 bg-white px-2.5 py-1 text-[10.5px] font-semibold text-slate-500 transition-colors hover:border-brand hover:text-brand-700 disabled:opacity-65"
+          className="inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 self-center rounded-full border border-slate-200/90 bg-white px-3 text-[11px] font-medium text-slate-600 shadow-2xs transition-colors hover:border-brand/40 hover:bg-slate-50 hover:text-brand-700 disabled:cursor-not-allowed disabled:opacity-60"
         >
           {loadingMore ? (
-            <FaSpinner className="animate-spin" size={9} />
+            <FaSpinner className="animate-spin" size={10} />
           ) : (
-            <FaArrowUp size={9} />
+            <FaArrowUp size={10} />
           )}
-          Tải tin nhắn cũ hơn
+          <span>Tải tin nhắn cũ hơn</span>
         </button>
       )}
 
@@ -156,9 +159,9 @@ const ChatMessageList = ({
           m.sender.accountId === currentUserId;
 
         return (
-          <div key={m.id} className="flex flex-col gap-2">
+          <div key={m.id} className="flex flex-col gap-2.5">
             {showDay && (
-              <div className="self-center rounded-full bg-slate-200/80 px-2.5 py-0.5 text-[10px] font-semibold leading-[15px] text-slate-500">
+              <div className="my-0.5 self-center rounded-full bg-slate-200/75 px-3 py-1 text-[11px] font-medium leading-none text-slate-500">
                 {formatDayLabel(m.createdAt)}
               </div>
             )}
