@@ -1,47 +1,43 @@
 package com.ecms_web_application.OC01.dto.response.chat;
 
-import com.fasterxml.jackson.annotation.JsonInclude;
+import com.ecms_web_application.OC01.entity.enums.MessageType;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
-import lombok.Getter;
+import lombok.Data;
 import lombok.NoArgsConstructor;
-import lombok.Setter;
 
 import java.time.LocalDateTime;
+import java.util.List;
 
-@Getter
-@Setter
+@Data
 @Builder
 @NoArgsConstructor
 @AllArgsConstructor
-@JsonInclude(JsonInclude.Include.NON_NULL)
-public class MessageResponse {
+public class ChatMessageResponse {
 
     private Long id;
     private Long conversationId;
 
-    // Sender
-    private Long senderId;
-    private String senderName;
-    private String senderAvatarUrl;
+    private ChatAccountSummary sender;
 
-    // Content
-    private String messageType;
+    private MessageType messageType;
     private String content;
+
     private String fileUrl;
     private String fileName;
     private Long fileSize;
     private String mimeType;
     private String fileFormat;
 
-    // Reply - flatten để FE hiển thị preview
-    private Long replyToMessageId;
-    private String replyToContent;
-    private String replyToSenderName;
+    private List<ChatMessageAttachmentResponse> attachments;
 
-    // Flags
+    private Long replyToMessageId;
+    /** Preview ngắn của tin được reply (nếu có) */
+    private String replyToPreview;
+
     private Boolean isDeleted;
     private Boolean isEdited;
+    private LocalDateTime editedAt;
 
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;

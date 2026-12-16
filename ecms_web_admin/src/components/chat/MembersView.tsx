@@ -16,17 +16,19 @@ import {
   FaUserShield,
   FaUsers,
 } from 'react-icons/fa';
-import type { ParticipantResponse, ParticipantRole } from '@/services/types/chat';
+import type {
+  ChatParticipantResponse,
+  ParticipantRole,
+} from '@/services/types/chat';
 import { anchorMenu } from './chatHelpers';
 
 export type MuteDuration = '1h' | '24h' | 'forever';
 
 interface Props {
-  participants: ParticipantResponse[];
+  participants: ChatParticipantResponse[];
   currentUserId?: number;
   isGroup: boolean;
   canManage: boolean;
-  canModerate: boolean;
   isOwner: boolean;
   onGrantRole: (accountId: number, role: ParticipantRole) => void;
   onRevokeRole: (accountId: number) => void;
@@ -37,20 +39,18 @@ interface Props {
   onKick: (accountId: number) => void;
   onTransferOwner: (accountId: number) => void;
   onStartPrivateChat: (accountId: number) => void;
-  onAddMembers: () => void;
+  onAddMembers?: () => void;
 }
 
 const roleLabel: Record<ParticipantRole, string> = {
   OWNER: 'Trưởng nhóm',
   ADMIN: 'Quản trị',
-  MODERATOR: 'Điều hành',
   MEMBER: 'Thành viên',
 };
 
 const roleTagClass: Record<ParticipantRole, string> = {
   OWNER: 'bg-amber-100 text-amber-700',
   ADMIN: 'bg-blue-100 text-blue-700',
-  MODERATOR: 'bg-emerald-100 text-emerald-700',
   MEMBER: 'bg-slate-100 text-slate-500',
 };
 
@@ -75,7 +75,6 @@ const MembersView = ({
   currentUserId,
   isGroup,
   canManage,
-  canModerate,
   isOwner,
   onGrantRole,
   onRevokeRole,
@@ -88,28 +87,43 @@ const MembersView = ({
   onStartPrivateChat,
   onAddMembers,
 }: Props) => {
-  const [menu, setMenu] = useState<{ id: number; top: number; left: number } | null>(null);
+  const [menu, setMenu] = useState<{
+    id: number;
+    top: number;
+    left: number;
+  } | null>(null);
   const [keyword, setKeyword] = useState('');
+
+  const activeParticipants = useMemo(
+    () => participants.filter((p) => p.chatStatus !== 'LEFT'),
+    [participants],
+  );
 
   const filtered = useMemo(() => {
     const kw = keyword.trim().toLowerCase();
-    const order: Record<string, number> = { OWNER: 0, ADMIN: 1, MODERATOR: 2, MEMBER: 3 };
-    const sorted = [...participants].sort(
-      (a, b) => (order[a.roleInConversation] ?? 9) - (order[b.roleInConversation] ?? 9),
+    const order: Record<string, number> = { OWNER: 0, ADMIN: 1, MEMBER: 2 };
+    const sorted = [...activeParticipants].sort(
+      (a, b) =>
+        (order[a.roleInConversation] ?? 9) - (order[b.roleInConversation] ?? 9),
     );
     if (!kw) return sorted;
     return sorted.filter((p) =>
-      `${p.fullName || ''} ${p.username || ''}`.toLowerCase().includes(kw),
+      `${p.account?.fullName || ''} ${p.account?.email || ''}`
+        .toLowerCase()
+        .includes(kw),
     );
-  }, [participants, keyword]);
+  }, [activeParticipants, keyword]);
 
-  const target = filtered.find((p) => p.accountId === menu?.id) ?? null;
+  const target =
+    filtered.find((p) => p.account?.accountId === menu?.id) ?? null;
+  const targetAccId = target?.account?.accountId;
 
   /** Được thao tác trên người này (không phải mình, không phải OWNER trừ khi mình là OWNER) */
-  const actionable = target
-    ? target.accountId !== currentUserId &&
-      (target.roleInConversation !== 'OWNER' || isOwner)
-    : false;
+  const actionable =
+    target && targetAccId != null
+      ? targetAccId !== currentUserId &&
+        (target.roleInConversation !== 'OWNER' || isOwner)
+      : false;
 
   const openMenu = (e: MouseEvent<HTMLButtonElement>, accountId: number) => {
     if (menu?.id === accountId) {
@@ -138,7 +152,7 @@ const MembersView = ({
               className="h-8 w-full rounded-[10px] border border-slate-200 bg-slate-50 pl-8 pr-2.5 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-brand focus:bg-white focus:ring-[3px] focus:ring-brand/15"
             />
           </div>
-          {isGroup && canManage && (
+          {isGroup && canManage && onAddMembers && (
             <button
               type="button"
               onClick={onAddMembers}
@@ -151,7 +165,7 @@ const MembersView = ({
         </div>
         <div className="mt-1.5 flex items-center gap-1 text-[10px] font-semibold text-slate-400">
           <FaUsers size={9} />
-          {participants.length} thành viên
+          {activeParticipants.length} thành viên
           {!isGroup && ' · chat riêng'}
         </div>
       </div>
@@ -166,25 +180,35 @@ const MembersView = ({
           </div>
         ) : (
           filtered.map((p) => {
-            const isSelf = p.accountId === currentUserId;
+            const accId = p.account?.accountId;
+            const isSelf = accId != null && accId === currentUserId;
+            const fullName = p.account?.fullName;
+            const email = p.account?.email;
+            const avatarUrl = p.account?.avatarUrl;
+            const displayName =
+              fullName || email || (accId != null ? `User #${accId}` : 'Thành viên');
 
             return (
               <div
-                key={p.accountId}
+                key={accId ?? p.id}
                 className="flex items-center gap-2.5 border-b border-slate-100 px-3 py-2 transition-colors hover:bg-slate-50"
               >
                 <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand/10 text-xs font-bold text-brand">
-                  {p.avatarUrl ? (
-                    <img src={p.avatarUrl} alt="" className="h-full w-full object-cover" />
+                  {avatarUrl ? (
+                    <img
+                      src={avatarUrl}
+                      alt=""
+                      className="h-full w-full object-cover"
+                    />
                   ) : (
-                    (p.fullName || p.username || '?').charAt(0).toUpperCase()
+                    displayName.charAt(0).toUpperCase()
                   )}
                 </div>
 
                 <div className="min-w-0 flex-1">
                   <div className="flex min-w-0 items-center gap-1">
                     <span className="truncate text-[12.5px] font-semibold leading-[17px] text-slate-800">
-                      {p.fullName || p.username || `User #${p.accountId}`}
+                      {displayName}
                     </span>
                     {p.roleInConversation === 'OWNER' && (
                       <FaCrown size={10} className="shrink-0 text-amber-500" />
@@ -196,20 +220,28 @@ const MembersView = ({
                     )}
                   </div>
                   <div className="mt-0.5 flex min-w-0 items-center gap-1">
-                    <span className={`${tag} shrink-0 ${roleTagClass[p.roleInConversation]}`}>
+                    <span
+                      className={`${tag} shrink-0 ${roleTagClass[p.roleInConversation]}`}
+                    >
                       {roleLabel[p.roleInConversation] || p.roleInConversation}
                     </span>
                     {p.chatStatus === 'MUTED' && (
-                      <span className={`${tag} shrink-0 bg-orange-100 text-orange-700`}>
+                      <span
+                        className={`${tag} shrink-0 bg-orange-100 text-orange-700`}
+                      >
                         Mute · {formatMutedUntil(p.mutedUntil)}
                       </span>
                     )}
                     {p.chatStatus === 'BANNED' && (
-                      <span className={`${tag} shrink-0 bg-rose-100 text-rose-700`}>Banned</span>
+                      <span
+                        className={`${tag} shrink-0 bg-rose-100 text-rose-700`}
+                      >
+                        Banned
+                      </span>
                     )}
-                    {p.chatStatus === 'ACTIVE' && (
+                    {p.chatStatus === 'ACTIVE' && email && (
                       <span className="truncate text-[10.5px] text-slate-400">
-                        {p.username || ''}
+                        {email}
                       </span>
                     )}
                   </div>
@@ -217,12 +249,12 @@ const MembersView = ({
 
                 <button
                   type="button"
-                  onClick={(e) => openMenu(e, p.accountId)}
-                  disabled={isSelf}
+                  onClick={(e) => accId != null && openMenu(e, accId)}
+                  disabled={isSelf || accId == null}
                   className={`inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] border bg-transparent transition-colors ${
-                    isSelf
+                    isSelf || accId == null
                       ? 'cursor-default border-transparent text-transparent'
-                      : menu?.id === p.accountId
+                      : menu?.id === accId
                         ? 'border-slate-200 bg-white text-slate-700'
                         : 'border-transparent text-slate-400 hover:border-slate-200 hover:bg-white hover:text-slate-700'
                   }`}
@@ -236,7 +268,7 @@ const MembersView = ({
         )}
       </div>
 
-      {menu && target && (
+      {menu && target && targetAccId != null && (
         <>
           <div className="fixed inset-0 z-[1250]" onClick={close} />
           <div
@@ -248,47 +280,37 @@ const MembersView = ({
                 type="button"
                 onClick={() => {
                   close();
-                  onStartPrivateChat(target.accountId);
+                  onStartPrivateChat(targetAccId);
                 }}
                 className={`${menuItem} text-slate-600 hover:bg-slate-50`}
               >
-                <FaComments size={10} className="text-brand-700" /> Nhắn tin riêng
+                <FaComments size={10} className="text-brand-700" /> Nhắn tin
+                riêng
               </button>
             )}
 
-            {canManage && actionable && target.roleInConversation !== 'ADMIN' && (
-              <button
-                type="button"
-                onClick={() => {
-                  close();
-                  onGrantRole(target.accountId, 'ADMIN');
-                }}
-                className={`${menuItem} text-blue-600 hover:bg-blue-50`}
-              >
-                <FaUserShield size={10} /> Cấp quyền ADMIN
-              </button>
-            )}
-            {canManage && actionable && target.roleInConversation === 'MEMBER' && (
-              <button
-                type="button"
-                onClick={() => {
-                  close();
-                  onGrantRole(target.accountId, 'MODERATOR');
-                }}
-                className={`${menuItem} text-emerald-600 hover:bg-emerald-50`}
-              >
-                <FaUserShield size={10} /> Cấp quyền MODERATOR
-              </button>
-            )}
             {canManage &&
               actionable &&
-              (target.roleInConversation === 'ADMIN' ||
-                target.roleInConversation === 'MODERATOR') && (
+              target.roleInConversation === 'MEMBER' && (
                 <button
                   type="button"
                   onClick={() => {
                     close();
-                    onRevokeRole(target.accountId);
+                    onGrantRole(targetAccId, 'ADMIN');
+                  }}
+                  className={`${menuItem} text-blue-600 hover:bg-blue-50`}
+                >
+                  <FaUserShield size={10} /> Cấp quyền ADMIN
+                </button>
+              )}
+            {canManage &&
+              actionable &&
+              target.roleInConversation === 'ADMIN' && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    onRevokeRole(targetAccId);
                   }}
                   className={`${menuItem} text-slate-600 hover:bg-slate-100`}
                 >
@@ -296,14 +318,14 @@ const MembersView = ({
                 </button>
               )}
 
-            {canModerate && actionable && target.chatStatus !== 'MUTED' && (
+            {canManage && actionable && target.chatStatus !== 'MUTED' && (
               <>
                 <div className="my-1 h-px bg-slate-100" />
                 <button
                   type="button"
                   onClick={() => {
                     close();
-                    onMute(target.accountId, '1h');
+                    onMute(targetAccId, '1h');
                   }}
                   className={`${menuItem} text-orange-600 hover:bg-orange-50`}
                 >
@@ -313,32 +335,30 @@ const MembersView = ({
                   type="button"
                   onClick={() => {
                     close();
-                    onMute(target.accountId, '24h');
+                    onMute(targetAccId, '24h');
                   }}
                   className={`${menuItem} text-orange-600 hover:bg-orange-50`}
                 >
                   <FaMicrophoneSlash size={10} /> Mute 24 giờ
                 </button>
-                {canManage && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      close();
-                      onMute(target.accountId, 'forever');
-                    }}
-                    className={`${menuItem} text-orange-600 hover:bg-orange-50`}
-                  >
-                    <FaMicrophoneSlash size={10} /> Mute vĩnh viễn
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    close();
+                    onMute(targetAccId, 'forever');
+                  }}
+                  className={`${menuItem} text-orange-600 hover:bg-orange-50`}
+                >
+                  <FaMicrophoneSlash size={10} /> Mute vĩnh viễn
+                </button>
               </>
             )}
-            {canModerate && actionable && target.chatStatus === 'MUTED' && (
+            {canManage && actionable && target.chatStatus === 'MUTED' && (
               <button
                 type="button"
                 onClick={() => {
                   close();
-                  onUnmute(target.accountId);
+                  onUnmute(targetAccId);
                 }}
                 className={`${menuItem} text-orange-600 hover:bg-orange-50`}
               >
@@ -351,7 +371,7 @@ const MembersView = ({
                 type="button"
                 onClick={() => {
                   close();
-                  onBan(target.accountId);
+                  onBan(targetAccId);
                 }}
                 className={`${menuItem} text-rose-600 hover:bg-rose-50`}
               >
@@ -363,7 +383,7 @@ const MembersView = ({
                 type="button"
                 onClick={() => {
                   close();
-                  onUnban(target.accountId);
+                  onUnban(targetAccId);
                 }}
                 className={`${menuItem} text-slate-600 hover:bg-slate-100`}
               >
@@ -376,7 +396,7 @@ const MembersView = ({
                 type="button"
                 onClick={() => {
                   close();
-                  onTransferOwner(target.accountId);
+                  onTransferOwner(targetAccId);
                 }}
                 className={`${menuItem} text-amber-600 hover:bg-amber-50`}
               >
@@ -391,7 +411,7 @@ const MembersView = ({
                   type="button"
                   onClick={() => {
                     close();
-                    onKick(target.accountId);
+                    onKick(targetAccId);
                   }}
                   className={`${menuItem} text-rose-600 hover:bg-rose-50`}
                 >

@@ -1,13 +1,16 @@
 ﻿// src/components/chat/AddMembersView.tsx
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { FaSpinner, FaTimes, FaUserPlus } from 'react-icons/fa';
-import type { ParticipantResponse, UserSearchResponse } from '@/services/types/chat';
+import type {
+  ChatParticipantResponse,
+  ChatUserSearchResponse,
+} from '../../services/types/chat';
 import UserPicker from './UserPicker';
 
 interface Props {
-  /** Nhóm hiện tại — dùng để loại các thành viên đã có */
-  participants: ParticipantResponse[];
-  /** useChat().handleAddParticipants */
+  /** Nhóm hiện tại — dùng để loại các thành viên đang hoạt động */
+  participants: ChatParticipantResponse[];
+  /** Gọi inviteParticipants(conversationId, accountIds) */
   onAdd: (accountIds: number[]) => Promise<void>;
   /** Quay lại danh sách thành viên */
   onDone: () => void;
@@ -16,17 +19,27 @@ interface Props {
 /**
  * View thêm thành viên vào nhóm.
  * BE: POST /api/chat/conversations/{id}/participants { accountIds }
- * (chỉ OWNER/ADMIN, không áp dụng cho PRIVATE)
+ * (chỉ OWNER/ADMIN, không áp dụng cho PRIVATE hoặc nhóm khóa học)
  */
 const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
-  const [selected, setSelected] = useState<UserSearchResponse[]>([]);
+  const [selected, setSelected] = useState<ChatUserSearchResponse[]>([]);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const existingIds = participants.map((p) => p.accountId);
-  const selectedIds = selected.map((u) => u.accountId);
+  // Chỉ loại những người đang ACTIVE hoặc MUTED; người LEFT / BANNED vẫn cho phép mời lại (Checklist 5.2)
+  const existingActiveIds = useMemo(
+    () =>
+      participants
+        .filter((p) => p.chatStatus === 'ACTIVE' || p.chatStatus === 'MUTED')
+        .map((p) => p.account?.accountId)
+        .filter((id): id is number => typeof id === 'number'),
+    [participants],
+  );
 
-  const toggle = (u: UserSearchResponse) => {
+  const activeMembersCount = existingActiveIds.length;
+  const selectedIds = useMemo(() => selected.map((u) => u.accountId), [selected]);
+
+  const toggle = (u: ChatUserSearchResponse) => {
     setError(null);
     setSelected((prev) =>
       prev.some((x) => x.accountId === u.accountId)
@@ -46,8 +59,12 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
       await onAdd(selectedIds);
       setSelected([]);
       onDone();
-    } catch (err) {
-      setError((err as { message?: string })?.message || 'Không thể thêm thành viên');
+    } catch (err: any) {
+      setError(
+        err?.response?.data?.message ||
+          err?.message ||
+          'Không thể thêm thành viên',
+      );
     } finally {
       setSubmitting(false);
     }
@@ -67,12 +84,14 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
                 className="inline-flex items-center gap-1 rounded-full bg-brand/10 py-0.5 pl-2 pr-1 text-[10.5px] font-semibold leading-4 text-brand-700"
               >
                 <span className="max-w-[120px] truncate">
-                  {u.fullName || u.username || `User #${u.accountId}`}
+                  {u.fullName || u.email || `User #${u.accountId}`}
                 </span>
                 <button
                   type="button"
                   onClick={() =>
-                    setSelected((prev) => prev.filter((x) => x.accountId !== u.accountId))
+                    setSelected((prev) =>
+                      prev.filter((x) => x.accountId !== u.accountId),
+                    )
                   }
                   className="rounded-full border-0 bg-transparent p-0.5 transition-colors hover:bg-brand/20"
                   title="Bỏ chọn"
@@ -88,7 +107,7 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
       <UserPicker
         selectedIds={selectedIds}
         onToggle={toggle}
-        excludeIds={existingIds}
+        excludeIds={existingActiveIds}
         autoFocus
         placeholder="Tìm người để thêm vào nhóm..."
         emptyHint="Không còn người phù hợp để thêm"
@@ -96,7 +115,11 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
       />
 
       <div className="shrink-0 border-t border-slate-200 px-3 pb-2.5 pt-2">
-        {error && <div className="mb-1.5 text-[11px] font-semibold text-rose-500">{error}</div>}
+        {error && (
+          <div className="mb-1.5 text-[11px] font-semibold text-rose-500">
+            {error}
+          </div>
+        )}
         <div className="flex items-center gap-2">
           <button
             type="button"
@@ -112,7 +135,7 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
             Thêm vào nhóm
           </button>
           <span className="shrink-0 whitespace-nowrap text-[10.5px] text-slate-400">
-            Nhóm có {participants.length} người
+            Nhóm có {activeMembersCount} người
           </span>
         </div>
       </div>

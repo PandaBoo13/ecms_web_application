@@ -1,5 +1,12 @@
 // src/components/chat/chatHelpers.ts
-import type { ConversationResponse } from '@/services/types/chat';
+import type {
+  ChatConversationDetailResponse,
+  ChatConversationResponse,
+} from '../../services/types/chat';
+
+export type AnyConversation =
+  | ChatConversationResponse
+  | ChatConversationDetailResponse;
 
 /** "vừa xong" / "5p" / "3g" / "12/03" */
 export const formatRelative = (iso?: string | null) => {
@@ -13,7 +20,10 @@ export const formatRelative = (iso?: string | null) => {
   if (hours < 24) return `${hours}g`;
   const days = Math.floor(hours / 24);
   if (days < 7) return `${days}d`;
-  return new Date(iso).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+  return new Date(iso).toLocaleDateString('vi-VN', {
+    day: '2-digit',
+    month: '2-digit',
+  });
 };
 
 export const formatClock = (iso?: string | null) => {
@@ -39,7 +49,9 @@ export const formatDayLabel = (iso?: string | null) => {
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return '';
-  const diffDays = Math.round((startOfDay(new Date()) - startOfDay(d)) / 86400000);
+  const diffDays = Math.round(
+    (startOfDay(new Date()) - startOfDay(d)) / 86400000,
+  );
   if (diffDays === 0) return 'Hôm nay';
   if (diffDays === 1) return 'Hôm qua';
   return d.toLocaleDateString('vi-VN', {
@@ -49,35 +61,69 @@ export const formatDayLabel = (iso?: string | null) => {
   });
 };
 
-export const getConvIcon = (type: string) => {
-  if (type === 'COURSE') return '📚';
-  if (type === 'GROUP') return '👥';
-  return '👤';
+/** Icon mặc định cho hội thoại (nhóm khóa học có courseId != null) */
+export const getConvIcon = (
+  conversation: Pick<AnyConversation, 'conversationType' | 'courseId'>,
+) => {
+  if (conversation.conversationType === 'PRIVATE') return '👤';
+  if (conversation.courseId != null) return '📚';
+  return '👥';
 };
 
-/** BE đã tự tính name cho PRIVATE (tên người còn lại) */
+/** Tên hiển thị hội thoại (ưu tiên peer cho PRIVATE, name/courseTitle cho GROUP) */
 export const getConversationTitle = (
-  conversation: ConversationResponse,
+  conversation: AnyConversation,
   currentUserId?: number,
 ) => {
-  if (conversation.name) return conversation.name;
   if (conversation.conversationType === 'PRIVATE') {
-    const other = (conversation.participants || []).find(
-      (p) => p.accountId !== currentUserId,
-    );
-    if (other) return other.fullName || other.username || 'Trò chuyện';
+    if (conversation.peer) {
+      return (
+        conversation.peer.fullName ||
+        conversation.peer.email ||
+        `User #${conversation.peer.accountId}`
+      );
+    }
+    if ('participants' in conversation && conversation.participants) {
+      const other = conversation.participants.find(
+        (p) => p.account?.accountId !== currentUserId,
+      );
+      if (other?.account) {
+        return (
+          other.account.fullName ||
+          other.account.email ||
+          `User #${other.account.accountId}`
+        );
+      }
+    }
+    return conversation.name || 'Trò chuyện';
   }
-  return `Hội thoại #${conversation.id}`;
+
+  if (conversation.name) return conversation.name;
+  if (conversation.courseTitle) {
+    return `${conversation.courseTitle} - Thảo luận lớp`;
+  }
+  return `Nhóm #${conversation.id}`;
 };
 
-/** Avatar của người còn lại trong chat riêng (nhóm dùng emoji) */
+/** Avatar của người còn lại trong chat riêng (nhóm dùng emoji/badge) */
 export const getConversationAvatar = (
-  conversation: ConversationResponse,
+  conversation: AnyConversation,
   currentUserId?: number,
-) => {
+): string | null => {
   if (conversation.conversationType !== 'PRIVATE') return null;
-  const other = (conversation.participants || []).find((p) => p.accountId !== currentUserId);
-  return other?.avatarUrl || null;
+
+  if (conversation.peer?.avatarUrl) {
+    return conversation.peer.avatarUrl;
+  }
+
+  if ('participants' in conversation && conversation.participants) {
+    const other = conversation.participants.find(
+      (p) => p.account?.accountId !== currentUserId,
+    );
+    return other?.account?.avatarUrl || null;
+  }
+
+  return null;
 };
 
 /**
@@ -86,7 +132,13 @@ export const getConversationAvatar = (
  */
 export const anchorMenu = (el: HTMLElement, width: number, height = 260) => {
   const rect = el.getBoundingClientRect();
-  const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - height - 8));
-  const left = Math.max(8, Math.min(rect.right - width, window.innerWidth - width - 8));
+  const top = Math.max(
+    8,
+    Math.min(rect.bottom + 6, window.innerHeight - height - 8),
+  );
+  const left = Math.max(
+    8,
+    Math.min(rect.right - width, window.innerWidth - width - 8),
+  );
   return { top, left };
 };

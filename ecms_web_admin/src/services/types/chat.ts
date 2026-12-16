@@ -1,80 +1,119 @@
 // src/types/chat.types.ts
 
 // ═══════════════════════════════════════════════════════════════
-// ENUMS (match BE)
+// ENUMS — đồng bộ với BE
 // ═══════════════════════════════════════════════════════════════
-export type ConversationType = 'PRIVATE' | 'GROUP' | 'COURSE';
-export type MessageType = 'TEXT' | 'IMAGE' | 'FILE' | 'VIDEO' | 'AUDIO' | 'SYSTEM';
-export type MessagePermission = 'EVERYONE' | 'ADMIN_ONLY' | 'READ_ONLY';
-export type ParticipantRole = 'OWNER' | 'ADMIN' | 'MODERATOR' | 'MEMBER';
-export type ChatStatus = 'ACTIVE' | 'MUTED' | 'BANNED';
+export type ConversationType = 'PRIVATE' | 'GROUP';
+export type MessageType =
+  | 'TEXT'
+  | 'IMAGE'
+  | 'FILE'
+  | 'VIDEO'
+  | 'AUDIO'
+  | 'SYSTEM';
+export type MessagePermission = 'EVERYONE' | 'ADMIN_ONLY';
+export type ParticipantRole = 'OWNER' | 'ADMIN' | 'MEMBER';
+export type ChatStatus = 'ACTIVE' | 'MUTED' | 'BANNED' | 'LEFT';
 
-// Legacy alias cho code cũ
+// Legacy alias
 export type ConversationRole = ParticipantRole;
 
 // ═══════════════════════════════════════════════════════════════
-// ENTITIES
+// COMMON
 // ═══════════════════════════════════════════════════════════════
-export interface ParticipantInfo {
+/** Map trực tiếp ChatAccountSummary của BE */
+export interface ChatAccountSummary {
   accountId: number;
-  username?: string | null;
   fullName?: string | null;
+  email?: string | null;
   avatarUrl?: string | null;
-  isAdmin: boolean;
-  roleInConversation: ParticipantRole;
 }
 
-export interface Conversation {
+// ═══════════════════════════════════════════════════════════════
+// CONVERSATION
+// ═══════════════════════════════════════════════════════════════
+/** Item trả về trong list (GET /conversations) */
+export interface ChatConversationResponse {
   id: number;
   conversationType: ConversationType;
   name?: string | null;
   courseId?: number | null;
-  createdBy?: number | null;
-  lastMessageId?: number | null;
+  courseTitle?: string | null;
+  peer?: ChatAccountSummary | null;
+  participantsCount?: number | null;
+  lastMessagePreview?: string | null;
   lastMessageAt?: string | null;
+  lastMessageId?: number | null;
+  unreadCount?: number | null;
+  isPinned?: boolean;
+  isArchived?: boolean;
+  isMutedByUser?: boolean;
+  myRole?: ParticipantRole | null;
   messagePermission: MessagePermission;
-  privateChatKey?: string | null;
   createdAt?: string;
   updatedAt?: string;
-  // per-user
-  unreadCount?: number;
-  lastMessagePreview?: string | null;
-  isPinned?: boolean;
-  isMutedByUser?: boolean;
-  isArchived?: boolean;
-  participants?: ParticipantInfo[];
 }
 
-export type ConversationResponse = Conversation;
-
-export interface Participant {
+/** Chi tiết conversation (GET /conversations/{id}, POST /private, /groups, /courses/.../group) */
+export interface ChatConversationDetailResponse {
   id: number;
-  conversationId: number;
-  accountId: number;
-  username?: string | null;
-  fullName?: string | null;
-  avatarUrl?: string | null;
+  conversationType: ConversationType;
+  name?: string | null;
+  courseId?: number | null;
+  courseTitle?: string | null;
+  peer?: ChatAccountSummary | null;
+  messagePermission: MessagePermission;
+  lastMessageId?: number | null;
+  lastMessageAt?: string | null;
+  myRole?: ParticipantRole | null;
+  isPinned?: boolean;
+  isArchived?: boolean;
+  isMutedByUser?: boolean;
+  participants?: ChatParticipantResponse[];
+  createdAt?: string;
+  updatedAt?: string;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// PARTICIPANT
+// ═══════════════════════════════════════════════════════════════
+export interface ChatParticipantResponse {
+  id: number;
+  account?: ChatAccountSummary | null;
   roleInConversation: ParticipantRole;
   chatStatus: ChatStatus;
-  isAdmin: boolean;
+  isSystemAdmin?: boolean;
   mutedUntil?: string | null;
   mutedReason?: string | null;
   banReason?: string | null;
-  unreadCount?: number;
   lastReadMessageId?: number | null;
+  unreadCount?: number | null;
+  isPinned?: boolean;
+  isArchived?: boolean;
+  isMutedByUser?: boolean;
   joinedAt?: string;
   leftAt?: string | null;
 }
 
-export type ParticipantResponse = Participant;
+// ═══════════════════════════════════════════════════════════════
+// MESSAGE
+// ═══════════════════════════════════════════════════════════════
+export interface ChatMessageAttachmentResponse {
+  id: number;
+  fileUrl: string;
+  fileName?: string | null;
+  fileSize?: number | null;
+  mimeType?: string | null;
+  fileFormat?: string | null;
+  width?: number | null;
+  height?: number | null;
+  duration?: number | null;
+}
 
-export interface Message {
+export interface ChatMessageResponse {
   id: number;
   conversationId: number;
-  senderId: number;
-  senderName?: string | null;
-  senderUsername?: string | null;
-  senderAvatarUrl?: string | null;
+  sender?: ChatAccountSummary | null;
   messageType: MessageType;
   content?: string | null;
   fileUrl?: string | null;
@@ -82,118 +121,141 @@ export interface Message {
   fileSize?: number | null;
   mimeType?: string | null;
   fileFormat?: string | null;
+  attachments?: ChatMessageAttachmentResponse[] | null;
   replyToMessageId?: number | null;
-  replyToContent?: string | null;
-  replyToSenderName?: string | null;
+  replyToPreview?: string | null;
   isDeleted?: boolean;
   isEdited?: boolean;
+  editedAt?: string | null;
   createdAt: string;
   updatedAt?: string;
 }
 
-export type MessageResponse = Message;
+/** Cursor pagination cho messages */
+export interface ChatMessagePageResponse {
+  items: ChatMessageResponse[];
+  hasMore: boolean;
+  nextCursorId?: number | null;
+}
 
 // ═══════════════════════════════════════════════════════════════
-// SEARCH & CONTACTS
+// USER SEARCH
 // ═══════════════════════════════════════════════════════════════
-export interface UserSearchResult {
+export interface ChatUserSearchResponse {
   accountId: number;
-  username: string;
   fullName?: string | null;
   email?: string | null;
   phone?: string | null;
   avatarUrl?: string | null;
-  hasPrivateConversation: boolean;
-  existingConversationId?: number | null;
-}
-
-export type UserSearchResponse = UserSearchResult;
-
-export interface TeacherContact {
-  accountId: number;
-  username: string;
-  firstName: string;
-  lastName: string;
-  avatarUrl?: string | null;
-}
-
-export interface CourseContact {
-  courseId: number;
-  title: string;
-  imageUrl?: string | null;
+  roleCode?: string | null;
+  isSystemAdmin?: boolean;
 }
 
 // ═══════════════════════════════════════════════════════════════
-// REQUEST PAYLOADS
+// REQUEST PAYLOADS (khớp @RequestBody của BE)
 // ═══════════════════════════════════════════════════════════════
-export interface CreateConversationPayload {
-  conversationType: ConversationType;
+export interface CreateGroupChatRequest {
+  name: string;
+  memberAccountIds?: number[];
+}
+
+export interface UpdateConversationSettingsRequest {
   name?: string;
-  participantIds?: number[];
-  courseId?: number;
+  messagePermission?: MessagePermission;
 }
 
-export interface SendMessagePayload {
-  messageType: MessageType;
+export interface InviteParticipantsRequest {
+  accountIds: number[];
+}
+
+export interface UpdateParticipantRoleRequest {
+  role: ParticipantRole;
+}
+
+export interface TransferOwnerRequest {
+  newOwnerAccountId: number;
+}
+
+export interface MuteParticipantRequest {
+  mutedUntil?: string | null;
+  reason?: string | null;
+}
+
+export interface BanParticipantRequest {
+  reason: string;
+}
+
+export interface MarkReadRequest {
+  lastReadMessageId: number | null;
+}
+
+export interface SendMessageAttachmentInput {
+  fileUrl: string;
+  fileName?: string;
+  fileSize?: number;
+  mimeType?: string;
+  fileFormat?: string;
+  width?: number;
+  height?: number;
+  duration?: number;
+}
+
+export interface SendMessageRequest {
+  messageType?: MessageType;
   content?: string;
   fileUrl?: string;
   fileName?: string;
   fileSize?: number;
   mimeType?: string;
   fileFormat?: string;
+  attachments?: SendMessageAttachmentInput[];
   replyToMessageId?: number;
 }
 
+export interface UpdateMessageRequest {
+  content: string;
+}
+
 // ═══════════════════════════════════════════════════════════════
-// WS PAYLOADS
+// WS EVENT PAYLOADS (theo ChatRealtimePublisher BE)
 // ═══════════════════════════════════════════════════════════════
-export interface WsErrorPayload {
-  message: string;
-  status: number;
-  type: string;
-  timestamp: number;
-}
-
-export interface WsConversationEvent {
-  action: 'NEW_CONVERSATION' | 'REMOVED_FROM_CONVERSATION' | 'PREFERENCE_CHANGED';
-  conversationId: number;
-  field?: 'isPinned' | 'isMutedByUser' | 'isArchived';
-  value?: boolean;
-}
-
-export interface WsNameChangedEvent {
-  conversationId: number;
-  newName: string;
-}
-
-export interface WsPermissionChangedEvent {
-  messagePermission: MessagePermission;
-}
-
-export interface WsParticipantChangedEvent {
-  action: 'REMOVED' | 'MUTED' | 'UNMUTED' | 'BANNED' | 'UNBANNED';
-  accountId: number;
-}
-
-export interface WsRoleChangedEvent {
-  accountId: number;
-  role: ParticipantRole;
-}
-
-export interface WsOwnershipTransferredEvent {
-  newOwnerId: number;
+export interface WsMessageEvent {
+  type: 'MESSAGE_CREATED' | 'MESSAGE_UPDATED';
+  data: ChatMessageResponse;
 }
 
 export interface WsMessageDeletedEvent {
-  messageId: number;
+  type: 'MESSAGE_DELETED';
+  data: { id: number };
 }
 
-export interface WsReadEvent {
-  accountId: number;
-  lastReadMessageId: number | null;
+export interface WsParticipantEvent {
+  type: 'PARTICIPANT_ADDED' | 'PARTICIPANT_UPDATED' | 'ROLE_CHANGED' | 'OWNER_TRANSFERRED';
+  data: ChatParticipantResponse;
 }
 
-export interface WsTypingEvent {
-  accountId: number;
-  isTyping: boolean;
+export interface WsParticipantRemovedEvent {
+  type: 'PARTICIPANT_REMOVED';
+  data: { accountId: number };
 }
+
+export interface WsSettingsUpdatedEvent {
+  type: 'SETTINGS_UPDATED';
+  data: ChatConversationDetailResponse;
+}
+
+export interface WsUnreadChangedEvent {
+  type: 'UNREAD_CHANGED';
+  data: {
+    conversationId: number;
+    unreadCount: number;
+    preview?: string | null;
+  };
+}
+
+export type WsConversationEvent =
+  | WsMessageEvent
+  | WsMessageDeletedEvent
+  | WsParticipantEvent
+  | WsParticipantRemovedEvent
+  | WsSettingsUpdatedEvent;
