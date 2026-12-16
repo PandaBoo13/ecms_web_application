@@ -151,4 +151,14 @@ public interface ChatParticipantRepository extends JpaRepository<ChatParticipant
         """)
     boolean existsActiveParticipant(@Param("conversationId") Long conversationId,
                                     @Param("accountId") Long accountId);
+    @Query("""
+    SELECT p FROM ChatParticipant p
+    JOIN FETCH p.conversation c
+    WHERE p.conversation.id = :conversationId
+      AND p.account.id = :accountId
+    """)
+    Optional<ChatParticipant> findWithConversationByConversationIdAndAccountId(
+            @Param("conversationId") Long conversationId,
+            @Param("accountId") Long accountId
+    );
 }

@@ -34,8 +34,20 @@ const notifyStatus = (next: boolean) => {
   });
 };
 
+const detach = (entry: SubEntry) => {
+  if (entry.subscription) {
+    try {
+      entry.subscription.unsubscribe();
+    } catch {
+      /* ignore */
+    }
+    entry.subscription = null;
+  }
+};
+
 const attach = (entry: SubEntry) => {
   if (!client || !client.connected) return;
+  detach(entry);
   try {
     entry.subscription = client.subscribe(entry.destination, (msg) => {
       let payload: any = msg.body;
@@ -56,28 +68,26 @@ const attach = (entry: SubEntry) => {
   }
 };
 
-const detach = (entry: SubEntry) => {
-  if (entry.subscription) {
-    try {
-      entry.subscription.unsubscribe();
-    } catch {
-      /* ignore */
-    }
-    entry.subscription = null;
-  }
-};
-
 export const connectWs = () => {
   if (client || activating) return;
   activating = true;
 
   client = new Client({
-    webSocketFactory: () => new SockJS('/ws'),
-    reconnectDelay: 5000,
+    webSocketFactory: () => {
+      const sock = new SockJS('/ws', null, {
+        transports: ['websocket', 'xhr-streaming', 'xhr-polling'],
+      });
+      sock.onopen = () => {
+        console.log('[WS] Active transport:', (sock as any).transport);
+      };
+      return sock;
+    },
+    reconnectDelay: 2000,
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,
 
     onConnect: () => {
+      activating = false;
       console.log('[WS] Connected');
       notifyStatus(true);
       // Re-attach TẤT CẢ subscription đang được giữ
@@ -85,19 +95,21 @@ export const connectWs = () => {
     },
 
     onDisconnect: () => {
+      activating = false;
       console.log('[WS] Disconnected');
       notifyStatus(false);
-      // Reset handle — lần connect sau sẽ attach lại
       subs.forEach((e) => {
         e.subscription = null;
       });
     },
 
     onWebSocketClose: () => {
+      activating = false;
       notifyStatus(false);
     },
 
     onStompError: (frame) => {
+      activating = false;
       console.warn('[WS] STOMP error:', frame.headers['message']);
       notifyStatus(false);
     },
@@ -108,7 +120,6 @@ export const connectWs = () => {
   });
 
   client.activate();
-  activating = false;
 };
 
 export const disconnectWs = () => {
@@ -146,6 +157,20 @@ export const subscribeWs = (
       subs.delete(entry.id);
     }
   };
+};
+
+export const publishWs = (destination: string, body: unknown): boolean => {
+  if (!client || !client.connected) return false;
+  try {
+    client.publish({
+      destination,
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    return true;
+  } catch (e) {
+    console.warn('[WS] publish error', destination, e);
+    return false;
+  }
 };
 
 export const onWsStatusChange = (listener: StatusListener): (() => void) => {

@@ -44,6 +44,7 @@ public class ChatConversationServiceImpl implements ChatConversationService {
     private final EnrollmentRepository enrollmentRepo;
     private final AccountRepository accountRepo;
     private final ChatMapper mapper;
+    private final ChatPermissionCacheService permissionCacheService;
 
     private static final List<EnrollmentStatus> COURSE_CHAT_STATUSES = List.of(
             EnrollmentStatus.PENDING,
@@ -314,25 +315,34 @@ public class ChatConversationServiceImpl implements ChatConversationService {
             throw new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không có quyền đổi cài đặt nhóm");
         }
 
+        boolean permissionChanged = false;
         if (req.getName() != null) {
             if (req.getName().isBlank()) {
                 throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Tên nhóm không được để trống");
             }
             conv.setName(req.getName().trim());
         }
-        if (req.getMessagePermission() != null) {
+        if (req.getMessagePermission() != null && req.getMessagePermission() != conv.getMessagePermission()) {
             conv.setMessagePermission(req.getMessagePermission());
+            permissionChanged = true;
         }
 
         conversationRepo.save(conv);
+
+        // Xóa cache quyền toàn hội thoại nếu đổi chế độ gửi tin (EVERYONE <-> ADMIN_ONLY)
+        if (permissionChanged) {
+            permissionCacheService.evictAllInConversation(conversationId);
+        }
+
         return getConversationDetail(conversationId, currentAccountId);
     }
 
     @Override
     @Transactional
     public void markRead(Long conversationId, Long currentAccountId, MarkReadRequest req) {
+        // Dùng JOIN FETCH để lấy cả ChatConversation trong 1 query duy nhất
         ChatParticipant my = participantRepo
-                .findByConversationIdAndAccountId(conversationId, currentAccountId)
+                .findWithConversationByConversationIdAndAccountId(conversationId, currentAccountId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không thuộc hội thoại này"));
 
         ChatConversation conv = my.getConversation();
@@ -422,6 +432,9 @@ public class ChatConversationServiceImpl implements ChatConversationService {
         }
         if (!toSave.isEmpty()) {
             participantRepo.saveAll(toSave);
+            for (Account acc : accounts) {
+                permissionCacheService.evict(convId, acc.getId());
+            }
         }
     }
 
@@ -430,6 +443,7 @@ public class ChatConversationServiceImpl implements ChatConversationService {
             p.setChatStatus(ChatStatus.ACTIVE);
             p.setLeftAt(null);
             participantRepo.save(p);
+            permissionCacheService.evict(p.getConversation().getId(), p.getAccount().getId());
         }
     }
 
@@ -455,13 +469,8 @@ public class ChatConversationServiceImpl implements ChatConversationService {
     @Override
     @Transactional(readOnly = true)
     public List<ChatParticipantResponse> listParticipants(Long conversationId, Long currentAccountId) {
-        ChatParticipant me = participantRepo
-                .findByConversationIdAndAccountId(conversationId, currentAccountId)
-                .orElseThrow(() -> new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không thuộc hội thoại này"));
-
-        if (!ChatPermissions.canRead(me)) {
-            throw new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không còn quyền truy cập hội thoại này");
-        }
+        // Kiểm tra quyền đọc tức thì từ Redis cache (0 query DB nếu đã cache)
+        permissionCacheService.assertCanRead(conversationId, currentAccountId);
 
         List<ChatParticipant> participants = participantRepo.findByConversationId(conversationId);
         Map<Long, Account> accMap = loadAccountsWithProfile(participants);

@@ -25,7 +25,6 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.LocalDateTime;
 import java.util.*;
-import java.util.stream.Collectors;
 
 @Slf4j
 @Service
@@ -37,6 +36,7 @@ public class ChatMemberServiceImpl implements ChatMemberService {
     private final AccountRepository accountRepo;
     private final ChatConversationService conversationService;
     private final ChatMapper mapper;
+    private final ChatPermissionCacheService permissionCacheService;
 
     // =====================================================================
     // INVITE
@@ -80,6 +80,7 @@ public class ChatMemberServiceImpl implements ChatMemberService {
                     existing.setMutedReason(null);
                     existing.setRoleInConversation(ParticipantRole.MEMBER);
                     result.add(participantRepo.save(existing));
+                    permissionCacheService.evict(conversationId, accId);
                 }
                 continue;
             }
@@ -91,6 +92,7 @@ public class ChatMemberServiceImpl implements ChatMemberService {
             p.setChatStatus(ChatStatus.ACTIVE);
             p.setIsAdmin(isSystemAdmin(acc));
             result.add(participantRepo.save(p));
+            permissionCacheService.evict(conversationId, accId);
         }
 
         return result.stream().map(mapper::toParticipantResponse).toList();
@@ -111,7 +113,6 @@ public class ChatMemberServiceImpl implements ChatMemberService {
         ChatParticipant target = getParticipantOrThrow(conversationId, targetAccountId);
 
         if (Objects.equals(actorAccountId, targetAccountId)) {
-            // Tự rời nhóm
             if (!ChatPermissions.canLeaveGroup(conv, actor)) {
                 if (conv.getCourse() != null) {
                     throw new ErrorHandler(HttpStatus.CONFLICT, "Không thể rời nhóm chat của khóa học");
@@ -123,7 +124,6 @@ public class ChatMemberServiceImpl implements ChatMemberService {
                 throw new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không thể rời nhóm lúc này");
             }
         } else {
-            // Kick
             if (!ChatPermissions.canManageMember(actor, target)) {
                 throw new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không có quyền kick thành viên này");
             }
@@ -132,6 +132,7 @@ public class ChatMemberServiceImpl implements ChatMemberService {
         target.setChatStatus(ChatStatus.LEFT);
         target.setLeftAt(LocalDateTime.now());
         participantRepo.save(target);
+        permissionCacheService.evict(conversationId, targetAccountId);
     }
 
     // =====================================================================
@@ -169,7 +170,9 @@ public class ChatMemberServiceImpl implements ChatMemberService {
         }
 
         target.setRoleInConversation(req.getRole());
-        return mapper.toParticipantResponse(participantRepo.save(target));
+        ChatParticipant saved = participantRepo.save(target);
+        permissionCacheService.evict(conversationId, targetAccountId);
+        return mapper.toParticipantResponse(saved);
     }
 
     // =====================================================================
@@ -198,11 +201,13 @@ public class ChatMemberServiceImpl implements ChatMemberService {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Người nhận quyền phải đang ACTIVE");
         }
 
-        // Hạ owner cũ xuống ADMIN, nâng người mới lên OWNER
         actor.setRoleInConversation(ParticipantRole.ADMIN);
         newOwner.setRoleInConversation(ParticipantRole.OWNER);
         participantRepo.save(actor);
         participantRepo.save(newOwner);
+
+        permissionCacheService.evict(conversationId, actorAccountId);
+        permissionCacheService.evict(conversationId, req.getNewOwnerAccountId());
 
         return conversationService.getConversationDetail(conversationId, actorAccountId);
     }
@@ -228,7 +233,9 @@ public class ChatMemberServiceImpl implements ChatMemberService {
         target.setChatStatus(ChatStatus.MUTED);
         target.setMutedUntil(req.getMutedUntil());
         target.setMutedReason(req.getReason());
-        return mapper.toParticipantResponse(participantRepo.save(target));
+        ChatParticipant saved = participantRepo.save(target);
+        permissionCacheService.evict(conversationId, targetAccountId);
+        return mapper.toParticipantResponse(saved);
     }
 
     @Override
@@ -249,7 +256,9 @@ public class ChatMemberServiceImpl implements ChatMemberService {
         target.setChatStatus(ChatStatus.ACTIVE);
         target.setMutedUntil(null);
         target.setMutedReason(null);
-        return mapper.toParticipantResponse(participantRepo.save(target));
+        ChatParticipant saved = participantRepo.save(target);
+        permissionCacheService.evict(conversationId, targetAccountId);
+        return mapper.toParticipantResponse(saved);
     }
 
     // =====================================================================
@@ -269,7 +278,9 @@ public class ChatMemberServiceImpl implements ChatMemberService {
 
         target.setChatStatus(ChatStatus.BANNED);
         target.setBanReason(req.getReason());
-        return mapper.toParticipantResponse(participantRepo.save(target));
+        ChatParticipant saved = participantRepo.save(target);
+        permissionCacheService.evict(conversationId, targetAccountId);
+        return mapper.toParticipantResponse(saved);
     }
 
     @Override
@@ -289,7 +300,9 @@ public class ChatMemberServiceImpl implements ChatMemberService {
 
         target.setChatStatus(ChatStatus.ACTIVE);
         target.setBanReason(null);
-        return mapper.toParticipantResponse(participantRepo.save(target));
+        ChatParticipant saved = participantRepo.save(target);
+        permissionCacheService.evict(conversationId, targetAccountId);
+        return mapper.toParticipantResponse(saved);
     }
 
     // =====================================================================

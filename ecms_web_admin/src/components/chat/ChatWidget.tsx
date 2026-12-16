@@ -1,11 +1,18 @@
 ﻿// src/components/chat/ChatWidget.tsx
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { FaArchive, FaComments, FaUsers } from 'react-icons/fa';
-import toast from 'react-hot-toast';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  FaArchive,
+  FaCheckCircle,
+  FaComments,
+  FaExclamationCircle,
+  FaTimes,
+  FaUsers,
+} from 'react-icons/fa';
 
 import { useAuth } from '@/hooks/useAuth';
 import { useChat } from '@/hooks/useChat';
 import { useWebSocket } from '@/hooks/useWebSocket';
+import * as chatService from '../../services/api/chat';
 import type {
   ChatConversationResponse,
   ChatMessageResponse,
@@ -17,7 +24,6 @@ import type {
 
 import ChatWindowHeader from './ChatWindowHeader';
 import ConversationList from './ConversationList';
-import NewChatView from './NewChatView';
 import ChatMessageList from './ChatMessageList';
 import ChatMessageInput from './ChatMessageInput';
 import MembersView from './MembersView';
@@ -25,21 +31,29 @@ import type { MuteDuration } from './MembersView';
 import CreateGroupView from './CreateGroupView';
 import AddMembersView from './AddMembersView';
 import {
+  type AnyConversation,
+  CHAT_OPEN_CONVERSATION_EVENT,
   getConvIcon,
   getConversationAvatar,
   getConversationTitle,
 } from './chatHelpers';
 
 type ViewMode = 'list' | 'chat' | 'members' | 'addMembers' | 'createGroup';
-type ListTab = 'conversations' | 'archived' | 'new';
+type ListTab = 'conversations' | 'archived';
+
+interface ChatNotice {
+  id: number;
+  text: string;
+  type: 'error' | 'success';
+}
 
 const pad = (n: number) => String(n).padStart(2, '0');
 
 /** BE dùng LocalDateTime → gửi chuỗi ISO không có timezone */
 const toLocalIso = (d: Date) =>
-  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(
-    d.getMinutes(),
-  )}:${pad(d.getSeconds())}`;
+  `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(
+    d.getHours(),
+  )}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
 
 const muteUntilFor = (duration: MuteDuration): string | null => {
   if (duration === 'forever') return null;
@@ -54,21 +68,34 @@ const MUTE_REASON: Record<MuteDuration, string> = {
 };
 
 const ChatWidget = () => {
-  const { isAuthenticated } = useAuth();
+  const { isAuthenticated, isInstructor } = useAuth();
   const { connected } = useWebSocket();
 
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<ViewMode>('list');
   const [tab, setTab] = useState<ListTab>('conversations');
   const [searchTerm, setSearchTerm] = useState('');
+  const [userResults, setUserResults] = useState<ChatUserSearchResponse[]>([]);
+  const [searchingUsers, setSearchingUsers] = useState(false);
   const [replyingTo, setReplyingTo] = useState<ChatMessageResponse | null>(null);
   const [startingId, setStartingId] = useState<number | null>(null);
   const [offline, setOffline] = useState(false);
   const [nowTick, setNowTick] = useState(() => Date.now());
+  const [notice, setNotice] = useState<ChatNotice | null>(null);
 
-  const notifyError = useCallback((msg: string) => {
-    toast.error(msg);
-  }, []);
+  const showNotice = useCallback(
+    (text: string, type: 'error' | 'success' = 'error') => {
+      setNotice({ id: Date.now(), text, type });
+    },
+    [],
+  );
+
+  const notifyError = useCallback(
+    (msg: string) => {
+      showNotice(msg, 'error');
+    },
+    [showNotice],
+  );
 
   const {
     conversations,
@@ -92,6 +119,7 @@ const ChatWidget = () => {
     deleteMessage,
     createGroupConversation,
     startPrivateConversation,
+    openCourseGroupConversation,
     handleUpdateName,
     handleUpdateMessagePermission,
     handleAddParticipants,
@@ -108,6 +136,18 @@ const ChatWidget = () => {
     handleArchiveConversation,
   } = useChat(notifyError);
 
+  const conversationsRef = useRef(conversations);
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
+
+  // Tự ẩn thông báo nội bộ sau 4 giây
+  useEffect(() => {
+    if (!notice) return;
+    const timer = setTimeout(() => setNotice(null), 4000);
+    return () => clearTimeout(timer);
+  }, [notice]);
+
   // ═══════════════════════════════════════════════════════════════
   // LOAD & SYNC
   // ═══════════════════════════════════════════════════════════════
@@ -115,6 +155,33 @@ const ChatWidget = () => {
     if (!open || !isAuthenticated) return;
     void fetchConversations();
   }, [open, isAuthenticated, fetchConversations]);
+
+  // Mở thẳng khung chat khi nhận sự kiện từ trang quản lý khóa học
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    const handleExternalOpen = (event: Event) => {
+      const customEvent = event as CustomEvent<AnyConversation>;
+      const conv = customEvent.detail;
+      if (!conv?.id) return;
+
+      setOpen(true);
+      setTab('conversations');
+      setView('chat');
+      setReplyingTo(null);
+      setNotice(null);
+      void selectConversation(conv);
+      void fetchConversations();
+    };
+
+    window.addEventListener(CHAT_OPEN_CONVERSATION_EVENT, handleExternalOpen);
+    return () => {
+      window.removeEventListener(
+        CHAT_OPEN_CONVERSATION_EVENT,
+        handleExternalOpen,
+      );
+    };
+  }, [isAuthenticated, selectConversation, fetchConversations]);
 
   // Đồng bộ dự phòng mỗi 60s (ngoài luồng realtime /topic/user/{id})
   useEffect(() => {
@@ -150,6 +217,48 @@ const ChatWidget = () => {
     const timer = setTimeout(() => setNowTick(Date.now()), remaining + 500);
     return () => clearTimeout(timer);
   }, [currentParticipant]);
+
+  // Tìm kiếm người dùng trực tiếp ngay tại tab "Đoạn chat"
+  useEffect(() => {
+    const kw = searchTerm.trim();
+    if (!open || view !== 'list' || tab !== 'conversations' || !kw) {
+      setUserResults([]);
+      setSearchingUsers(false);
+      return;
+    }
+
+    let cancelled = false;
+    setSearchingUsers(true);
+    const timer = setTimeout(async () => {
+      try {
+        const list = await chatService.searchUsers(kw, 15);
+        if (cancelled) return;
+
+        const existingPeerIds = new Set<number>();
+        for (const c of conversationsRef.current) {
+          if (c.conversationType === 'PRIVATE' && c.peer?.accountId != null) {
+            existingPeerIds.add(c.peer.accountId);
+          }
+        }
+
+        setUserResults(
+          list.filter(
+            (u) =>
+              u.accountId !== currentUserId && !existingPeerIds.has(u.accountId),
+          ),
+        );
+      } catch {
+        if (!cancelled) setUserResults([]);
+      } finally {
+        if (!cancelled) setSearchingUsers(false);
+      }
+    }, 300);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [open, view, tab, searchTerm, currentUserId]);
 
   // ═══════════════════════════════════════════════════════════════
   // COMPUTE
@@ -200,6 +309,9 @@ const ChatWidget = () => {
       if (!until) return true;
       if (new Date(until).getTime() > nowTick) return true;
     }
+    if (activeConversation.messagePermission === 'READ_ONLY') {
+      return true;
+    }
     if (activeConversation.messagePermission === 'ADMIN_ONLY' && !canManage) {
       return true;
     }
@@ -222,6 +334,9 @@ const ChatWidget = () => {
         : 'vĩnh viễn';
       return `Bạn đang bị mute đến ${until}`;
     }
+    if (activeConversation.messagePermission === 'READ_ONLY') {
+      return 'Nhóm đang ở chế độ chỉ đọc';
+    }
     if (activeConversation.messagePermission === 'ADMIN_ONLY') {
       return 'Chỉ quản trị viên nhóm mới được gửi tin nhắn';
     }
@@ -234,12 +349,14 @@ const ChatWidget = () => {
   const openConversation = (conv: ChatConversationResponse) => {
     setView('chat');
     setReplyingTo(null);
+    setNotice(null);
     void selectConversation(conv);
   };
 
   const backToList = () => {
     closeConversation();
     setReplyingTo(null);
+    setNotice(null);
     setView('list');
   };
 
@@ -248,7 +365,9 @@ const ChatWidget = () => {
     setView('list');
     setTab('conversations');
     setSearchTerm('');
+    setUserResults([]);
     setReplyingTo(null);
+    setNotice(null);
     closeConversation();
   };
 
@@ -257,11 +376,14 @@ const ChatWidget = () => {
     setStartingId(u.accountId);
     try {
       await startPrivateConversation(u.accountId);
+      setSearchTerm('');
+      setUserResults([]);
       setTab('conversations');
       setView('chat');
       setReplyingTo(null);
+      setNotice(null);
     } catch {
-      /* đã toast ở useChat */
+      /* đã báo trong khung chat */
     } finally {
       setStartingId(null);
     }
@@ -282,7 +404,7 @@ const ChatWidget = () => {
     try {
       await editMessage(id, content);
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -291,7 +413,7 @@ const ChatWidget = () => {
     try {
       await deleteMessage(id);
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -302,7 +424,7 @@ const ChatWidget = () => {
     try {
       await handlePinConversation(conv.id, !conv.isPinned);
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -310,7 +432,7 @@ const ChatWidget = () => {
     try {
       await handleMuteConversationByUser(conv.id, !conv.isMutedByUser);
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -318,7 +440,7 @@ const ChatWidget = () => {
     try {
       await handleArchiveConversation(conv.id, !conv.isArchived);
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -328,18 +450,18 @@ const ChatWidget = () => {
   const handleGrant = async (accountId: number, role: ParticipantRole) => {
     try {
       await handleGrantRole(accountId, role);
-      toast.success('Đã cấp quyền ADMIN');
+      showNotice('Đã cấp quyền ADMIN', 'success');
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
   const handleRevoke = async (accountId: number) => {
     try {
       await handleRevokeRole(accountId);
-      toast.success('Đã hạ xuống thành viên thường');
+      showNotice('Đã hạ xuống thành viên thường', 'success');
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -350,20 +472,21 @@ const ChatWidget = () => {
         muteUntilFor(duration),
         MUTE_REASON[duration],
       );
-      toast.success(
+      showNotice(
         duration === 'forever' ? 'Đã mute vĩnh viễn' : `Đã mute ${duration}`,
+        'success',
       );
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
   const handleUnmute = async (accountId: number) => {
     try {
       await handleUnmuteMember(accountId);
-      toast.success('Đã bỏ mute');
+      showNotice('Đã bỏ mute', 'success');
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -371,18 +494,18 @@ const ChatWidget = () => {
     if (!window.confirm('Cấm thành viên này gửi tin nhắn?')) return;
     try {
       await handleBanMember(accountId, 'Vi phạm nội quy');
-      toast.success('Đã cấm thành viên');
+      showNotice('Đã cấm thành viên', 'success');
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
   const handleUnban = async (accountId: number) => {
     try {
       await handleUnbanMember(accountId);
-      toast.success('Đã bỏ cấm');
+      showNotice('Đã bỏ cấm', 'success');
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -390,9 +513,9 @@ const ChatWidget = () => {
     if (!window.confirm('Xoá thành viên này khỏi nhóm?')) return;
     try {
       await handleRemoveMember(accountId);
-      toast.success('Đã xoá khỏi nhóm');
+      showNotice('Đã xoá khỏi nhóm', 'success');
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -406,9 +529,9 @@ const ChatWidget = () => {
     }
     try {
       await handleTransferOwnership(accountId);
-      toast.success('Đã chuyển quyền trưởng nhóm');
+      showNotice('Đã chuyển quyền trưởng nhóm', 'success');
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
@@ -418,14 +541,15 @@ const ChatWidget = () => {
       setView('chat');
       setReplyingTo(null);
       setTab('conversations');
+      setNotice(null);
     } catch {
-      /* đã toast */
+      /* đã báo trong khung chat */
     }
   };
 
   const handleAddMembers = async (accountIds: number[]) => {
     await handleAddParticipants(accountIds);
-    toast.success('Đã thêm thành viên');
+    showNotice('Đã thêm thành viên', 'success');
   };
 
   if (!isAuthenticated) return null;
@@ -440,6 +564,9 @@ const ChatWidget = () => {
         ? 'bg-white text-brand-700 shadow-[0_1px_3px_rgba(15,23,42,0.12)]'
         : 'text-slate-500 hover:text-slate-700'
     }`;
+
+  const isSearchingInMain =
+    tab === 'conversations' && searchTerm.trim().length > 0;
 
   // ═══════════════════════════════════════════════════════════════
   // RENDER
@@ -462,7 +589,7 @@ const ChatWidget = () => {
       </button>
 
       {open && (
-        <div className="fixed bottom-5 right-5 z-[1200] flex h-[600px] w-[400px] max-h-[calc(100vh-24px)] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_24px_48px_-18px_rgba(15,23,42,0.30),0_2px_10px_rgba(15,23,42,0.06)] animate-chat-in">
+        <div className="fixed bottom-20 right-5 z-[1500] flex h-[540px] w-[400px] max-h-[calc(100vh-100px)] max-w-[calc(100vw-24px)] flex-col overflow-hidden rounded-2xl border border-slate-200 bg-white shadow-[0_24px_48px_-18px_rgba(15,23,42,0.30),0_2px_10px_rgba(15,23,42,0.06)] animate-chat-in">
           {/* ════════ HEADER ════════ */}
           {view === 'list' && (
             <ChatWindowHeader
@@ -534,7 +661,11 @@ const ChatWidget = () => {
           {view === 'createGroup' && (
             <ChatWindowHeader
               title="Tạo nhóm chat"
-              subtitle="Nhập tên và chọn thành viên"
+              subtitle={
+                isInstructor()
+                  ? 'Tạo nhóm tùy chọn hoặc nhóm theo khóa học'
+                  : 'Nhập tên và chọn thành viên'
+              }
               showBack
               onBack={() => setView('list')}
               onClose={handleClose}
@@ -549,11 +680,41 @@ const ChatWidget = () => {
             </div>
           )}
 
+          {/* ════════ THÔNG BÁO NỘI BỘ TRONG PHẠM VI KHUNG CHAT ════════ */}
+          {notice && (
+            <div
+              key={notice.id}
+              className={`flex shrink-0 items-center gap-2 border-b px-3 py-1.5 text-[11.5px] font-semibold ${
+                notice.type === 'error'
+                  ? 'border-rose-200 bg-rose-50 text-rose-600'
+                  : 'border-emerald-200 bg-emerald-50 text-emerald-700'
+              }`}
+            >
+              {notice.type === 'error' ? (
+                <FaExclamationCircle size={12} className="shrink-0" />
+              ) : (
+                <FaCheckCircle size={12} className="shrink-0" />
+              )}
+              <span className="min-w-0 flex-1 truncate" title={notice.text}>
+                {notice.text}
+              </span>
+              <button
+                type="button"
+                onClick={() => setNotice(null)}
+                className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded border-0 !bg-transparent !p-0 text-current opacity-60 hover:opacity-100"
+                title="Đóng"
+              >
+                <FaTimes size={10} />
+              </button>
+            </div>
+          )}
+
           {/* ════════ LIST VIEW ════════ */}
           {view === 'list' && (
             <div className="flex min-h-0 flex-1 flex-col bg-white">
-              <div className="shrink-0 px-3 pb-0.5 pt-2.5">
-                <div className="flex gap-0.5 rounded-xl bg-slate-100 p-[3px]">
+              {/* Thanh tab + Nút Tạo nhóm */}
+              <div className="flex shrink-0 items-center gap-2 px-3 pb-0.5 pt-2.5">
+                <div className="flex flex-1 gap-0.5 rounded-xl bg-slate-100 p-[3px]">
                   <button
                     type="button"
                     onClick={() => setTab('conversations')}
@@ -573,59 +734,119 @@ const ChatWidget = () => {
                       </span>
                     )}
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => setTab('new')}
-                    className={tabClass(tab === 'new')}
-                  >
-                    <FaUsers size={10} /> Mới
-                  </button>
                 </div>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setNotice(null);
+                    setView('createGroup');
+                  }}
+                  className="inline-flex h-[34px] shrink-0 items-center gap-1.5 rounded-xl border border-brand/20 bg-brand/10 px-2.5 text-[11.5px] font-semibold text-brand-700 transition-colors hover:bg-brand/15 active:bg-brand/20"
+                  title="Tạo nhóm chat mới"
+                >
+                  <FaUsers size={11} />
+                  <span>Tạo nhóm</span>
+                </button>
               </div>
 
-              {tab === 'new' ? (
-                <NewChatView
-                  onStartChat={handleStartChat}
-                  onCreateGroup={() => setView('createGroup')}
-                  startingId={startingId}
+              {/* Danh sách hội thoại + ô search dùng chung */}
+              <div className="flex min-h-0 flex-1 flex-col">
+                <ConversationList
+                  conversations={
+                    tab === 'archived' ? archivedList : activeList
+                  }
+                  currentUserId={currentUserId}
+                  loading={loading}
+                  searchTerm={searchTerm}
+                  onSearchChange={setSearchTerm}
+                  emptyTitle={
+                    tab === 'archived'
+                      ? 'Không có hội thoại lưu trữ'
+                      : isSearchingInMain
+                        ? 'Không có hội thoại khớp từ khoá'
+                        : 'Chưa có cuộc trò chuyện nào'
+                  }
+                  emptyHint={
+                    tab === 'archived'
+                      ? 'Hội thoại bạn lưu trữ sẽ xuất hiện ở đây'
+                      : isSearchingInMain
+                        ? 'Xem kết quả người dùng bên dưới hoặc tạo nhóm mới'
+                        : 'Nhập tên hoặc email vào ô tìm kiếm để bắt đầu'
+                  }
+                  emptyActionLabel={
+                    tab === 'conversations' && !searchTerm
+                      ? '+ Tạo nhóm chat'
+                      : undefined
+                  }
+                  onEmptyAction={() => setView('createGroup')}
+                  onOpen={openConversation}
+                  onPin={handlePin}
+                  onToggleMute={handleToggleMute}
+                  onToggleArchive={handleToggleArchive}
                 />
-              ) : (
-                <div className="flex min-h-0 flex-1 flex-col">
-                  <ConversationList
-                    conversations={
-                      tab === 'archived' ? archivedList : activeList
-                    }
-                    currentUserId={currentUserId}
-                    loading={loading}
-                    searchTerm={searchTerm}
-                    onSearchChange={setSearchTerm}
-                    emptyTitle={
-                      tab === 'archived'
-                        ? 'Không có hội thoại lưu trữ'
-                        : searchTerm
-                          ? 'Không tìm thấy kết quả'
-                          : 'Chưa có cuộc trò chuyện nào'
-                    }
-                    emptyHint={
-                      tab === 'archived'
-                        ? 'Hội thoại bạn lưu trữ sẽ xuất hiện ở đây'
-                        : searchTerm
-                          ? 'Thử từ khoá khác'
-                          : 'Bắt đầu trò chuyện với đồng nghiệp'
-                    }
-                    emptyActionLabel={
-                      tab === 'conversations' && !searchTerm
-                        ? '+ Bắt đầu trò chuyện'
-                        : undefined
-                    }
-                    onEmptyAction={() => setTab('new')}
-                    onOpen={openConversation}
-                    onPin={handlePin}
-                    onToggleMute={handleToggleMute}
-                    onToggleArchive={handleToggleArchive}
-                  />
-                </div>
-              )}
+
+                {/* Kết quả tìm người dùng mới ngay dưới ô search của Đoạn chat */}
+                {isSearchingInMain && (
+                  <div className="max-h-[45%] shrink-0 overflow-y-auto border-t border-slate-100 bg-slate-50/60 px-3 py-2">
+                    <div className="mb-1.5 text-[10.5px] font-bold uppercase tracking-wide text-slate-400">
+                      Bắt đầu trò chuyện mới
+                    </div>
+
+                    {searchingUsers ? (
+                      <div className="py-3 text-center text-xs text-slate-400">
+                        Đang tìm người dùng...
+                      </div>
+                    ) : userResults.length === 0 ? (
+                      <div className="py-2 text-center text-xs text-slate-400">
+                        Không tìm thấy người dùng nào khác
+                      </div>
+                    ) : (
+                      <div className="flex flex-col gap-1">
+                        {userResults.map((u) => {
+                          const displayName =
+                            u.fullName || u.email || `User #${u.accountId}`;
+                          const isStarting = startingId === u.accountId;
+                          return (
+                            <button
+                              key={u.accountId}
+                              type="button"
+                              disabled={isStarting}
+                              onClick={() => void handleStartChat(u)}
+                              className="flex w-full items-center gap-2.5 rounded-xl border-0 bg-white px-2.5 py-2 text-left transition-colors hover:bg-brand/5 disabled:opacity-60"
+                            >
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand/15 text-xs font-bold text-brand-700">
+                                {u.avatarUrl ? (
+                                  <img
+                                    src={u.avatarUrl}
+                                    alt=""
+                                    className="h-full w-full object-cover"
+                                  />
+                                ) : (
+                                  displayName.charAt(0).toUpperCase()
+                                )}
+                              </div>
+                              <div className="min-w-0 flex-1">
+                                <div className="truncate text-[12.5px] font-semibold text-slate-800">
+                                  {displayName}
+                                </div>
+                                {u.email && (
+                                  <div className="truncate text-[11px] text-slate-400">
+                                    {u.email}
+                                  </div>
+                                )}
+                              </div>
+                              <span className="shrink-0 rounded-lg bg-brand/10 px-2 py-1 text-[10.5px] font-semibold text-brand-700">
+                                {isStarting ? 'Đang mở...' : 'Nhắn tin'}
+                              </span>
+                            </button>
+                          );
+                        })}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
             </div>
           )}
 
@@ -660,23 +881,23 @@ const ChatWidget = () => {
 
           {/* ════════ MEMBERS VIEW ════════ */}
           {view === 'members' && activeConversation && (
-           <MembersView
-  participants={participants}
-  currentUserId={currentUserId}
-  isGroup={isGroup}
-  canManage={canManage}
-  isOwner={isOwner}
-  onGrantRole={handleGrant}
-  onRevokeRole={handleRevoke}
-  onMute={handleMute}
-  onUnmute={handleUnmute}
-  onBan={handleBan}
-  onUnban={handleUnban}
-  onKick={handleKick}
-  onTransferOwner={handleTransferOwner}
-  onStartPrivateChat={handleStartPrivate}
-  onAddMembers={() => setView('addMembers')}
-/>
+            <MembersView
+              participants={participants}
+              currentUserId={currentUserId}
+              isGroup={isGroup}
+              canManage={canManage}
+              isOwner={isOwner}
+              onGrantRole={handleGrant}
+              onRevokeRole={handleRevoke}
+              onMute={handleMute}
+              onUnmute={handleUnmute}
+              onBan={handleBan}
+              onUnban={handleUnban}
+              onKick={handleKick}
+              onTransferOwner={handleTransferOwner}
+              onStartPrivateChat={handleStartPrivate}
+              onAddMembers={() => setView('addMembers')}
+            />
           )}
 
           {/* ════════ ADD MEMBERS VIEW ════════ */}
@@ -692,10 +913,13 @@ const ChatWidget = () => {
           {view === 'createGroup' && (
             <CreateGroupView
               onCreate={createGroupConversation}
+              onCreateCourseGroup={openCourseGroupConversation}
+              existingConversations={conversations}
               onCreated={() => {
                 setTab('conversations');
                 setView('chat');
                 setReplyingTo(null);
+                setNotice(null);
               }}
             />
           )}

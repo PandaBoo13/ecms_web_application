@@ -143,36 +143,84 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         }
     }
 
-    // ============================================================
-    // AUTH-04: REFRESH TOKEN
-    // ============================================================
+//    // ============================================================
+//    // AUTH-04: REFRESH TOKEN
+//    // ============================================================
+//    @Override
+//    @Transactional
+//    public LoginResponse refreshToken(String refreshToken) {
+//
+//        if (Boolean.FALSE.equals(jwtService.isRefreshToken(refreshToken))
+//                || Boolean.TRUE.equals(jwtService.isTokenExpired(refreshToken))) {
+//            throw new ErrorHandler(HttpStatus.UNAUTHORIZED,
+//                    "Refresh token không hợp lệ hoặc đã hết hạn");
+//        }
+//
+//        String hash = hashToken(refreshToken);
+//        AuthSession session = authSessionRepository.findByRefreshTokenHash(hash)
+//                .orElseThrow(() -> new ErrorHandler(HttpStatus.UNAUTHORIZED, "Session không tồn tại"));
+//
+//        if (session.getRevokedAt() != null) {
+//            throw new ErrorHandler(HttpStatus.UNAUTHORIZED, "Session đã bị thu hồi");
+//        }
+//
+//        if (session.getExpiresAt().isBefore(LocalDateTime.now())) {
+//            throw new ErrorHandler(HttpStatus.UNAUTHORIZED, "Session đã hết hạn");
+//        }
+//
+//        Account account = session.getAccount();
+//        if (Boolean.FALSE.equals(account.getIsActive()) || account.getDeletedAt() != null) {
+//            throw new ErrorHandler(HttpStatus.FORBIDDEN, "Tài khoản đã bị vô hiệu hóa");
+//        }
+//
+//        String roleCode = account.getRole() != null ? account.getRole().getCode() : DEFAULT_ROLE;
+//        String newAccessToken = jwtService.generateAccessTokenWithUserInfo(
+//                account.getEmail(),
+//                Math.toIntExact(account.getId()),
+//                account.getEmail(),
+//                roleCode
+//        );
+//
+//        String newRefreshToken = jwtService.generateRefreshToken(account.getEmail());
+//        session.setRefreshTokenHash(hashToken(newRefreshToken));
+//        session.setLastActiveAt(LocalDateTime.now());
+//        authSessionRepository.save(session);
+//
+//        log.info("Refresh token thành công (rotated): email={}", account.getEmail());
+//
+//        int ttlSeconds = jwtService.getAccessTokenExpirationSeconds();
+//        return authMapper.toLoginResponse(newAccessToken, newRefreshToken, ttlSeconds);
+//    }
+
     @Override
     @Transactional
     public LoginResponse refreshToken(String refreshToken) {
 
-        if (Boolean.FALSE.equals(jwtService.isRefreshToken(refreshToken))
+        if (refreshToken == null || refreshToken.isBlank()
+                || Boolean.FALSE.equals(jwtService.isRefreshToken(refreshToken))
                 || Boolean.TRUE.equals(jwtService.isTokenExpired(refreshToken))) {
             throw new ErrorHandler(HttpStatus.UNAUTHORIZED,
                     "Refresh token không hợp lệ hoặc đã hết hạn");
         }
 
-        String hash = hashToken(refreshToken);
-        AuthSession session = authSessionRepository.findByRefreshTokenHash(hash)
-                .orElseThrow(() -> new ErrorHandler(HttpStatus.UNAUTHORIZED, "Session không tồn tại"));
-
-        if (session.getRevokedAt() != null) {
-            throw new ErrorHandler(HttpStatus.UNAUTHORIZED, "Session đã bị thu hồi");
+        // 1. Bỏ qua authSessionRepository -> lấy email trực tiếp từ refresh token
+        String email = jwtService.extractUsername(refreshToken);
+        if (email == null || email.isBlank()) {
+            throw new ErrorHandler(HttpStatus.UNAUTHORIZED,
+                    "Refresh token không hợp lệ");
         }
 
-        if (session.getExpiresAt().isBefore(LocalDateTime.now())) {
-            throw new ErrorHandler(HttpStatus.UNAUTHORIZED, "Session đã hết hạn");
-        }
+        // 2. Kiểm tra tài khoản còn tồn tại và đang hoạt động
+        Account account = accountRepository.findByEmailWithRole(email)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.UNAUTHORIZED,
+                        "Tài khoản không tồn tại"));
 
-        Account account = session.getAccount();
         if (Boolean.FALSE.equals(account.getIsActive()) || account.getDeletedAt() != null) {
-            throw new ErrorHandler(HttpStatus.FORBIDDEN, "Tài khoản đã bị vô hiệu hóa");
+            throw new ErrorHandler(HttpStatus.FORBIDDEN,
+                    "Tài khoản đã bị vô hiệu hóa");
         }
 
+        // 3. Cấp lại access token (và refresh token mới nếu muốn)
         String roleCode = account.getRole() != null ? account.getRole().getCode() : DEFAULT_ROLE;
         String newAccessToken = jwtService.generateAccessTokenWithUserInfo(
                 account.getEmail(),
@@ -182,16 +230,12 @@ public class AuthenticationServiceImpl implements AuthenticationService {
         );
 
         String newRefreshToken = jwtService.generateRefreshToken(account.getEmail());
-        session.setRefreshTokenHash(hashToken(newRefreshToken));
-        session.setLastActiveAt(LocalDateTime.now());
-        authSessionRepository.save(session);
 
-        log.info("Refresh token thành công (rotated): email={}", account.getEmail());
+        log.info("Refresh token thành công (bỏ qua auth_sessions): email={}", account.getEmail());
 
         int ttlSeconds = jwtService.getAccessTokenExpirationSeconds();
         return authMapper.toLoginResponse(newAccessToken, newRefreshToken, ttlSeconds);
     }
-
     // ============================================================
     // AUTH-05: GET CURRENT USER INFO
     // ============================================================

@@ -4,9 +4,13 @@ import com.ecms_web_application.OC01.config.SecurityUtils;
 import com.ecms_web_application.OC01.dto.request.chat.*;
 import com.ecms_web_application.OC01.dto.response.RequestResponse;
 import com.ecms_web_application.OC01.dto.response.chat.*;
+import com.ecms_web_application.OC01.entity.Account;
+import com.ecms_web_application.OC01.entity.UserProfile;
+import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.service.chat.ChatConversationService;
 import com.ecms_web_application.OC01.service.chat.ChatMemberService;
 import com.ecms_web_application.OC01.service.chat.ChatMessageService;
+import com.ecms_web_application.OC01.service.impl.chat.ChatPermissionCacheService;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -26,6 +30,8 @@ public class ChatController {
     private final ChatConversationService conversationService;
     private final ChatMessageService messageService;
     private final ChatMemberService memberService;
+    private final ChatPermissionCacheService permissionCacheService;
+    private final AccountRepository accountRepository;
 
     // =====================================================================
     // MỞ / TẠO HỘI THOẠI
@@ -61,7 +67,7 @@ public class ChatController {
     }
 
     // =====================================================================
-    // DANH SÁCH / CHI TIẾT
+    // DANH SÁCH / CHI TIẾT / QUYỀN (REDIS CACHE)
     // =====================================================================
 
     @GetMapping("/conversations")
@@ -82,6 +88,14 @@ public class ChatController {
         Long me = SecurityUtils.requireCurrentAccountId();
         ChatConversationDetailResponse data =
                 conversationService.getConversationDetail(id, me);
+        return ResponseEntity.ok(new RequestResponse(data, "OK"));
+    }
+
+    /** Lấy quyền hiện tại của user trong hội thoại & nạp sẵn vào Redis cache */
+    @GetMapping("/conversations/{id}/permissions")
+    public ResponseEntity<RequestResponse> getConversationPermissions(@PathVariable Long id) {
+        Long me = SecurityUtils.requireCurrentAccountId();
+        ChatAccessResponse data = permissionCacheService.getAccess(id, me);
         return ResponseEntity.ok(new RequestResponse(data, "OK"));
     }
 
@@ -157,11 +171,6 @@ public class ChatController {
         return ResponseEntity.ok(new RequestResponse(data, "Đã thêm thành viên"));
     }
 
-    /**
-     * Rời hoặc kick:
-     * - Nếu {accountId} == currentAccountId → tự rời nhóm
-     * - Nếu {accountId} khác → kick thành viên
-     */
     @DeleteMapping("/conversations/{id}/participants/{accountId}")
     public ResponseEntity<RequestResponse> removeParticipant(
             @PathVariable Long id,
@@ -258,47 +267,39 @@ public class ChatController {
                 messageService.listMessages(id, me, beforeId, limit);
         return ResponseEntity.ok(new RequestResponse(data, "OK"));
     }
-
-    @GetMapping("/conversations/{id}/messages/search")
-    public ResponseEntity<RequestResponse> searchMessages(
-            @PathVariable Long id,
-            @RequestParam String keyword,
-            @RequestParam(defaultValue = "0") int page,
-            @RequestParam(defaultValue = "20") int size) {
-        Long me = SecurityUtils.requireCurrentAccountId();
-        Pageable pageable = PageRequest.of(Math.max(0, page), Math.min(Math.max(1, size), 100));
-        Page<ChatMessageResponse> data =
-                messageService.searchMessages(id, me, keyword, pageable);
-        return ResponseEntity.ok(new RequestResponse(data, "OK"));
-    }
-
-    @PutMapping("/messages/{id}")
-    public ResponseEntity<RequestResponse> editMessage(
-            @PathVariable Long id,
-            @Valid @RequestBody UpdateMessageRequest req) {
-        Long me = SecurityUtils.requireCurrentAccountId();
-        ChatMessageResponse data = messageService.editMessage(id, me, req);
-        return ResponseEntity.ok(new RequestResponse(data, "Đã sửa tin nhắn"));
-    }
-
-    @DeleteMapping("/messages/{id}")
-    public ResponseEntity<RequestResponse> deleteMessage(@PathVariable Long id) {
-        Long me = SecurityUtils.requireCurrentAccountId();
-        messageService.deleteMessage(id, me);
-        return ResponseEntity.ok(new RequestResponse("OK"));
-    }
-
-    // =====================================================================
-    // TÌM USER ĐỂ MỜI / MỞ PRIVATE CHAT
-    // =====================================================================
-
     @GetMapping("/users/search")
     public ResponseEntity<RequestResponse> searchUsers(
-            @RequestParam String keyword,
+            @RequestParam(defaultValue = "") String keyword,
             @RequestParam(defaultValue = "20") int limit) {
         Long me = SecurityUtils.requireCurrentAccountId();
-        List<ChatUserSearchResponse> data =
-                conversationService.searchUsersForChat(me, keyword, limit);
+
+        // Truyền "" nếu rỗng để khớp điều kiện (:kw = '') trong AccountRepository.searchForChat
+        String kw = keyword == null ? "" : keyword.trim();
+        if (kw.isEmpty()) {
+            return ResponseEntity.ok(new RequestResponse(List.of(), "OK"));
+        }
+
+        int safeLimit = Math.max(1, Math.min(limit, 50));
+        Page<Account> page = accountRepository.searchForChat(
+                kw, PageRequest.of(0, safeLimit + 1));
+
+        List<ChatAccountSummary> data = page.getContent().stream()
+                .filter(acc -> !acc.getId().equals(me))
+                .limit(safeLimit)
+                .map(this::toAccountSummary)
+                .toList();
+
         return ResponseEntity.ok(new RequestResponse(data, "OK"));
+    }
+
+    private ChatAccountSummary toAccountSummary(Account acc) {
+        UserProfile profile = acc.getUserProfile();
+        return ChatAccountSummary.builder()
+                .accountId(acc.getId())
+                .email(acc.getEmail())
+                .fullName(profile != null ? profile.getFullName() : null)
+                .avatarUrl(profile != null ? profile.getAvatarUrl() : null)
+
+                .build();
     }
 }

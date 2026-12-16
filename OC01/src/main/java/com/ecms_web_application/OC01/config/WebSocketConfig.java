@@ -2,8 +2,8 @@ package com.ecms_web_application.OC01.config;
 
 import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.repository.AccountRepository;
-import com.ecms_web_application.OC01.repository.chat.ChatParticipantRepository;
 import com.ecms_web_application.OC01.service.AccountService;
+import com.ecms_web_application.OC01.service.impl.chat.ChatPermissionCacheService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -37,9 +37,9 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * WebSocket config (đã đồng bộ với hệ thống chat mới):
+ * WebSocket config (đã đồng bộ với hệ thống chat mới + Redis permission cache):
  *  1. CONNECT: fail-closed (thiếu/sai token -> reject). Lưu accountId vào session.
- *  2. SUBSCRIBE/SEND: whitelist destination + check membership theo chatStatus ACTIVE/MUTED.
+ *  2. SUBSCRIBE/SEND: whitelist destination + check quyền đọc qua Redis (0 query DB trên broker thread).
  *  3. Topic chat:
  *      - /topic/conversation/{convId}  (broadcast trong phòng)
  *      - /topic/user/{accountId}       (riêng cho từng user)
@@ -53,7 +53,7 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final JwtService jwtService;
     private final AccountService accountService;
     private final CookieUtil cookieUtil;
-    private final ChatParticipantRepository chatParticipantRepository;
+    private final ChatPermissionCacheService permissionCacheService;
     private final AccountRepository accountRepository;
 
     @Value("${app.websocket.allowed-origins:http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173}")
@@ -147,10 +147,13 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
             UserDetails userDetails = accountService.loadUserByUsername(username);
 
-            // Resolve accountId chắc chắn từ DB — không phụ thuộc Account có implements UserDetails hay không
-            Long accountId = accountRepository.findByEmail(username)
+            // Ưu tiên lấy accountId trực tiếp từ UserDetails nếu là Account để tránh query DB lần 2
+            Long accountId = (userDetails instanceof Account acc && acc.getId() != null)
+                    ? acc.getId()
+                    : accountRepository.findByEmail(username)
                     .map(Account::getId)
                     .orElse(null);
+
             if (accountId == null) {
                 log.warn("[WS] CONNECT rejected: account not found for username={}", username);
                 throw new MessagingException("Account not found");
@@ -227,17 +230,26 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             }
         }
 
-        // /topic/conversation/{convId} — phải là participant ACTIVE hoặc MUTED
+        // /topic/conversation/{convId} — check quyền đọc qua Redis cache (< 1ms, không chạm DB)
         Matcher mConv = CONVERSATION_TOPIC_PATTERN.matcher(destination);
         if (mConv.matches()) {
             try {
                 Long convId = Long.parseLong(mConv.group(1));
-                return chatParticipantRepository.existsActiveParticipant(convId, currentId);
+                return canReadConversation(convId, currentId);
             } catch (NumberFormatException e) {
                 return false;
             }
         }
         return false;
+    }
+
+    private boolean canReadConversation(Long convId, Long currentId) {
+        try {
+            permissionCacheService.assertCanRead(convId, currentId);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ==================== SEND ====================

@@ -28,7 +28,7 @@ spring:
         read-timeout-ms: ${FACE_AI_READ_TIMEOUT_MS:15000}
 
   # ══════════════════════════════════════════════════════════════
-  # DATASOURCE — PostgreSQL (Neon)
+  # DATASOURCE — PostgreSQL (Neon Pooler)
   # ══════════════════════════════════════════════════════════════
   datasource:
     url: jdbc:postgresql://ep-still-thunder-b34jmg2d-pooler.c-4.ap-southeast-1.aws.neon.tech:5432/neondb?sslmode=require
@@ -37,20 +37,21 @@ spring:
     driver-class-name: org.postgresql.Driver
 
     hikari:
-      maximum-pool-size: ${DB_POOL_MAX:15}
-      minimum-idle: ${DB_POOL_MIN:2}
-      connection-timeout: 30000
-      idle-timeout: 180000               # 3 phút (< 5 phút idle timeout của Neon)
-      max-lifetime: 240000               # 4 phút (< 5 phút idle timeout của Neon)
-      keepalive-time: 120000             # Ping mỗi 2 phút để giữ kết nối sống
+      maximum-pool-size: ${DB_POOL_MAX:12}
+      minimum-idle: ${DB_POOL_MIN:1}
+      connection-timeout: 15000
+      validation-timeout: 3000
+      idle-timeout: 60000
+      max-lifetime: 120000
+      keepalive-time: 45000
       leak-detection-threshold: 60000
 
       data-source-properties:
-        cachePrepStmts: true
-        prepStmtCacheSize: 250
-        prepStmtCacheSqlLimit: 2048
-        useServerPrepStmts: true
-        rewriteBatchedStatements: true
+        tcpKeepAlive: true
+        connectTimeout: 10
+        socketTimeout: 30
+        prepareThreshold: 0
+        reWriteBatchedInserts: true
         defaultRowFetchSize: 100
 
   # ══════════════════════════════════════════════════════════════

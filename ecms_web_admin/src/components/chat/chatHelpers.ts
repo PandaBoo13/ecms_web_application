@@ -142,3 +142,14 @@ export const anchorMenu = (el: HTMLElement, width: number, height = 260) => {
   );
   return { top, left };
 };
+
+/** Sự kiện mở thẳng khung ChatWidget tới một hội thoại cụ thể (vd: nhóm chat khóa học) */
+export const CHAT_OPEN_CONVERSATION_EVENT = 'chat:open-conversation';
+
+export const dispatchOpenConversation = (conversation: AnyConversation) => {
+  window.dispatchEvent(
+    new CustomEvent<AnyConversation>(CHAT_OPEN_CONVERSATION_EVENT, {
+      detail: conversation,
+    }),
+  );
+};

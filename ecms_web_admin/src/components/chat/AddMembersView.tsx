@@ -26,7 +26,7 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  // Chỉ loại những người đang ACTIVE hoặc MUTED; người LEFT / BANNED vẫn cho phép mời lại (Checklist 5.2)
+  // Chỉ loại những người đang ACTIVE hoặc MUTED; người LEFT / BANNED vẫn cho phép mời lại
   const existingActiveIds = useMemo(
     () =>
       participants
@@ -59,10 +59,14 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
       await onAdd(selectedIds);
       setSelected([]);
       onDone();
-    } catch (err: any) {
+    } catch (err) {
+      const e = err as {
+        response?: { data?: { message?: string } };
+        message?: string;
+      };
       setError(
-        err?.response?.data?.message ||
-          err?.message ||
+        e?.response?.data?.message ||
+          e?.message ||
           'Không thể thêm thành viên',
       );
     } finally {
@@ -74,16 +78,16 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
     <div className="flex min-h-0 flex-1 flex-col bg-white">
       {selected.length > 0 && (
         <div className="shrink-0 border-b border-slate-100 px-3 pb-2.5 pt-2.5">
-          <div className="flex max-h-[76px] flex-wrap gap-1 overflow-y-auto">
-            <span className="self-center text-[10.5px] font-semibold text-slate-500">
+          <div className="flex max-h-[76px] flex-wrap items-center gap-1.5 overflow-y-auto">
+            <span className="text-[10.5px] font-semibold text-slate-500">
               Đã chọn {selected.length}:
             </span>
             {selected.map((u) => (
               <span
                 key={u.accountId}
-                className="inline-flex items-center gap-1 rounded-full bg-brand/10 py-0.5 pl-2 pr-1 text-[10.5px] font-semibold leading-4 text-brand-700"
+                className="inline-flex items-center gap-1 rounded-full bg-brand/10 py-0.5 pl-2.5 pr-1 text-[11px] font-semibold leading-4 text-brand-700"
               >
-                <span className="max-w-[120px] truncate">
+                <span className="max-w-[130px] truncate">
                   {u.fullName || u.email || `User #${u.accountId}`}
                 </span>
                 <button
@@ -93,7 +97,7 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
                       prev.filter((x) => x.accountId !== u.accountId),
                     )
                   }
-                  className="rounded-full border-0 bg-transparent p-0.5 transition-colors hover:bg-brand/20"
+                  className="inline-flex h-4 w-4 cursor-pointer items-center justify-center rounded-full border-0 !bg-transparent !p-0 text-brand-700 transition-colors hover:!bg-brand/20"
                   title="Bỏ chọn"
                 >
                   <FaTimes size={8} />
@@ -114,7 +118,7 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
         idleHint="Nhập ít nhất 2 ký tự để tìm người dùng"
       />
 
-      <div className="shrink-0 border-t border-slate-200 px-3 pb-2.5 pt-2">
+      <div className="shrink-0 border-t border-slate-200 bg-white px-3 pb-2.5 pt-2">
         {error && (
           <div className="mb-1.5 text-[11px] font-semibold text-rose-500">
             {error}
@@ -125,14 +129,14 @@ const AddMembersView = ({ participants, onAdd, onDone }: Props) => {
             type="button"
             onClick={handleSubmit}
             disabled={submitting || selectedIds.length === 0}
-            className="inline-flex h-9 flex-1 items-center justify-center gap-2 rounded-xl bg-brand px-3 text-xs font-bold text-white transition-colors hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-45"
+            className="inline-flex h-9 flex-1 cursor-pointer items-center justify-center gap-2 rounded-xl border-0 !bg-brand px-3 text-xs font-bold !text-white shadow-sm transition-colors hover:!bg-brand-600 disabled:cursor-not-allowed disabled:opacity-45"
           >
             {submitting ? (
               <FaSpinner className="animate-spin" size={12} />
             ) : (
               <FaUserPlus size={12} />
             )}
-            Thêm vào nhóm
+            <span>Thêm vào nhóm</span>
           </button>
           <span className="shrink-0 whitespace-nowrap text-[10.5px] text-slate-400">
             Nhóm có {activeMembersCount} người
