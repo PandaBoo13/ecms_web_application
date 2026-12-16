@@ -2,6 +2,7 @@
 import api from '../api/axiosConfig';
 import type {
   BanParticipantRequest,
+  ChatAccessResponse,
   ChatConversationDetailResponse,
   ChatConversationResponse,
   ChatMessagePageResponse,
@@ -11,7 +12,6 @@ import type {
   CreateGroupChatRequest,
   InviteParticipantsRequest,
   MarkReadRequest,
-  MessagePermission,
   MuteParticipantRequest,
   ParticipantRole,
   SendMessageRequest,
@@ -38,7 +38,7 @@ const unwrap = <T>(res: { data?: RequestResponse<T> | T }): T => {
 };
 
 // =====================================================================
-// 1. CONVERSATIONS — mở / tạo / list / detail / settings
+// 1. CONVERSATIONS — mở / tạo / list / detail / permissions / settings
 // =====================================================================
 
 /** Mở hoặc tạo chat đơn 1-1 với 1 account khác */
@@ -98,6 +98,16 @@ export const getConversationDetail = async (
 ): Promise<ChatConversationDetailResponse> => {
   const res = await api.get<RequestResponse<ChatConversationDetailResponse>>(
     `${BASE}/conversations/${id}`,
+  );
+  return unwrap(res);
+};
+
+/** Lấy quyền hiện tại của user trong hội thoại & làm ấm Redis cache trên BE */
+export const getConversationPermissions = async (
+  id: number,
+): Promise<ChatAccessResponse> => {
+  const res = await api.get<RequestResponse<ChatAccessResponse>>(
+    `${BASE}/conversations/${id}/permissions`,
   );
   return unwrap(res);
 };
@@ -354,6 +364,7 @@ export const chatApi = {
   openCourseGroup,
   getMyConversations,
   getConversationDetail,
+  getConversationPermissions,
   updateConversationSettings,
   // preferences
   markRead,

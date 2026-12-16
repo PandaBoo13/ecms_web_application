@@ -17,23 +17,50 @@ import java.util.Optional;
 @Repository
 public interface ChatMessageRepository extends JpaRepository<ChatMessage, Long> {
 
-    /** Load tin nhắn mới nhất theo trang (pageable.sort = id DESC) */
-    Page<ChatMessage> findByConversationId(Long conversationId, Pageable pageable);
+    /** Cursor trang đầu: lấy N+1 tin mới nhất kèm sender + profile trong 1 query, KHÔNG chạy COUNT(*) */
+    @Query("""
+        SELECT m FROM ChatMessage m
+        JOIN FETCH m.sender s
+        LEFT JOIN FETCH s.userProfile
+        WHERE m.conversation.id = :conversationId
+        ORDER BY m.id DESC
+        """)
+    List<ChatMessage> findLatestWithSender(
+            @Param("conversationId") Long conversationId,
+            Pageable pageable);
 
-    /** Cursor pagination: lấy các tin cũ hơn messageId cho trước */
-    Page<ChatMessage> findByConversationIdAndIdLessThanOrderByIdDesc(
-            Long conversationId, Long beforeId, Pageable pageable);
+    /** Cursor trang tiếp: lấy N+1 tin cũ hơn beforeId kèm sender + profile, KHÔNG chạy COUNT(*) */
+    @Query("""
+        SELECT m FROM ChatMessage m
+        JOIN FETCH m.sender s
+        LEFT JOIN FETCH s.userProfile
+        WHERE m.conversation.id = :conversationId
+          AND m.id < :beforeId
+        ORDER BY m.id DESC
+        """)
+    List<ChatMessage> findBeforeWithSender(
+            @Param("conversationId") Long conversationId,
+            @Param("beforeId") Long beforeId,
+            Pageable pageable);
 
     Optional<ChatMessage> findByIdAndIsDeletedFalse(Long id);
 
     List<ChatMessage> findByIdIn(Collection<Long> ids);
 
-    @Query("""
+    @Query(value = """
         SELECT m FROM ChatMessage m
+        JOIN FETCH m.sender s
+        LEFT JOIN FETCH s.userProfile
         WHERE m.conversation.id = :conversationId
           AND m.isDeleted = false
           AND LOWER(COALESCE(m.content, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
         ORDER BY m.id DESC
+        """,
+            countQuery = """
+        SELECT COUNT(m) FROM ChatMessage m
+        WHERE m.conversation.id = :conversationId
+          AND m.isDeleted = false
+          AND LOWER(COALESCE(m.content, '')) LIKE LOWER(CONCAT('%', :keyword, '%'))
         """)
     Page<ChatMessage> searchInConversation(
             @Param("conversationId") Long conversationId,

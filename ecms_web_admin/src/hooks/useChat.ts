@@ -1,9 +1,10 @@
 // src/hooks/useChat.ts
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useAuth } from './useAuth';
-import { connectWs, subscribeWs } from '../services/wsClient';
+import { connectWs, publishWs, subscribeWs } from '../services/wsClient';
 import * as chatService from '../services/api/chat';
 import type {
+  ChatAccessResponse,
   ChatConversationDetailResponse,
   ChatConversationResponse,
   ChatMessageResponse,
@@ -26,6 +27,17 @@ export type ActiveConversation =
 
 type AnyErr = { response?: { data?: { message?: string } }; message?: string };
 
+type AuthUserLike = {
+  accountId?: number;
+  fullName?: string | null;
+  email?: string | null;
+  avatarUrl?: string | null;
+};
+
+type WsUserEvent =
+  | WsUnreadChangedEvent
+  | { type: 'MESSAGE_ERROR'; data?: { message?: string } };
+
 const buildMessagePreview = (req: SendMessageRequest): string => {
   const text = req.content?.trim();
   if (text) return text.slice(0, 255);
@@ -37,7 +49,13 @@ const buildMessagePreview = (req: SendMessageRequest): string => {
 
 export const useChat = (onError?: (msg: string) => void) => {
   const { user } = useAuth();
-  const currentUserId = user?.accountId;
+  const authUser = user as AuthUserLike | null | undefined;
+  const currentUserId = authUser?.accountId;
+
+  const currentUserRef = useRef<AuthUserLike | null | undefined>(authUser);
+  useEffect(() => {
+    currentUserRef.current = authUser;
+  }, [authUser]);
 
   // ═══════════════════════════════════════════════════════════
   // ERROR — giữ callback trong ref để mọi handler giữ identity ổn định
@@ -65,6 +83,7 @@ export const useChat = (onError?: (msg: string) => void) => {
   const [conversations, setConversations] = useState<ChatConversationResponse[]>([]);
   const [activeConversation, setActiveConversation] =
     useState<ActiveConversation | null>(null);
+  const [access, setAccess] = useState<ChatAccessResponse | null>(null);
   const [messages, setMessages] = useState<ChatMessageResponse[]>([]);
   const [participants, setParticipants] = useState<ChatParticipantResponse[]>([]);
   const [typingUsers, setTypingUsers] = useState<Set<number>>(new Set());
@@ -77,6 +96,14 @@ export const useChat = (onError?: (msg: string) => void) => {
 
   /** Cursor (id tin nhắn cũ nhất hiện có) dùng để tải trang cũ hơn */
   const nextCursorIdRef = useRef<number | null>(null);
+  /** Ref theo dõi hội thoại đang mở để tránh race-condition & tái subscribe WS global */
+  const activeConvIdRef = useRef<number | null>(null);
+  /** Hàng đợi tempId đang chờ server xác nhận qua WS (dùng để rollback nếu nhận MESSAGE_ERROR) */
+  const pendingWsTempIdsRef = useRef<number[]>([]);
+
+  useEffect(() => {
+    activeConvIdRef.current = activeConversation?.id ?? null;
+  }, [activeConversation?.id]);
 
   const totalUnread = useMemo(
     () => conversations.reduce((s, c) => s + (c.unreadCount || 0), 0),
@@ -126,13 +153,25 @@ export const useChat = (onError?: (msg: string) => void) => {
   const fetchConversationDetail = useCallback(async (convId: number) => {
     try {
       const detail = await chatService.getConversationDetail(convId);
-      if (!detail) return;
+      if (!detail || activeConvIdRef.current !== convId) return;
       setActiveConversation(detail);
       if (Array.isArray(detail.participants)) {
         setParticipants(detail.participants);
       }
     } catch (err) {
       console.error('[useChat] fetchConversationDetail:', err);
+    }
+  }, []);
+
+  /** Nạp snapshot quyền từ Redis cache trên BE */
+  const refreshAccess = useCallback(async (convId: number) => {
+    try {
+      const perm = await chatService.getConversationPermissions(convId);
+      if (perm && activeConvIdRef.current === convId) {
+        setAccess(perm);
+      }
+    } catch (err) {
+      console.error('[useChat] refreshAccess:', err);
     }
   }, []);
 
@@ -145,6 +184,8 @@ export const useChat = (onError?: (msg: string) => void) => {
           undefined,
           MESSAGE_PAGE_SIZE,
         );
+        if (activeConvIdRef.current !== convId) return;
+
         const items = Array.isArray(page?.items) ? page.items : [];
         setMessages(items);
         nextCursorIdRef.current = page?.nextCursorId ?? null;
@@ -158,9 +199,13 @@ export const useChat = (onError?: (msg: string) => void) => {
           );
         }
       } catch (err) {
-        errMsg(err, 'Không tải được tin nhắn');
+        if (activeConvIdRef.current === convId) {
+          errMsg(err, 'Không tải được tin nhắn');
+        }
       } finally {
-        setLoadingMessages(false);
+        if (activeConvIdRef.current === convId) {
+          setLoadingMessages(false);
+        }
       }
     },
     [errMsg],
@@ -168,7 +213,8 @@ export const useChat = (onError?: (msg: string) => void) => {
 
   /** Tải lô tin nhắn cũ hơn theo cursor */
   const loadOlderMessages = useCallback(async () => {
-    if (!activeConversation || loadingMore || !hasMoreMessages) return;
+    const convId = activeConversation?.id;
+    if (!convId || loadingMore || !hasMoreMessages) return;
     const cursor = nextCursorIdRef.current;
     if (cursor == null) {
       setHasMoreMessages(false);
@@ -178,10 +224,12 @@ export const useChat = (onError?: (msg: string) => void) => {
     setLoadingMore(true);
     try {
       const page = await chatService.getMessages(
-        activeConversation.id,
+        convId,
         cursor,
         MESSAGE_PAGE_SIZE,
       );
+      if (activeConvIdRef.current !== convId) return;
+
       const items = Array.isArray(page?.items) ? page.items : [];
 
       if (items.length === 0) {
@@ -201,14 +249,17 @@ export const useChat = (onError?: (msg: string) => void) => {
     } finally {
       setLoadingMore(false);
     }
-  }, [activeConversation, loadingMore, hasMoreMessages, errMsg]);
+  }, [activeConversation?.id, loadingMore, hasMoreMessages, errMsg]);
 
   // ═══════════════════════════════════════════════════════════
   // NAV
   // ═══════════════════════════════════════════════════════════
   const selectConversation = useCallback(
     async (conv: ActiveConversation) => {
+      activeConvIdRef.current = conv.id;
+      pendingWsTempIdsRef.current = [];
       setActiveConversation(conv);
+      setAccess(null);
       setMessages([]);
       setParticipants(
         'participants' in conv && Array.isArray(conv.participants)
@@ -219,16 +270,21 @@ export const useChat = (onError?: (msg: string) => void) => {
       setTypingUsers(new Set());
       setHasMoreMessages(false);
       nextCursorIdRef.current = null;
+
       await Promise.all([
         fetchMessages(conv.id),
         fetchConversationDetail(conv.id),
+        refreshAccess(conv.id),
       ]);
     },
-    [fetchMessages, fetchConversationDetail],
+    [fetchMessages, fetchConversationDetail, refreshAccess],
   );
 
   const closeConversation = useCallback(() => {
+    activeConvIdRef.current = null;
+    pendingWsTempIdsRef.current = [];
     setActiveConversation(null);
+    setAccess(null);
     setMessages([]);
     setParticipants([]);
     setReadReceipts({});
@@ -238,7 +294,7 @@ export const useChat = (onError?: (msg: string) => void) => {
   }, []);
 
   // ═══════════════════════════════════════════════════════════
-  // SEND (nhận SendMessageRequest hoặc string)
+  // SEND — Optimistic UI + STOMP /app/chat.send (fallback HTTP POST)
   // ═══════════════════════════════════════════════════════════
   const sendMessage = useCallback(
     async (
@@ -267,17 +323,81 @@ export const useChat = (onError?: (msg: string) => void) => {
         Boolean(request.fileUrl) || (request.attachments?.length ?? 0) > 0;
       if (!hasContent && !hasAttachment) return;
 
+      const tempId = -(Date.now() + Math.floor(Math.random() * 10000));
+      const nowIso = new Date().toISOString();
+      const preview = buildMessagePreview(request);
+      const u = currentUserRef.current;
+
+      const optimisticMsg: ChatMessageResponse = {
+        id: tempId,
+        conversationId: cid,
+        sender: currentUserId
+          ? {
+              accountId: currentUserId,
+              fullName: u?.fullName ?? null,
+              email: u?.email ?? null,
+              avatarUrl: u?.avatarUrl ?? null,
+            }
+          : null,
+        messageType: request.messageType ?? 'TEXT',
+        content: request.content ?? null,
+        fileUrl: request.fileUrl ?? request.attachments?.[0]?.fileUrl ?? null,
+        fileName: request.fileName ?? request.attachments?.[0]?.fileName ?? null,
+        fileSize: request.fileSize ?? request.attachments?.[0]?.fileSize ?? null,
+        mimeType: request.mimeType ?? request.attachments?.[0]?.mimeType ?? null,
+        fileFormat:
+          request.fileFormat ?? request.attachments?.[0]?.fileFormat ?? null,
+        attachments:
+          request.attachments?.map((att, idx) => ({
+            id: tempId - idx - 1,
+            ...att,
+          })) ?? null,
+        replyToMessageId: request.replyToMessageId ?? null,
+        isDeleted: false,
+        isEdited: false,
+        createdAt: nowIso,
+      };
+
+      // 1. Render ngay lập tức trên UI (0ms latency)
+      setMessages((prev) => [...prev, optimisticMsg]);
+      setConversations((prev) =>
+        prev.map((c) =>
+          c.id === cid
+            ? {
+                ...c,
+                lastMessageAt: nowIso,
+                lastMessagePreview: preview,
+                unreadCount: 0,
+              }
+            : c,
+        ),
+      );
+
+      // 2. Ưu tiên gửi thẳng qua STOMP WebSocket (không đi qua HTTP Servlet/CORS/JWT filter)
+      const sentViaWs = publishWs(`/app/chat.send/${cid}`, request);
+      if (sentViaWs) {
+        pendingWsTempIdsRef.current.push(tempId);
+        return optimisticMsg;
+      }
+
+      // 3. Fallback sang HTTP POST nếu STOMP socket đang ngắt kết nối / reconnect
       try {
         const created: ChatMessageResponse = await chatService.sendMessage(
           cid,
           request,
         );
 
-        // WS echo có thể về trước khi HTTP resolve → dedupe theo id
         if (created?.id) {
-          setMessages((prev) =>
-            prev.some((m) => m.id === created.id) ? prev : [...prev, created],
-          );
+          setMessages((prev) => {
+            const alreadyHasReal = prev.some((m) => m.id === created.id);
+            if (alreadyHasReal) {
+              return prev.filter((m) => m.id !== tempId);
+            }
+            const hasTemp = prev.some((m) => m.id === tempId);
+            return hasTemp
+              ? prev.map((m) => (m.id === tempId ? created : m))
+              : [...prev, created];
+          });
         }
 
         setConversations((prev) =>
@@ -286,8 +406,8 @@ export const useChat = (onError?: (msg: string) => void) => {
               ? {
                   ...c,
                   lastMessageId: created?.id ?? c.lastMessageId,
-                  lastMessageAt: created?.createdAt ?? new Date().toISOString(),
-                  lastMessagePreview: buildMessagePreview(request),
+                  lastMessageAt: created?.createdAt ?? nowIso,
+                  lastMessagePreview: preview,
                   unreadCount: 0,
                 }
               : c,
@@ -296,11 +416,12 @@ export const useChat = (onError?: (msg: string) => void) => {
 
         return created;
       } catch (err) {
+        setMessages((prev) => prev.filter((m) => m.id !== tempId));
         errMsg(err, 'Gửi tin nhắn thất bại');
         throw err;
       }
     },
-    [activeConversation?.id, errMsg],
+    [activeConversation?.id, currentUserId, errMsg],
   );
 
   const sendTyping = useCallback(() => {}, []);
@@ -328,8 +449,20 @@ export const useChat = (onError?: (msg: string) => void) => {
 
     const unsubUser = subscribeWs(
       `/topic/user/${currentUserId}`,
-      (evt: WsUnreadChangedEvent) => {
-        if (evt?.type !== 'UNREAD_CHANGED' || !evt.data) return;
+      (evt: WsUserEvent) => {
+        if (!evt?.type) return;
+
+        // Rollback tin nhắn tạm nếu ChatWsController từ chối tin gửi qua STOMP
+        if (evt.type === 'MESSAGE_ERROR') {
+          const failedTempId = pendingWsTempIdsRef.current.shift();
+          if (failedTempId != null) {
+            setMessages((prev) => prev.filter((m) => m.id !== failedTempId));
+          }
+          notify(evt.data?.message || 'Gửi tin nhắn thất bại');
+          return;
+        }
+
+        if (evt.type !== 'UNREAD_CHANGED' || !evt.data) return;
         const { conversationId, unreadCount, preview } = evt.data;
 
         setConversations((prev) => {
@@ -338,7 +471,7 @@ export const useChat = (onError?: (msg: string) => void) => {
             void fetchConversations();
             return prev;
           }
-          const isOpen = activeConversation?.id === conversationId;
+          const isOpen = activeConvIdRef.current === conversationId;
           return prev.map((c) =>
             c.id === conversationId
               ? {
@@ -358,7 +491,7 @@ export const useChat = (onError?: (msg: string) => void) => {
       unsubError();
       unsubUser();
     };
-  }, [currentUserId, notify, fetchConversations, activeConversation?.id]);
+  }, [currentUserId, notify, fetchConversations]);
 
   // ═══════════════════════════════════════════════════════════
   // WS CONVERSATION-SCOPED — /topic/conversation/{id}
@@ -391,9 +524,34 @@ export const useChat = (onError?: (msg: string) => void) => {
           case 'MESSAGE_CREATED': {
             const m = evt.data;
             if (!m?.id) return;
-            setMessages((prev) =>
-              prev.some((x) => x.id === m.id) ? prev : [...prev, m],
-            );
+
+            setMessages((prev) => {
+              if (prev.some((x) => x.id === m.id)) return prev;
+
+              // Thay thế tin nhắn tạm của chính mình khi nhận echo từ server
+              if (m.sender?.accountId === currentUserId) {
+                const tempIdx = prev.findIndex(
+                  (x) =>
+                    x.id < 0 &&
+                    x.sender?.accountId === currentUserId &&
+                    (x.content ?? '') === (m.content ?? '') &&
+                    x.messageType === m.messageType,
+                );
+                if (tempIdx !== -1) {
+                  const replacedTempId = prev[tempIdx].id;
+                  pendingWsTempIdsRef.current =
+                    pendingWsTempIdsRef.current.filter(
+                      (id) => id !== replacedTempId,
+                    );
+                  const next = [...prev];
+                  next[tempIdx] = m;
+                  return next;
+                }
+              }
+
+              return [...prev, m];
+            });
+
             if (m.sender?.accountId !== currentUserId) {
               chatService.markRead(cid, m.id).catch(() => {});
             }
@@ -443,6 +601,12 @@ export const useChat = (onError?: (msg: string) => void) => {
             if (evt.data) {
               upsertParticipant(evt.data);
             }
+            if (
+              evt.type === 'OWNER_TRANSFERRED' ||
+              evt.data?.account?.accountId === currentUserId
+            ) {
+              void refreshAccess(cid);
+            }
             break;
           }
 
@@ -477,6 +641,7 @@ export const useChat = (onError?: (msg: string) => void) => {
                   : c,
               ),
             );
+            void refreshAccess(cid);
             break;
           }
         }
@@ -494,6 +659,7 @@ export const useChat = (onError?: (msg: string) => void) => {
     activeConversation?.id,
     currentUserId,
     fetchConversationDetail,
+    refreshAccess,
     closeConversation,
   ]);
 
@@ -505,13 +671,18 @@ export const useChat = (onError?: (msg: string) => void) => {
       const cid = activeConversation?.id;
       try {
         await fn();
-        if (cid) await fetchConversationDetail(cid);
+        if (cid) {
+          await Promise.all([
+            fetchConversationDetail(cid),
+            refreshAccess(cid),
+          ]);
+        }
       } catch (err) {
         errMsg(err, errText || 'Thao tác thất bại');
         throw err;
       }
     },
-    [activeConversation?.id, fetchConversationDetail, errMsg],
+    [activeConversation?.id, fetchConversationDetail, refreshAccess, errMsg],
   );
 
   const handleGrantRole = useCallback(
@@ -629,9 +800,10 @@ export const useChat = (onError?: (msg: string) => void) => {
   // ═══════════════════════════════════════════════════════════
   const handleUpdateMessagePermission = useCallback(
     async (perm: MessagePermission) => {
-      if (!activeConversation) return;
+      const cid = activeConversation?.id;
+      if (!cid) return;
       try {
-        await chatService.updateConversationSettings(activeConversation.id, {
+        await chatService.updateConversationSettings(cid, {
           messagePermission: perm,
         });
         setActiveConversation((prev) =>
@@ -639,40 +811,38 @@ export const useChat = (onError?: (msg: string) => void) => {
         );
         setConversations((prev) =>
           prev.map((c) =>
-            c.id === activeConversation.id
-              ? { ...c, messagePermission: perm }
-              : c,
+            c.id === cid ? { ...c, messagePermission: perm } : c,
           ),
         );
+        await refreshAccess(cid);
       } catch (err) {
         errMsg(err, 'Không thể đổi quyền gửi tin');
         throw err;
       }
     },
-    [activeConversation, errMsg],
+    [activeConversation?.id, refreshAccess, errMsg],
   );
 
   const handleUpdateName = useCallback(
     async (newName: string) => {
-      if (!activeConversation) return;
+      const cid = activeConversation?.id;
+      if (!cid) return;
       const name = newName.trim();
       if (!name) return;
       try {
-        await chatService.updateConversationSettings(activeConversation.id, {
+        await chatService.updateConversationSettings(cid, {
           name,
         });
         setActiveConversation((prev) => (prev ? { ...prev, name } : prev));
         setConversations((prev) =>
-          prev.map((c) =>
-            c.id === activeConversation.id ? { ...c, name } : c,
-          ),
+          prev.map((c) => (c.id === cid ? { ...c, name } : c)),
         );
       } catch (err) {
         errMsg(err, 'Không thể đổi tên nhóm');
         throw err;
       }
     },
-    [activeConversation, errMsg],
+    [activeConversation?.id, errMsg],
   );
 
   const createGroupConversation = useCallback(
@@ -702,6 +872,21 @@ export const useChat = (onError?: (msg: string) => void) => {
         return conv;
       } catch (err) {
         errMsg(err, 'Không thể bắt đầu trò chuyện');
+        throw err;
+      }
+    },
+    [fetchConversations, selectConversation, errMsg],
+  );
+
+  const openCourseGroupConversation = useCallback(
+    async (courseId: number) => {
+      try {
+        const conv = await chatService.openCourseGroup(courseId);
+        await fetchConversations();
+        await selectConversation(conv);
+        return conv;
+      } catch (err) {
+        errMsg(err, 'Không thể tạo hoặc mở nhóm chat khóa học');
         throw err;
       }
     },
@@ -803,6 +988,7 @@ export const useChat = (onError?: (msg: string) => void) => {
     // state
     conversations,
     activeConversation,
+    access,
     messages,
     participants,
     currentParticipant,
@@ -820,6 +1006,7 @@ export const useChat = (onError?: (msg: string) => void) => {
     fetchConversations,
     fetchMessages,
     fetchConversationDetail,
+    refreshAccess,
     loadOlderMessages,
     // messages
     sendMessage,
@@ -829,6 +1016,7 @@ export const useChat = (onError?: (msg: string) => void) => {
     // conversation
     createGroupConversation,
     startPrivateConversation,
+    openCourseGroupConversation,
     handleUpdateName,
     handleUpdateMessagePermission,
     handleAddParticipants,

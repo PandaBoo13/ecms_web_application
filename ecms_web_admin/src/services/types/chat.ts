@@ -30,6 +30,24 @@ export interface ChatAccountSummary {
 }
 
 // ═══════════════════════════════════════════════════════════════
+// PERMISSIONS (Redis-cached snapshot từ GET /conversations/{id}/permissions)
+// ═══════════════════════════════════════════════════════════════
+export interface ChatAccessResponse {
+  conversationId: number;
+  accountId: number;
+  conversationType: ConversationType;
+  messagePermission: MessagePermission;
+  roleInConversation: ParticipantRole;
+  chatStatus: ChatStatus;
+  mutedUntil?: string | null;
+  systemAdmin: boolean;
+  canRead: boolean;
+  canSendMessage: boolean;
+  canManageConversation: boolean;
+  cannotSendReason?: string | null;
+}
+
+// ═══════════════════════════════════════════════════════════════
 // CONVERSATION
 // ═══════════════════════════════════════════════════════════════
 /** Item trả về trong list (GET /conversations) */
