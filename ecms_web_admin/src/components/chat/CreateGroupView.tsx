@@ -189,31 +189,33 @@ const CreateGroupView = ({
   };
 
   const tabClass = (active: boolean) =>
-    `flex h-7 flex-1 items-center justify-center gap-1.5 rounded-lg border-0 bg-transparent text-[11.5px] font-semibold transition-all ${
+    `flex h-8 flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-lg border-0 text-xs font-medium transition-all ${
       active
-        ? 'bg-white text-brand-700 shadow-[0_1px_3px_rgba(15,23,42,0.12)]'
-        : 'text-slate-500 hover:text-slate-700'
+        ? 'bg-white text-blue-700 shadow-xs'
+        : 'bg-transparent text-slate-600 hover:text-slate-900'
     }`;
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white">
       {/* Thanh chuyển chế độ cho Giảng viên */}
       {showCourseSection && (
-        <div className="shrink-0 border-b border-slate-100 px-3 pb-2 pt-2.5">
-          <div className="flex gap-0.5 rounded-xl bg-slate-100 p-[3px]">
+        <div className="shrink-0 border-b border-slate-100 px-3.5 py-2.5">
+          <div className="flex items-center gap-1 rounded-xl bg-slate-100 p-1">
             <button
               type="button"
               onClick={() => setMode('custom')}
               className={tabClass(mode === 'custom')}
             >
-              <FaUsers size={11} /> Nhóm tùy chọn
+              <FaUsers size={11} className="shrink-0" />
+              <span className="truncate">Nhóm tùy chọn</span>
             </button>
             <button
               type="button"
               onClick={() => setMode('course')}
               className={tabClass(mode === 'course')}
             >
-              <FaBook size={10} /> Khóa học của tôi
+              <FaBook size={11} className="shrink-0" />
+              <span className="truncate">Khóa học của tôi</span>
             </button>
           </div>
         </div>
@@ -222,14 +224,14 @@ const CreateGroupView = ({
       {/* ════════ CHẾ ĐỘ 1: TẠO NHÓM THƯỜNG ════════ */}
       {mode === 'custom' && (
         <>
-          <div className="shrink-0 border-b border-slate-100 px-3 pb-2.5 pt-2.5">
-            <label className="mb-1 block text-[10.5px] font-bold text-slate-500">
-              Tên nhóm <span className="text-rose-500">*</span>
+          <div className="shrink-0 border-b border-slate-100 px-3.5 py-2.5">
+            <label className="mb-1.5 block text-xs font-medium text-slate-700">
+              Tên nhóm <span className="text-rose-600">*</span>
             </label>
             <div className="relative">
               <FaUsers
-                size={11}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                size={12}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               />
               <input
                 type="text"
@@ -244,37 +246,42 @@ const CreateGroupView = ({
                 maxLength={255}
                 autoFocus
                 placeholder="VD: Nhóm K12 - Luyện đề"
-                className="h-9 w-full rounded-[10px] border border-slate-200 bg-slate-50 pl-8 pr-2.5 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-brand focus:bg-white focus:ring-[3px] focus:ring-brand/15"
+                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/90 pl-8 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/20"
               />
             </div>
 
             {selected.length > 0 && (
-              <div className="mt-2 flex max-h-[76px] flex-wrap gap-1 overflow-y-auto">
-                <span className="self-center text-[10.5px] font-semibold text-slate-500">
-                  Đã chọn {selected.length}:
+              <div className="mt-2.5 flex max-h-20 flex-wrap items-center gap-1.5 overflow-y-auto">
+                <span className="shrink-0 whitespace-nowrap text-[11px] font-medium text-slate-500">
+                  Đã chọn ({selected.length}):
                 </span>
-                {selected.map((u) => (
-                  <span
-                    key={u.accountId}
-                    className="inline-flex items-center gap-1 rounded-full bg-brand/10 py-0.5 pl-2 pr-1 text-[10.5px] font-semibold leading-4 text-brand-700"
-                  >
-                    <span className="max-w-[120px] truncate">
-                      {u.fullName || u.email || `User #${u.accountId}`}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setSelected((prev) =>
-                          prev.filter((x) => x.accountId !== u.accountId),
-                        )
-                      }
-                      className="rounded-full border-0 bg-transparent p-0.5 transition-colors hover:bg-brand/20"
-                      title="Bỏ chọn"
+                {selected.map((u) => {
+                  const label =
+                    u.fullName || u.email || `User #${u.accountId}`;
+                  return (
+                    <span
+                      key={u.accountId}
+                      className="inline-flex h-6 items-center gap-1 rounded-full bg-blue-100/90 pl-2.5 pr-1 text-[11px] font-medium text-blue-800"
                     >
-                      <FaTimes size={8} />
-                    </button>
-                  </span>
-                ))}
+                      <span className="max-w-[120px] truncate" title={label}>
+                        {label}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSelected((prev) =>
+                            prev.filter((x) => x.accountId !== u.accountId),
+                          )
+                        }
+                        className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-blue-700 transition-colors hover:bg-blue-200/80"
+                        title="Bỏ chọn"
+                        aria-label={`Bỏ chọn ${label}`}
+                      >
+                        <FaTimes size={8} />
+                      </button>
+                    </span>
+                  );
+                })}
               </div>
             )}
           </div>
@@ -286,9 +293,9 @@ const CreateGroupView = ({
             idleHint="Nhập ít nhất 2 ký tự để tìm thành viên"
           />
 
-          <div className="shrink-0 border-t border-slate-200 bg-white px-3 pb-3 pt-2.5">
+          <div className="shrink-0 border-t border-slate-200/80 bg-white px-3.5 py-2.5">
             {error && (
-              <div className="mb-1.5 text-[11px] font-semibold text-rose-500">
+              <div className="mb-2 break-words text-xs font-medium text-rose-600">
                 {error}
               </div>
             )}
@@ -296,14 +303,14 @@ const CreateGroupView = ({
               type="button"
               onClick={handleSubmit}
               disabled={!canSubmit}
-              className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-0 !bg-brand px-3 text-xs font-bold !text-white shadow-sm transition-colors hover:!bg-brand-600 disabled:cursor-not-allowed disabled:opacity-45"
+              className="inline-flex h-9 w-full cursor-pointer items-center justify-center gap-2 rounded-xl border-0 bg-blue-600 px-3.5 text-xs font-medium text-white shadow-xs transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-45"
             >
               {submitting ? (
                 <FaSpinner className="animate-spin" size={12} />
               ) : (
                 <FaUsers size={12} />
               )}
-              <span>
+              <span className="truncate">
                 Tạo nhóm
                 {selected.length > 0 ? ` (${selected.length} thành viên)` : ''}
               </span>
@@ -315,10 +322,10 @@ const CreateGroupView = ({
       {/* ════════ CHẾ ĐỘ 2: TẠO NHÓM THEO KHÓA HỌC CỦA TÔI ════════ */}
       {mode === 'course' && showCourseSection && (
         <div className="flex min-h-0 flex-1 flex-col">
-          <div className="shrink-0 border-b border-slate-100 px-3 pb-2.5 pt-2.5">
-            <div className="mb-2 rounded-xl border border-brand/15 bg-brand/5 px-2.5 py-2 text-[11px] leading-relaxed text-slate-600">
+          <div className="shrink-0 border-b border-slate-100 px-3.5 py-2.5">
+            <div className="mb-2.5 rounded-xl border border-blue-200/80 bg-blue-50/80 px-3 py-2 text-[11px] leading-relaxed text-slate-600">
               Chọn khóa học bên dưới — hệ thống sẽ{' '}
-              <span className="font-semibold text-brand-700">
+              <span className="font-semibold text-blue-800">
                 tự động tạo nhóm và thêm giảng viên cùng toàn bộ học viên
               </span>{' '}
               của lớp vào phòng chat.
@@ -326,29 +333,29 @@ const CreateGroupView = ({
 
             <div className="relative">
               <FaSearch
-                size={11}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+                size={12}
+                className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
               />
               <input
                 type="text"
                 value={courseKeyword}
                 onChange={(e) => setCourseKeyword(e.target.value)}
                 placeholder="Tìm theo tên hoặc mã khóa học..."
-                className="h-9 w-full rounded-[10px] border border-slate-200 bg-slate-50 pl-8 pr-2.5 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-brand focus:bg-white focus:ring-[3px] focus:ring-brand/15"
+                className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/90 pl-8 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/20"
               />
             </div>
           </div>
 
           {courseError && (
-            <div className="shrink-0 border-b border-rose-100 bg-rose-50 px-3 py-1.5 text-[11px] font-semibold text-rose-600">
+            <div className="shrink-0 border-b border-rose-200/80 bg-rose-50/90 px-3.5 py-2 text-xs font-medium text-rose-700">
               {courseError}
             </div>
           )}
 
-          <div className="min-h-0 flex-1 overflow-y-auto px-3 py-2">
+          <div className="min-h-0 flex-1 overflow-y-auto px-3.5 py-2.5">
             {loadingCourses ? (
-              <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-400">
-                <FaSpinner className="animate-spin" size={13} />
+              <div className="flex items-center justify-center gap-2 py-8 text-xs text-slate-500">
+                <FaSpinner className="animate-spin text-blue-600" size={13} />
                 <span>Đang tải khóa học của bạn...</span>
               </div>
             ) : filteredCourses.length === 0 ? (
@@ -358,7 +365,7 @@ const CreateGroupView = ({
                   : 'Bạn chưa phụ trách khóa học nào'}
               </div>
             ) : (
-              <div className="flex flex-col gap-1.5">
+              <div className="flex flex-col gap-2">
                 {filteredCourses.map((course) => {
                   const isCreating = creatingCourseId === course.id;
                   const alreadyExists = existingCourseGroupMap.has(course.id);
@@ -366,29 +373,32 @@ const CreateGroupView = ({
                   return (
                     <div
                       key={course.id}
-                      className="flex items-center gap-2.5 rounded-xl border border-slate-200/80 bg-white p-2.5 transition-colors hover:border-brand/30 hover:bg-slate-50/70"
+                      className="flex items-center justify-between gap-2.5 rounded-xl border border-slate-200/80 bg-white p-2.5 transition-colors hover:border-blue-300 hover:bg-blue-50/30"
                     >
-                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand/10 text-base">
+                      <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-blue-100 text-base text-blue-700">
                         📚
                       </div>
 
                       <div className="min-w-0 flex-1">
                         <div
-                          className="truncate text-[12.5px] font-semibold text-slate-800"
+                          className="truncate text-xs font-semibold text-slate-800"
                           title={course.title}
                         >
                           {course.title}
                         </div>
-                        <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10.5px] text-slate-500">
+                        <div className="mt-1 flex flex-wrap items-center gap-1.5 text-[11px] text-slate-500">
                           {course.code && (
-                            <span className="rounded bg-slate-100 px-1.5 py-0.2 font-mono font-medium text-slate-600">
+                            <span className="rounded bg-slate-100 px-1.5 py-0.5 font-mono text-[10px] font-medium text-slate-600">
                               {course.code}
                             </span>
                           )}
-                          <span>{course.currentStudents ?? 0} học viên</span>
+                          <span className="whitespace-nowrap">
+                            {course.currentStudents ?? 0} học viên
+                          </span>
                           {alreadyExists && (
-                            <span className="inline-flex items-center gap-0.5 font-semibold text-emerald-600">
-                              <FaCheckCircle size={9} /> Đã có nhóm
+                            <span className="inline-flex items-center gap-1 whitespace-nowrap font-medium text-emerald-600">
+                              <FaCheckCircle size={10} />
+                              <span>Đã có nhóm</span>
                             </span>
                           )}
                         </div>
@@ -398,10 +408,10 @@ const CreateGroupView = ({
                         type="button"
                         disabled={creatingCourseId !== null}
                         onClick={() => void handleCreateForCourse(course)}
-                        className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border-0 px-2.5 text-[11px] font-bold transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
+                        className={`inline-flex h-8 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-lg border-0 px-3 text-xs font-medium transition-colors disabled:cursor-not-allowed disabled:opacity-50 ${
                           alreadyExists
                             ? 'bg-slate-100 text-slate-700 hover:bg-slate-200'
-                            : '!bg-brand !text-white hover:!bg-brand-600'
+                            : 'bg-blue-600 text-white shadow-2xs hover:bg-blue-700'
                         }`}
                         title={
                           alreadyExists

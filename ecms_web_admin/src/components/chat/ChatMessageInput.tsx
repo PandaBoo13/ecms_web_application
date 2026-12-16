@@ -1,5 +1,5 @@
 ﻿// src/components/chat/ChatMessageInput.tsx
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import type { ChangeEvent, KeyboardEvent } from 'react';
 import {
   FaFileAlt,
@@ -32,6 +32,8 @@ interface Props {
 
 const MAX_LENGTH = 10000;
 const MAX_FILES = 10;
+const SINGLE_LINE_HEIGHT = 36;
+const MAX_HEIGHT = 96;
 
 const detectMessageType = (
   attachments: SendMessageAttachmentInput[],
@@ -83,6 +85,7 @@ const ChatMessageInput = ({
   onUploadFile = defaultUploadFile,
 }: Props) => {
   const [text, setText] = useState('');
+  const [isExpanded, setIsExpanded] = useState(false);
   const [attachments, setAttachments] = useState<SendMessageAttachmentInput[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -91,13 +94,28 @@ const ChatMessageInput = ({
   const areaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // Auto-resize (1 → 4 dòng)
-  useEffect(() => {
+  const syncTextareaHeight = useCallback(() => {
     const el = areaRef.current;
     if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${Math.min(el.scrollHeight, 96)}px`;
-  }, [text]);
+
+    if (!el.value) {
+      el.style.height = `${SINGLE_LINE_HEIGHT}px`;
+      setIsExpanded(false);
+      return;
+    }
+
+    el.style.height = `${SINGLE_LINE_HEIGHT}px`;
+    const nextHeight = Math.min(
+      Math.max(el.scrollHeight, SINGLE_LINE_HEIGHT),
+      MAX_HEIGHT,
+    );
+    el.style.height = `${nextHeight}px`;
+    setIsExpanded(nextHeight > SINGLE_LINE_HEIGHT + 4);
+  }, []);
+
+  useEffect(() => {
+    syncTextareaHeight();
+  }, [text, syncTextareaHeight]);
 
   // Focus ô nhập khi bấm Reply
   useEffect(() => {
@@ -123,10 +141,14 @@ const ChatMessageInput = ({
     try {
       const uploaded = await Promise.all(batch.map((f) => onUploadFile(f)));
       setAttachments((prev) => [...prev, ...uploaded]);
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const eObj = err as {
+        response?: { data?: { message?: string } };
+        message?: string;
+      };
       setUploadError(
-        err?.response?.data?.message ||
-          err?.message ||
+        eObj?.response?.data?.message ||
+          eObj?.message ||
           'Tải tệp đính kèm thất bại',
       );
     } finally {
@@ -169,6 +191,10 @@ const ChatMessageInput = ({
       setText('');
       setAttachments([]);
       setUploadError(null);
+      if (areaRef.current) {
+        areaRef.current.style.height = `${SINGLE_LINE_HEIGHT}px`;
+      }
+      setIsExpanded(false);
       onCancelReply?.();
     } catch {
       // Lỗi đã được xử lý ở tầng hook — giữ nội dung & file để gửi lại
@@ -186,9 +212,7 @@ const ChatMessageInput = ({
   };
 
   const replySenderName =
-    replyingTo?.sender?.fullName ||
-    replyingTo?.sender?.email ||
-    'Ai đó';
+    replyingTo?.sender?.fullName || replyingTo?.sender?.email || 'Ai đó';
 
   return (
     <form
@@ -196,16 +220,16 @@ const ChatMessageInput = ({
         e.preventDefault();
         void submit();
       }}
-      className="flex shrink-0 flex-col border-t border-slate-200 bg-white px-3 pb-2.5 pt-2"
+      className="flex shrink-0 flex-col border-t border-slate-100 bg-white px-3 py-2"
     >
       {replyingTo && (
-        <div className="mb-1.5 flex items-start gap-1.5 rounded-[7px] border-l-2 border-brand bg-slate-50 px-2 py-1.5">
-          <FaReply size={10} className="mt-0.5 shrink-0 text-brand-700" />
+        <div className="mb-1.5 flex items-center gap-2 rounded-xl border-l-2 border-blue-600 bg-slate-50 px-2.5 py-1.5">
+          <FaReply size={10} className="shrink-0 text-blue-600" />
           <div className="min-w-0 flex-1">
-            <div className="text-[10px] font-bold leading-[13px] text-brand-700">
+            <div className="truncate text-[10.5px] font-semibold leading-4 text-blue-700">
               Trả lời {replySenderName}
             </div>
-            <div className="truncate text-[11px] leading-[15px] text-slate-500">
+            <div className="truncate text-[11px] leading-4 text-slate-500">
               {replyingTo.isDeleted
                 ? 'Tin nhắn đã bị xóa'
                 : replyingTo.content ||
@@ -216,10 +240,11 @@ const ChatMessageInput = ({
           <button
             type="button"
             onClick={onCancelReply}
-            className="shrink-0 border-0 bg-transparent p-0.5 text-slate-400 transition-colors hover:text-rose-500"
+            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-rose-600"
             title="Huỷ trả lời"
+            aria-label="Huỷ trả lời"
           >
-            <FaTimes size={10} />
+            <FaTimes size={9} />
           </button>
         </div>
       )}
@@ -228,26 +253,28 @@ const ChatMessageInput = ({
         <div className="mb-1.5 flex flex-wrap gap-1.5">
           {attachments.map((att, idx) => {
             const isImg = att.mimeType?.startsWith('image/');
+            const fileLabel = att.fileName || `Tệp #${idx + 1}`;
             return (
               <div
                 key={`${att.fileUrl}-${idx}`}
-                className="inline-flex max-w-[190px] items-center gap-1.5 rounded-lg border border-slate-200 bg-slate-50 px-2 py-1 text-[11px] text-slate-700"
+                className="inline-flex h-6 max-w-[180px] items-center gap-1.5 rounded-full border border-slate-200 bg-slate-50 pl-2 pr-1 text-[11px] text-slate-700"
               >
                 {isImg ? (
-                  <FaImage size={11} className="shrink-0 text-brand" />
+                  <FaImage size={10} className="shrink-0 text-blue-600" />
                 ) : (
-                  <FaFileAlt size={11} className="shrink-0 text-slate-500" />
+                  <FaFileAlt size={10} className="shrink-0 text-slate-500" />
                 )}
-                <span className="truncate font-medium">
-                  {att.fileName || `Tệp #${idx + 1}`}
+                <span className="truncate font-medium" title={fileLabel}>
+                  {fileLabel}
                 </span>
                 <button
                   type="button"
                   onClick={() => removeAttachment(idx)}
-                  className="shrink-0 border-0 bg-transparent p-0.5 text-slate-400 hover:text-rose-500"
+                  className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-slate-400 transition-colors hover:bg-slate-200 hover:text-rose-600"
                   title="Gỡ tệp"
+                  aria-label={`Gỡ ${fileLabel}`}
                 >
-                  <FaTimes size={9} />
+                  <FaTimes size={8} />
                 </button>
               </div>
             );
@@ -256,25 +283,25 @@ const ChatMessageInput = ({
       )}
 
       {uploadError && (
-        <div className="mb-1.5 text-[11px] font-medium text-rose-500">
+        <div className="mb-1.5 break-words px-1 text-[11px] font-medium text-rose-600">
           {uploadError}
         </div>
       )}
 
       {disabled && disabledReason && (
-        <div className="mb-1.5 flex items-start gap-1.5 rounded-[7px] border border-amber-200 bg-amber-50 px-2 py-1.5 text-[11px] leading-[15px] text-amber-700">
-          <FaLock size={10} className="mt-0.5 shrink-0" />
-          <span>{disabledReason}</span>
+        <div className="mb-1.5 flex items-center gap-1.5 rounded-xl border border-amber-200/80 bg-amber-50 px-2.5 py-1.5 text-[11px] leading-4 text-amber-800">
+          <FaLock size={10} className="shrink-0" />
+          <span className="break-words">{disabledReason}</span>
         </div>
       )}
 
       {text.length > MAX_LENGTH - 1000 && (
-        <div className="mb-1 text-right text-[10px] text-amber-600">
+        <div className="mb-1 pr-1 text-right text-[10.5px] font-medium text-amber-600">
           {text.length}/{MAX_LENGTH}
         </div>
       )}
 
-      <div className="flex items-end gap-2">
+      <div className="flex items-end gap-1.5">
         <input
           ref={fileInputRef}
           type="file"
@@ -287,14 +314,17 @@ const ChatMessageInput = ({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={disabled || sending || uploading || attachments.length >= MAX_FILES}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-slate-200 bg-white text-slate-500 transition-colors hover:border-brand hover:text-brand disabled:cursor-not-allowed disabled:opacity-45"
+          disabled={
+            disabled || sending || uploading || attachments.length >= MAX_FILES
+          }
+          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
           title="Đính kèm tệp hoặc hình ảnh"
+          aria-label="Đính kèm tệp hoặc hình ảnh"
         >
           {uploading ? (
-            <FaSpinner className="animate-spin" size={12} />
+            <FaSpinner className="animate-spin" size={13} />
           ) : (
-            <FaPaperclip size={12} />
+            <FaPaperclip size={13} />
           )}
         </button>
 
@@ -309,19 +339,19 @@ const ChatMessageInput = ({
           onKeyDown={handleKeyDown}
           disabled={disabled || sending}
           maxLength={MAX_LENGTH}
-          placeholder={
-            disabled
-              ? 'Không thể gửi tin nhắn'
-              : 'Nhập tin nhắn... (Shift + Enter để xuống dòng)'
-          }
-          className="min-h-9 max-h-24 flex-1 resize-none rounded-xl border border-slate-200 px-2.5 py-2 text-[13px] leading-[18px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-[3px] focus:ring-brand/15 disabled:cursor-not-allowed disabled:bg-slate-50 disabled:text-slate-400"
+          placeholder={disabled ? 'Không thể gửi tin nhắn' : 'Tin nhắn...'}
+          style={{ height: `${SINGLE_LINE_HEIGHT}px` }}
+          className={`max-h-24 min-h-9 flex-1 resize-none overflow-y-hidden border border-transparent bg-slate-100 px-3.5 py-2 text-[13px] leading-5 text-slate-800 outline-none transition-[border-color,background-color,border-radius] [scrollbar-width:none] placeholder:text-slate-400 focus:border-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60 [&::-webkit-scrollbar]:hidden ${
+            isExpanded ? 'rounded-2xl' : 'rounded-full'
+          }`}
         />
 
         <button
           type="submit"
           disabled={!canSubmit}
-          className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-brand text-white transition-colors hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-45"
+          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-blue-600 text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
           title="Gửi tin nhắn"
+          aria-label="Gửi tin nhắn"
         >
           {sending ? (
             <FaSpinner className="animate-spin" size={12} />

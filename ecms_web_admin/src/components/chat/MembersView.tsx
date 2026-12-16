@@ -49,9 +49,9 @@ const roleLabel: Record<ParticipantRole, string> = {
 };
 
 const roleTagClass: Record<ParticipantRole, string> = {
-  OWNER: 'bg-amber-100 text-amber-700',
+  OWNER: 'bg-amber-100 text-amber-800',
   ADMIN: 'bg-blue-100 text-blue-700',
-  MEMBER: 'bg-slate-100 text-slate-500',
+  MEMBER: 'bg-slate-100 text-slate-600',
 };
 
 const formatMutedUntil = (until?: string | null) => {
@@ -66,9 +66,10 @@ const formatMutedUntil = (until?: string | null) => {
   });
 };
 
-const tag = 'rounded-full px-1.5 py-px text-[9.5px] font-bold leading-[14px]';
+const tag =
+  'inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-medium leading-none whitespace-nowrap';
 const menuItem =
-  'flex w-full items-center gap-2 rounded-[7px] border-0 bg-transparent px-2.5 py-2 text-left text-xs font-semibold transition-colors';
+  'flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 text-left text-xs font-medium transition-colors';
 
 const MembersView = ({
   participants,
@@ -130,51 +131,53 @@ const MembersView = ({
       setMenu(null);
       return;
     }
-    setMenu({ id: accountId, ...anchorMenu(e.currentTarget, 196, 288) });
+    setMenu({ id: accountId, ...anchorMenu(e.currentTarget, 200, 292) });
   };
 
   const close = () => setMenu(null);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col bg-white">
-      <div className="shrink-0 border-b border-slate-100 px-3 pb-1.5 pt-2">
+      <div className="shrink-0 border-b border-slate-100 px-3.5 py-2.5">
         <div className="flex items-center gap-2">
           <div className="relative flex-1">
             <FaSearch
-              size={11}
-              className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-slate-400"
+              size={12}
+              className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
             />
             <input
               type="text"
               value={keyword}
               onChange={(e) => setKeyword(e.target.value)}
               placeholder="Tìm thành viên..."
-              className="h-8 w-full rounded-[10px] border border-slate-200 bg-slate-50 pl-8 pr-2.5 text-xs text-slate-700 outline-none transition placeholder:text-slate-400 focus:border-brand focus:bg-white focus:ring-[3px] focus:ring-brand/15"
+              className="h-9 w-full rounded-xl border border-slate-200 bg-slate-50/90 pl-8 pr-3 text-xs text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-blue-600 focus:bg-white focus:ring-2 focus:ring-blue-600/20"
             />
           </div>
           {isGroup && canManage && onAddMembers && (
             <button
               type="button"
               onClick={onAddMembers}
-              className="inline-flex h-8 shrink-0 items-center gap-1.5 rounded-[10px] bg-brand px-2.5 text-[11px] font-bold text-white transition-colors hover:bg-brand-600"
+              className="inline-flex h-9 shrink-0 cursor-pointer items-center gap-1.5 whitespace-nowrap rounded-xl border-0 bg-blue-600 px-3 text-xs font-medium text-white shadow-2xs transition-colors hover:bg-blue-700"
             >
-              <FaUserPlus size={10} />
-              Thêm
+              <FaUserPlus size={11} />
+              <span>Thêm</span>
             </button>
           )}
         </div>
-        <div className="mt-1.5 flex items-center gap-1 text-[10px] font-semibold text-slate-400">
-          <FaUsers size={9} />
-          {activeParticipants.length} thành viên
-          {!isGroup && ' · chat riêng'}
+        <div className="mt-2 flex items-center gap-1.5 text-[11px] font-medium text-slate-500">
+          <FaUsers size={10} className="shrink-0 text-blue-600" />
+          <span>
+            {activeParticipants.length} thành viên
+            {!isGroup ? ' · trò chuyện riêng' : ''}
+          </span>
         </div>
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto" onScroll={close}>
         {filtered.length === 0 ? (
-          <div className="flex h-full flex-col items-center justify-center gap-1 text-center">
-            <FaUsers className="mb-1 text-[26px] text-slate-300" />
-            <div className="text-[12.5px] font-semibold text-slate-500">
+          <div className="flex h-full flex-col items-center justify-center gap-1.5 px-6 py-8 text-center">
+            <FaUsers className="mb-1 text-[28px] text-slate-300" />
+            <div className="text-xs font-semibold text-slate-600">
               Không tìm thấy thành viên
             </div>
           </div>
@@ -186,14 +189,16 @@ const MembersView = ({
             const email = p.account?.email;
             const avatarUrl = p.account?.avatarUrl;
             const displayName =
-              fullName || email || (accId != null ? `User #${accId}` : 'Thành viên');
+              fullName ||
+              email ||
+              (accId != null ? `User #${accId}` : 'Thành viên');
 
             return (
               <div
                 key={accId ?? p.id}
-                className="flex items-center gap-2.5 border-b border-slate-100 px-3 py-2 transition-colors hover:bg-slate-50"
+                className="flex items-center gap-3 border-b border-slate-100 px-3.5 py-2.5 transition-colors hover:bg-slate-50"
               >
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-brand/10 text-xs font-bold text-brand">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-100 text-xs font-semibold text-blue-700 ring-1 ring-blue-200/70">
                   {avatarUrl ? (
                     <img
                       src={avatarUrl}
@@ -206,20 +211,27 @@ const MembersView = ({
                 </div>
 
                 <div className="min-w-0 flex-1">
-                  <div className="flex min-w-0 items-center gap-1">
-                    <span className="truncate text-[12.5px] font-semibold leading-[17px] text-slate-800">
+                  <div className="flex min-w-0 items-center gap-1.5">
+                    <span
+                      className="truncate text-[13px] font-semibold leading-[18px] text-slate-800"
+                      title={displayName}
+                    >
                       {displayName}
                     </span>
                     {p.roleInConversation === 'OWNER' && (
-                      <FaCrown size={10} className="shrink-0 text-amber-500" />
+                      <FaCrown
+                        size={11}
+                        className="shrink-0 text-amber-500"
+                        title="Trưởng nhóm"
+                      />
                     )}
                     {isSelf && (
-                      <span className="shrink-0 text-[10px] font-medium text-slate-400">
+                      <span className="shrink-0 whitespace-nowrap text-[10.5px] font-medium text-slate-400">
                         (Bạn)
                       </span>
                     )}
                   </div>
-                  <div className="mt-0.5 flex min-w-0 items-center gap-1">
+                  <div className="mt-1 flex min-w-0 items-center gap-1.5">
                     <span
                       className={`${tag} shrink-0 ${roleTagClass[p.roleInConversation]}`}
                     >
@@ -227,7 +239,7 @@ const MembersView = ({
                     </span>
                     {p.chatStatus === 'MUTED' && (
                       <span
-                        className={`${tag} shrink-0 bg-orange-100 text-orange-700`}
+                        className={`${tag} shrink-0 bg-amber-100 text-amber-800`}
                       >
                         Mute · {formatMutedUntil(p.mutedUntil)}
                       </span>
@@ -240,7 +252,7 @@ const MembersView = ({
                       </span>
                     )}
                     {p.chatStatus === 'ACTIVE' && email && (
-                      <span className="truncate text-[10.5px] text-slate-400">
+                      <span className="truncate text-[11px] text-slate-400">
                         {email}
                       </span>
                     )}
@@ -251,14 +263,17 @@ const MembersView = ({
                   type="button"
                   onClick={(e) => accId != null && openMenu(e, accId)}
                   disabled={isSelf || accId == null}
-                  className={`inline-flex h-[26px] w-[26px] shrink-0 items-center justify-center rounded-[7px] border bg-transparent transition-colors ${
+                  className={`inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border bg-transparent transition-colors ${
                     isSelf || accId == null
                       ? 'cursor-default border-transparent text-transparent'
                       : menu?.id === accId
-                        ? 'border-slate-200 bg-white text-slate-700'
-                        : 'border-transparent text-slate-400 hover:border-slate-200 hover:bg-white hover:text-slate-700'
+                        ? 'cursor-pointer border-blue-200 bg-blue-50 text-blue-700'
+                        : 'cursor-pointer border-transparent text-slate-400 hover:border-slate-200 hover:bg-white hover:text-blue-700'
                   }`}
                   title={isSelf ? undefined : 'Tuỳ chọn thành viên'}
+                  aria-label={
+                    isSelf ? undefined : `Tuỳ chọn thành viên ${displayName}`
+                  }
                 >
                   <FaEllipsisV size={11} />
                 </button>
@@ -272,7 +287,7 @@ const MembersView = ({
         <>
           <div className="fixed inset-0 z-[1250]" onClick={close} />
           <div
-            className="fixed z-[1300] max-h-[300px] min-w-[196px] overflow-y-auto rounded-xl border border-slate-100 bg-white p-1 shadow-[0_12px_28px_-10px_rgba(15,23,42,0.26),0_2px_6px_rgba(15,23,42,0.06)]"
+            className="fixed z-[1300] max-h-[300px] min-w-[200px] overflow-y-auto rounded-xl border border-slate-200/90 bg-white p-1.5 shadow-[0_14px_30px_-10px_rgba(15,23,42,0.22),0_2px_6px_rgba(15,23,42,0.06)]"
             style={{ top: menu.top, left: menu.left }}
           >
             {isGroup && (
@@ -282,10 +297,10 @@ const MembersView = ({
                   close();
                   onStartPrivateChat(targetAccId);
                 }}
-                className={`${menuItem} text-slate-600 hover:bg-slate-50`}
+                className={`${menuItem} text-slate-700 hover:bg-blue-50 hover:text-blue-700`}
               >
-                <FaComments size={10} className="text-brand-700" /> Nhắn tin
-                riêng
+                <FaComments size={11} className="shrink-0 text-blue-600" />
+                <span>Nhắn tin riêng</span>
               </button>
             )}
 
@@ -298,9 +313,10 @@ const MembersView = ({
                     close();
                     onGrantRole(targetAccId, 'ADMIN');
                   }}
-                  className={`${menuItem} text-blue-600 hover:bg-blue-50`}
+                  className={`${menuItem} text-blue-700 hover:bg-blue-50`}
                 >
-                  <FaUserShield size={10} /> Cấp quyền ADMIN
+                  <FaUserShield size={11} className="shrink-0" />
+                  <span>Cấp quyền ADMIN</span>
                 </button>
               )}
             {canManage &&
@@ -312,9 +328,10 @@ const MembersView = ({
                     close();
                     onRevokeRole(targetAccId);
                   }}
-                  className={`${menuItem} text-slate-600 hover:bg-slate-100`}
+                  className={`${menuItem} text-slate-700 hover:bg-slate-100`}
                 >
-                  <FaUserMinus size={10} /> Thu hồi quyền
+                  <FaUserMinus size={11} className="shrink-0" />
+                  <span>Thu hồi quyền</span>
                 </button>
               )}
 
@@ -327,9 +344,10 @@ const MembersView = ({
                     close();
                     onMute(targetAccId, '1h');
                   }}
-                  className={`${menuItem} text-orange-600 hover:bg-orange-50`}
+                  className={`${menuItem} text-amber-700 hover:bg-amber-50`}
                 >
-                  <FaMicrophoneSlash size={10} /> Mute 1 giờ
+                  <FaMicrophoneSlash size={11} className="shrink-0" />
+                  <span>Mute 1 giờ</span>
                 </button>
                 <button
                   type="button"
@@ -337,9 +355,10 @@ const MembersView = ({
                     close();
                     onMute(targetAccId, '24h');
                   }}
-                  className={`${menuItem} text-orange-600 hover:bg-orange-50`}
+                  className={`${menuItem} text-amber-700 hover:bg-amber-50`}
                 >
-                  <FaMicrophoneSlash size={10} /> Mute 24 giờ
+                  <FaMicrophoneSlash size={11} className="shrink-0" />
+                  <span>Mute 24 giờ</span>
                 </button>
                 <button
                   type="button"
@@ -347,9 +366,10 @@ const MembersView = ({
                     close();
                     onMute(targetAccId, 'forever');
                   }}
-                  className={`${menuItem} text-orange-600 hover:bg-orange-50`}
+                  className={`${menuItem} text-amber-700 hover:bg-amber-50`}
                 >
-                  <FaMicrophoneSlash size={10} /> Mute vĩnh viễn
+                  <FaMicrophoneSlash size={11} className="shrink-0" />
+                  <span>Mute vĩnh viễn</span>
                 </button>
               </>
             )}
@@ -360,9 +380,10 @@ const MembersView = ({
                   close();
                   onUnmute(targetAccId);
                 }}
-                className={`${menuItem} text-orange-600 hover:bg-orange-50`}
+                className={`${menuItem} text-blue-700 hover:bg-blue-50`}
               >
-                <FaCheck size={10} /> Bỏ Mute
+                <FaCheck size={11} className="shrink-0" />
+                <span>Bỏ Mute</span>
               </button>
             )}
 
@@ -375,7 +396,8 @@ const MembersView = ({
                 }}
                 className={`${menuItem} text-rose-600 hover:bg-rose-50`}
               >
-                <FaBan size={10} /> Cấm chat (Ban)
+                <FaBan size={11} className="shrink-0" />
+                <span>Cấm chat (Ban)</span>
               </button>
             )}
             {canManage && actionable && target.chatStatus === 'BANNED' && (
@@ -385,9 +407,10 @@ const MembersView = ({
                   close();
                   onUnban(targetAccId);
                 }}
-                className={`${menuItem} text-slate-600 hover:bg-slate-100`}
+                className={`${menuItem} text-slate-700 hover:bg-slate-100`}
               >
-                <FaCheck size={10} /> Bỏ Ban
+                <FaCheck size={11} className="shrink-0" />
+                <span>Bỏ Ban</span>
               </button>
             )}
 
@@ -398,9 +421,10 @@ const MembersView = ({
                   close();
                   onTransferOwner(targetAccId);
                 }}
-                className={`${menuItem} text-amber-600 hover:bg-amber-50`}
+                className={`${menuItem} text-amber-700 hover:bg-amber-50`}
               >
-                <FaArrowUp size={10} /> Chuyển quyền OWNER
+                <FaArrowUp size={11} className="shrink-0" />
+                <span>Chuyển quyền OWNER</span>
               </button>
             )}
 
@@ -415,7 +439,8 @@ const MembersView = ({
                   }}
                   className={`${menuItem} text-rose-600 hover:bg-rose-50`}
                 >
-                  <FaTrash size={10} /> Xoá khỏi nhóm
+                  <FaTrash size={11} className="shrink-0" />
+                  <span>Xoá khỏi nhóm</span>
                 </button>
               </>
             )}
