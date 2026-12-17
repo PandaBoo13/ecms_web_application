@@ -49,6 +49,7 @@ import {
   BarChartOutlined,
   RobotOutlined,
   CopyOutlined,
+  FileExcelOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import toast from 'react-hot-toast';
@@ -61,6 +62,7 @@ import DateDisplay from '@/components/common/DateDisplay';
 import UserAvatar from '@/components/common/UserAvatar';
 import StatsCard from '@/components/common/StatsCard';
 import CreateInvoiceFromLeadModal from '@/components/tuition/CreateInvoiceFromLeadModal';
+import LeadImportModal from '@/components/lead/LeadImportModal';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -91,6 +93,9 @@ interface LeadStats {
   consultedCount: number;
 }
 
+const getCleanCourseName = (title?: string) =>
+  (title || '').split('-')[0].trim();
+
 const LeadListPage = () => {
   const navigate = useNavigate();
   const { t } = useTranslation();
@@ -108,7 +113,7 @@ const LeadListPage = () => {
   const [pageSize, setPageSize] = useState(20);
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState<LeadStatus | undefined>();
-  const [courseFilter, setCourseFilter] = useState<number | undefined>();
+  const [courseFilter, setCourseFilter] = useState<string | undefined>();
   const [consultantFilter, setConsultantFilter] = useState<number | undefined>();
   const [inQueueFilter, setInQueueFilter] = useState<boolean | undefined>();
   const [invoiceFilter, setInvoiceFilter] = useState<boolean | undefined>();
@@ -160,6 +165,7 @@ const LeadListPage = () => {
   const [detailDrawerVisible, setDetailDrawerVisible] = useState(false);
   const [invoiceModalVisible, setInvoiceModalVisible] = useState(false);
   const [invoiceLead, setInvoiceLead] = useState<Lead | null>(null);
+  const [importModalVisible, setImportModalVisible] = useState(false);
 
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [leadDetail, setLeadDetail] = useState<LeadDetail | null>(null);
@@ -200,6 +206,20 @@ const LeadListPage = () => {
     }
   }, [isTvv, user?.accountId]);
 
+  // Options lọc khóa học: chỉ giữ phần tên trước dấu '-' và loại bỏ trùng lặp
+  const courseFilterOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: Array<{ value: string; label: string }> = [];
+    for (const c of courses) {
+      const name = getCleanCourseName(c.title);
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        opts.push({ value: name, label: name });
+      }
+    }
+    return opts;
+  }, [courses]);
+
   // ══════════════════════════════════════════════════════════════
   // FETCH DATA
   // ══════════════════════════════════════════════════════════════
@@ -207,20 +227,65 @@ const LeadListPage = () => {
     setLoading(true);
     try {
       const effectiveConsultantId = isTvv && user?.accountId ? user.accountId : consultantFilter;
-      const res = await leadApi.search({
+      const baseParams = {
         search: keyword.trim() || undefined,
         status: statusFilter,
-        courseId: courseFilter,
         consultantId: effectiveConsultantId,
         inQueue: inQueueFilter,
         hasOpenInvoice: invoiceFilter,
-        page,
-        size: pageSize,
         sortBy: 'createdAt',
-        direction: 'desc',
-      });
-      setData(res.content);
-      setTotal(res.totalElements);
+        direction: 'desc' as const,
+      };
+
+      if (!courseFilter) {
+        const res = await leadApi.search({
+          ...baseParams,
+          page,
+          size: pageSize,
+        });
+        setData(res.content);
+        setTotal(res.totalElements);
+      } else {
+        const matchedCourseIds = courses
+          .filter((c) => getCleanCourseName(c.title) === courseFilter)
+          .map((c) => c.id);
+
+        if (matchedCourseIds.length === 0) {
+          setData([]);
+          setTotal(0);
+        } else if (matchedCourseIds.length === 1) {
+          const res = await leadApi.search({
+            ...baseParams,
+            courseId: matchedCourseIds[0],
+            page,
+            size: pageSize,
+          });
+          setData(res.content);
+          setTotal(res.totalElements);
+        } else {
+          const responses = await Promise.all(
+            matchedCourseIds.map((id) =>
+              leadApi.search({
+                ...baseParams,
+                courseId: id,
+                page: 0,
+                size: 1000,
+              })
+            )
+          );
+          const mergedMap = new Map<number, Lead>();
+          for (const res of responses) {
+            for (const item of res.content || []) {
+              mergedMap.set(item.id, item);
+            }
+          }
+          const merged = Array.from(mergedMap.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          setTotal(merged.length);
+          setData(merged.slice(page * pageSize, (page + 1) * pageSize));
+        }
+      }
     } catch (err) {
       const e = err as { message?: string };
       toast.error(e?.message || 'Không thể tải danh sách Lead');
@@ -229,7 +294,7 @@ const LeadListPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, keyword, statusFilter, courseFilter, consultantFilter, inQueueFilter, invoiceFilter, isTvv, user?.accountId]);
+  }, [page, pageSize, keyword, statusFilter, courseFilter, courses, consultantFilter, inQueueFilter, invoiceFilter, isTvv, user?.accountId]);
 
   useEffect(() => {
     fetchData();
@@ -249,7 +314,7 @@ const LeadListPage = () => {
     setPage(0);
   };
 
-  const handleCourseChange = (val?: number) => {
+  const handleCourseChange = (val?: string) => {
     setCourseFilter(val);
     setPage(0);
   };
@@ -614,7 +679,7 @@ const LeadListPage = () => {
                   cursor: 'default',
                 }}
               >
-                {matched ? matched.title : `Khóa #${courseId}`}
+                {matched ? getCleanCourseName(matched.title) : `Khóa #${courseId}`}
               </Tag>
             </Tooltip>
           );
@@ -960,6 +1025,20 @@ const LeadListPage = () => {
               📊 Thống kê & Hiệu suất
             </Button>
             <Button
+              icon={<FileExcelOutlined />}
+              onClick={() => setImportModalVisible(true)}
+              style={{
+                borderRadius: 8,
+                height: 38,
+                fontWeight: 500,
+                color: '#15803d',
+                borderColor: '#86efac',
+                background: '#f0fdf4',
+              }}
+            >
+              Nhập Excel
+            </Button>
+            <Button
               icon={<ReloadOutlined spin={loading} />}
               onClick={handleRefresh}
               style={{ borderRadius: 8, height: 38, fontWeight: 500 }}
@@ -1106,10 +1185,7 @@ const LeadListPage = () => {
                 value={courseFilter}
                 onChange={handleCourseChange}
                 optionFilterProp="label"
-                options={courses.map((c) => ({
-                  value: c.id,
-                  label: `${c.title} (${c.code})`,
-                }))}
+                options={courseFilterOptions}
               />
 
               <Select
@@ -2312,6 +2388,15 @@ const LeadListPage = () => {
           />
         )}
       </Drawer>
+
+      <LeadImportModal
+        open={importModalVisible}
+        onClose={() => setImportModalVisible(false)}
+        onSuccess={() => {
+          fetchData();
+          fetchStats();
+        }}
+      />
     </PageContainer>
   );
 };

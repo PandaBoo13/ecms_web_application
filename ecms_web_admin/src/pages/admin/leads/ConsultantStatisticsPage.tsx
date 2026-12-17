@@ -42,8 +42,9 @@ import {
   Tooltip as ChartTooltip,
   Legend,
   Filler,
+  type ChartOptions,
 } from 'chart.js';
-import { Line, Doughnut } from 'react-chartjs-2';
+import { Line, Doughnut, Bar } from 'react-chartjs-2';
 
 import { useAuth } from '@/hooks/useAuth';
 import { leadApi } from '@/services/api/leads';
@@ -205,6 +206,57 @@ const ConsultantStatisticsPage = () => {
       x: {
         grid: { display: false },
         ticks: { color: '#64748b' },
+        border: { display: false },
+      },
+    },
+  };
+
+  // ═════ Bar Chart Config (Phân tích lý do từ chối) ═════
+  const lostReasons = useMemo(() => data?.lostReasons || [], [data]);
+  const LOST_BAR_COLORS = ['#ef4444', '#f97316', '#f59e0b', '#ec4899', '#8b5cf6', '#64748b'];
+
+  const lostReasonBarData = {
+    labels: lostReasons.map((r) => r.label || r.reason),
+    datasets: [
+      {
+        label: 'Số Lead từ chối',
+        data: lostReasons.map((r) => r.count),
+        backgroundColor: lostReasons.map((_, idx) => LOST_BAR_COLORS[idx % LOST_BAR_COLORS.length]),
+        borderRadius: 6,
+        barThickness: 22,
+      },
+    ],
+  };
+
+  const lostReasonBarOptions: ChartOptions<'bar'> = {
+    indexAxis: 'y',
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: {
+      legend: { display: false },
+      tooltip: {
+        backgroundColor: '#0f172a',
+        padding: 10,
+        cornerRadius: 8,
+        callbacks: {
+          label: (ctx) => {
+            const item = lostReasons[ctx.dataIndex];
+            const pct = item ? item.percentage.toFixed(1) : '0';
+            return ` ${ctx.parsed.x ?? 0} khách (${pct}%)`;
+          },
+        },
+      },
+    },
+    scales: {
+      x: {
+        beginAtZero: true,
+        ticks: { stepSize: 1, color: '#64748b' },
+        grid: { color: 'rgba(148, 163, 184, 0.15)' },
+        border: { display: false },
+      },
+      y: {
+        grid: { display: false },
+        ticks: { color: '#334155', font: { size: 12 } },
         border: { display: false },
       },
     },
@@ -497,6 +549,49 @@ const ConsultantStatisticsPage = () => {
             </div>
           </Col>
         </Row>
+      </Card>
+
+      {/* ═══ Biểu đồ phân tích lý do khách hàng từ chối ═══ */}
+      <Card
+        title={
+          <span style={{ fontSize: 16, fontWeight: 700 }}>
+            Phân tích lý do khách hàng từ chối
+          </span>
+        }
+        style={{ marginBottom: 20, borderRadius: 12 }}
+      >
+        {loading ? (
+          <div style={{ display: 'flex', justifyContent: 'center', alignItems: 'center', height: 180 }}>
+            <Spin size="large" />
+          </div>
+        ) : lostReasons.length === 0 ? (
+          <Empty description="Chưa có dữ liệu lý do từ chối trong khoảng thời gian này" />
+        ) : (
+          <Row gutter={[24, 16]} align="middle">
+            <Col xs={24} lg={14}>
+              <div style={{ height: Math.max(220, lostReasons.length * 42), position: 'relative' }}>
+                <Bar data={lostReasonBarData} options={lostReasonBarOptions} />
+              </div>
+            </Col>
+            <Col xs={24} lg={10}>
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>
+                {lostReasons.map((item) => (
+                  <div key={item.reason}>
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 4 }}>
+                      <Text strong style={{ fontSize: 13 }}>{item.label || item.reason}</Text>
+                      <Tag color="red" style={{ margin: 0 }}>{item.count} khách</Tag>
+                    </div>
+                    <Progress
+                      percent={Number((item.percentage ?? 0).toFixed(1))}
+                      size="small"
+                      strokeColor="#ef4444"
+                    />
+                  </div>
+                ))}
+              </div>
+            </Col>
+          </Row>
+        )}
       </Card>
 
       {/* ═══ Bảng so sánh hiệu suất các TVV (Quản lý / Admin) ═══ */}

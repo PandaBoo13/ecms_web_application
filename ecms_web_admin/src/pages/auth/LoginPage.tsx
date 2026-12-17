@@ -8,7 +8,7 @@ import { ROLE } from '@/constants/roles';
 import { loginSchema } from '@/utils/validators';
 import type { LoginRequest } from '@/services/types/user';
 
-const { Title, Text } = Typography;
+const { Text } = Typography;
 
 interface LoginFormValues extends LoginRequest {
   remember?: boolean;

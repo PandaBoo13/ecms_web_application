@@ -13,6 +13,9 @@ import type {
   Guardian,
   GuardianPayload,
   AcademicHistory,
+  GuardianReportPayload,
+  BulkGuardianReportPayload,
+  NotifyResult,
 } from '../types/student';
 
 export const studentApi = {
@@ -134,6 +137,24 @@ export const studentApi = {
 
   delete: async (id: number): Promise<void> => {
     await api.delete<RequestResponse<void>>(API_ENDPOINT.STUDENT_DETAIL(id));
+  },
+
+  /** Gửi email báo cáo cho phụ huynh (BE tự fallback sang email học viên nếu thiếu) */
+  notifyGuardians: async (id: number, payload: GuardianReportPayload): Promise<NotifyResult> => {
+    const { data } = await api.post<RequestResponse<NotifyResult>>(
+      API_ENDPOINT.STUDENT_NOTIFY_GUARDIANS(id),
+      payload
+    );
+    return data.data;
+  },
+
+  /** Gửi email báo cáo hàng loạt cho toàn bộ học viên của 1 khóa học */
+  notifyBulk: async (payload: BulkGuardianReportPayload): Promise<NotifyResult> => {
+    const { data } = await api.post<RequestResponse<NotifyResult>>(
+      API_ENDPOINT.STUDENT_NOTIFY_BULK,
+      payload
+    );
+    return data.data;
   },
 };
 

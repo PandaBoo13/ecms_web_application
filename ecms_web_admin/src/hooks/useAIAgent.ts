@@ -1,4 +1,4 @@
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { aiAgentApi } from '@/services/api/aiAgent';
 import type { AIMessage } from '@/services/types/aiAgent';
 
@@ -27,11 +27,32 @@ function sanitize(text: string): string {
 }
 
 const MIN_INTERVAL_MS = 3000;
+const STORAGE_KEY = 'ecms_ai_agent_history';
+
+function loadHistory(): AIMessage[] {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed.filter((m) => !m?.pending) : [];
+  } catch {
+    return [];
+  }
+}
 
 export function useAIAgent() {
-  const [messages, setMessages] = useState<AIMessage[]>([]);
+  const [messages, setMessages] = useState<AIMessage[]>(loadHistory);
   const [loading, setLoading] = useState(false);
   const lastSendRef = useRef<number>(0);
+
+  useEffect(() => {
+    try {
+      const toSave = messages.filter((m) => !m.pending);
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(toSave));
+    } catch {
+      // ignore storage quota errors
+    }
+  }, [messages]);
 
   const send = useCallback(
     async (text: string) => {
@@ -88,7 +109,14 @@ export function useAIAgent() {
     [loading]
   );
 
-  const clear = useCallback(() => setMessages([]), []);
+  const clear = useCallback(() => {
+    setMessages([]);
+    try {
+      localStorage.removeItem(STORAGE_KEY);
+    } catch {
+      // ignore
+    }
+  }, []);
 
   return { messages, loading, send, clear };
 }
