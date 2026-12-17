@@ -3,7 +3,6 @@ import { Outlet } from 'react-router-dom';
 import Header from './Header';
 import Sidebar from './Sidebar';
 import FastClaimModal from '@/components/lead/FastClaimModal';
-import AIChatWidget from '@/components/lead/AIChatWidget';
 import { useUIStore } from '@/stores/uiStore';
 import { useAuth } from '@/hooks/useAuth';
 
@@ -29,10 +28,6 @@ const AdminLayout = () => {
         </Content>
       </Layout>
       {user?.roleCode !== 'ACCOUNTANT' && <FastClaimModal />}
-      {(user?.roleCode === 'ADMIN' ||
-        user?.roleCode === 'LEAD' ||
-        user?.roleCode === 'CONSULTANT' ||
-        user?.roleCode === 'CONSULTANT_MANAGER') && <AIChatWidget />}
     </Layout>
   );
 };

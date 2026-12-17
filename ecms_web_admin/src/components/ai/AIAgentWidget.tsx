@@ -9,6 +9,14 @@ const AIAgentWidget = () => {
   const [input, setInput] = useState('');
   const { messages, loading, send, clear } = useAIAgent();
   const listRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${Math.min(el.scrollHeight, 160)}px`;
+  }, [input, open]);
 
   useEffect(() => {
     listRef.current?.scrollTo({
@@ -142,6 +150,7 @@ const AIAgentWidget = () => {
             className="flex shrink-0 items-end gap-2 border-t border-slate-200 bg-white px-3 pb-2.5 pt-2"
           >
             <textarea
+              ref={textareaRef}
               rows={1}
               value={input}
               onChange={(e) => setInput(e.target.value)}
@@ -154,7 +163,7 @@ const AIAgentWidget = () => {
               disabled={loading}
               maxLength={2000}
               placeholder="Nhập tin nhắn... (Shift + Enter để xuống dòng)"
-              className="min-h-9 max-h-24 flex-1 resize-none rounded-xl border border-slate-200 px-2.5 py-2 text-[13px] leading-[18px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-[3px] focus:ring-brand/15 disabled:cursor-not-allowed disabled:bg-slate-50"
+              className="min-h-9 max-h-40 flex-1 resize-none overflow-y-auto rounded-xl border border-slate-200 px-2.5 py-2 text-[13px] leading-[18px] text-slate-800 outline-none transition placeholder:text-slate-400 focus:border-brand focus:ring-[3px] focus:ring-brand/15 disabled:cursor-not-allowed disabled:bg-slate-50"
             />
             <button
               type="submit"

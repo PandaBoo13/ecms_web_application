@@ -218,6 +218,13 @@ export interface LeadDistributionPoint {
   color: string;
 }
 
+export interface LeadLostReasonPoint {
+  reason: string;
+  label: string;
+  count: number;
+  percentage: number;
+}
+
 export interface LeadStatisticsResponse {
   totalLeads: number;
   newLeads: number;
@@ -228,6 +235,14 @@ export interface LeadStatisticsResponse {
   timeline: LeadTimePoint[];
   distribution: LeadDistributionPoint[];
   consultants: ConsultantPerformance[];
+  lostReasons?: LeadLostReasonPoint[];
+}
+
+export interface LeadImportResult {
+  total: number;
+  created: number;
+  skippedDuplicates: number;
+  errors: string[];
 }
 
 export interface LeadRecommendedCourse {

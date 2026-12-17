@@ -247,6 +247,8 @@ QUESTIONS_IMPORT_TEMPLATE: (courseId: number) =>
   LEAD_INTERACTIONS: (id: number) => `/api/leads/${id}/interactions`,
   LEAD_PLACEMENT_TESTS: (id: number) => `/api/leads/${id}/placement-tests`,
   LEAD_AI_INSIGHTS: (id: number) => `/api/leads/${id}/ai-insights`,
+  LEAD_IMPORT: '/api/leads/import',
+  LEAD_IMPORT_TEMPLATE: '/api/leads/import-template',
 
   // ══════════════════════════════════════════════════════════════
   // STUDENTS
@@ -261,6 +263,8 @@ QUESTIONS_IMPORT_TEMPLATE: (courseId: number) =>
   STUDENT_GUARDIANS: (id: number) => `/api/students/${id}/guardians`,
   STUDENT_GUARDIAN_DETAIL: (id: number, guardianId: number) => `/api/students/${id}/guardians/${guardianId}`,
   STUDENT_ACADEMIC_HISTORIES: (id: number) => `/api/students/${id}/academic-histories`,
+  STUDENT_NOTIFY_GUARDIANS: (id: number) => `/api/students/${id}/notify-guardians`,
+  STUDENT_NOTIFY_BULK: '/api/students/notify-bulk',
 
   // TUITION & ENROLLMENT
   TUITION_INVOICES: '/api/tuition/invoices',
