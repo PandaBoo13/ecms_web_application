@@ -1,8 +1,9 @@
 package com.ecms_web_application.OC01.config;
 
 import com.ecms_web_application.OC01.entity.Account;
-import com.ecms_web_application.OC01.repository.ChatParticipantRepository;
+import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.service.AccountService;
+import com.ecms_web_application.OC01.service.impl.chat.ChatPermissionCacheService;
 import jakarta.servlet.http.HttpServletRequest;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -36,9 +37,12 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * WebSocket config:
- *  1. CONNECT: fail-closed (thiếu/sai token -> reject).
- *  2. SUBSCRIBE/SEND: whitelist destination + check membership.
+ * WebSocket config (đã đồng bộ với hệ thống chat mới + Redis permission cache):
+ *  1. CONNECT: fail-closed (thiếu/sai token -> reject). Lưu accountId vào session.
+ *  2. SUBSCRIBE/SEND: whitelist destination + check quyền đọc qua Redis (0 query DB trên broker thread).
+ *  3. Topic chat:
+ *      - /topic/conversation/{convId}  (broadcast trong phòng)
+ *      - /topic/user/{accountId}       (riêng cho từng user)
  */
 @Slf4j
 @Configuration
@@ -49,10 +53,14 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final JwtService jwtService;
     private final AccountService accountService;
     private final CookieUtil cookieUtil;
-    private final ChatParticipantRepository chatParticipantRepository;
+    private final ChatPermissionCacheService permissionCacheService;
+    private final AccountRepository accountRepository;
 
     @Value("${app.websocket.allowed-origins:http://localhost:3000,http://localhost:5173,http://127.0.0.1:5173}")
     private String allowedOriginsRaw;
+
+    /** Session attribute: accountId đã resolve ở CONNECT */
+    private static final String SESSION_ATTR_ACCOUNT_ID = "chatAccountId";
 
     private static final Pattern USER_TOPIC_PATTERN =
             Pattern.compile("^/topic/user/(\\d+)(/.*)?$");
@@ -136,11 +144,30 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
                 log.warn("[WS] CONNECT rejected: invalid or refresh token");
                 throw new MessagingException("Invalid access token");
             }
+
             UserDetails userDetails = accountService.loadUserByUsername(username);
+
+            // Ưu tiên lấy accountId trực tiếp từ UserDetails nếu là Account để tránh query DB lần 2
+            Long accountId = (userDetails instanceof Account acc && acc.getId() != null)
+                    ? acc.getId()
+                    : accountRepository.findByEmail(username)
+                    .map(Account::getId)
+                    .orElse(null);
+
+            if (accountId == null) {
+                log.warn("[WS] CONNECT rejected: account not found for username={}", username);
+                throw new MessagingException("Account not found");
+            }
+
+            // Lưu accountId vào session attributes → SUBSCRIBE/SEND đọc lại được
+            if (accessor.getSessionAttributes() != null) {
+                accessor.getSessionAttributes().put(SESSION_ATTR_ACCOUNT_ID, accountId);
+            }
+
             UsernamePasswordAuthenticationToken auth =
                     new UsernamePasswordAuthenticationToken(userDetails, null, userDetails.getAuthorities());
             accessor.setUser(auth);
-            log.info("[WS] CONNECT success: user={}", username);
+            log.info("[WS] CONNECT success: user={}, accountId={}", username, accountId);
         } catch (MessagingException e) {
             throw e;
         } catch (Exception e) {
@@ -170,8 +197,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         }
         String destination = accessor.getDestination();
         if (destination == null) throw new MessagingException("Missing destination");
-        Long currentId = extractAccountId(principal);
+
+        Long currentId = extractAccountId(accessor);
         if (currentId == null) throw new MessagingException("Cannot resolve account");
+
         if (!canSubscribe(destination, currentId)) {
             log.warn("[WS] SUBSCRIBE rejected: user={} dest={}", currentId, destination);
             throw new MessagingException("Forbidden subscription");
@@ -179,16 +208,18 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     }
 
     private boolean canSubscribe(String destination, Long currentId) {
+        // /user/queue/..., /user/topic/... — Spring tự route theo Principal
         if (destination.startsWith("/user/")) {
             String afterUser = destination.substring("/user/".length());
             return afterUser.startsWith("queue/") || afterUser.startsWith("topic/");
         }
 
-        // Cho phép các chủ đề broadcast công khai hoặc phân phối Lead nội bộ
+        // Broadcast nội bộ khác (nếu còn dùng)
         if (destination.startsWith("/topic/leads")) {
             return true;
         }
 
+        // /topic/user/{accountId}
         Matcher mUser = USER_TOPIC_PATTERN.matcher(destination);
         if (mUser.matches()) {
             try {
@@ -199,17 +230,26 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
             }
         }
 
+        // /topic/conversation/{convId} — check quyền đọc qua Redis cache (< 1ms, không chạm DB)
         Matcher mConv = CONVERSATION_TOPIC_PATTERN.matcher(destination);
         if (mConv.matches()) {
             try {
                 Long convId = Long.parseLong(mConv.group(1));
-                return chatParticipantRepository
-                        .existsByConversationIdAndAccountIdAndLeftAtIsNull(convId, currentId);
+                return canReadConversation(convId, currentId);
             } catch (NumberFormatException e) {
                 return false;
             }
         }
         return false;
+    }
+
+    private boolean canReadConversation(Long convId, Long currentId) {
+        try {
+            permissionCacheService.assertCanRead(convId, currentId);
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
     }
 
     // ==================== SEND ====================
@@ -227,7 +267,19 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
 
     // ==================== HELPERS ====================
 
-    private Long extractAccountId(Principal principal) {
+    /**
+     * Ưu tiên đọc accountId đã lưu trong session attributes ở CONNECT.
+     * Fallback: cast Account nếu Account implements UserDetails.
+     */
+    private Long extractAccountId(StompHeaderAccessor accessor) {
+        if (accessor.getSessionAttributes() != null) {
+            Object id = accessor.getSessionAttributes().get(SESSION_ATTR_ACCOUNT_ID);
+            if (id instanceof Number n) return n.longValue();
+            if (id instanceof String s) {
+                try { return Long.parseLong(s); } catch (NumberFormatException ignored) {}
+            }
+        }
+        Principal principal = accessor.getUser();
         if (principal instanceof UsernamePasswordAuthenticationToken auth) {
             Object p = auth.getPrincipal();
             if (p instanceof Account acc) return acc.getId();

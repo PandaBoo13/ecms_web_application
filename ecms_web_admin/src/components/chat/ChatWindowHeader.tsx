@@ -34,12 +34,16 @@ interface Props {
 }
 
 const iconBtn =
-  'inline-flex h-[30px] w-[30px] shrink-0 items-center justify-center rounded-[9px] ' +
-  'border-0 bg-transparent text-white transition-colors hover:bg-white/20 active:bg-white/25';
+  'inline-flex h-8 w-8 shrink-0 cursor-pointer items-center justify-center rounded-lg ' +
+  'border-0 bg-transparent text-white transition-colors hover:bg-white/15 active:bg-white/25';
+
+const editIconBtn =
+  'inline-flex h-7 w-7 shrink-0 cursor-pointer items-center justify-center rounded-lg ' +
+  'border-0 bg-white/15 text-white transition-colors hover:bg-white/25 active:bg-white/30';
 
 const menuItem =
-  'flex w-full items-center gap-2 rounded-[7px] border-0 bg-transparent px-2.5 py-2 ' +
-  'text-left text-xs font-semibold text-slate-600 transition-colors hover:bg-slate-50';
+  'flex w-full cursor-pointer items-center gap-2.5 rounded-lg border-0 bg-transparent px-2.5 py-2 ' +
+  'text-left text-xs font-medium text-slate-700 transition-colors hover:bg-blue-50 hover:text-blue-700';
 
 const ChatWindowHeader = ({
   title,
@@ -68,7 +72,6 @@ const ChatWindowHeader = ({
     return () => clearTimeout(timer);
   }, [editingName]);
 
-  // Đổi view/tiêu đề thì đóng menu + huỷ sửa tên
   const canRename = isGroup && canManage && Boolean(onUpdateName);
   const hasMenu = Boolean(onShowMembers || onAddMembers || onUpdatePermission);
   const isAdminsOnly = messagePermission === 'ADMIN_ONLY';
@@ -85,23 +88,33 @@ const ChatWindowHeader = ({
       setMenu(null);
       return;
     }
-    setMenu(anchorMenu(e.currentTarget, 196, 232));
+    setMenu(anchorMenu(e.currentTarget, 204, 236));
   };
 
   return (
     <>
-      <div className="flex h-14 shrink-0 items-center gap-1.5 bg-brand px-2 text-white">
+      <div className="flex h-14 shrink-0 items-center justify-between gap-2 bg-blue-600 px-3 text-white">
         <div className="flex min-w-0 flex-1 items-center gap-2.5">
           {showBack && onBack && (
-            <button type="button" onClick={onBack} className={iconBtn} title="Quay lại">
+            <button
+              type="button"
+              onClick={onBack}
+              className={iconBtn}
+              title="Quay lại"
+              aria-label="Quay lại"
+            >
               <FaArrowLeft size={13} />
             </button>
           )}
 
           {(avatarUrl || avatarEmoji) && (
-            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-white/25 text-[15px]">
+            <div className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-blue-500/80 text-sm ring-1 ring-white/25">
               {avatarUrl ? (
-                <img src={avatarUrl} alt="" className="h-full w-full object-cover" />
+                <img
+                  src={avatarUrl}
+                  alt=""
+                  className="h-full w-full object-cover"
+                />
               ) : (
                 avatarEmoji
               )}
@@ -110,7 +123,7 @@ const ChatWindowHeader = ({
 
           <div className="min-w-0 flex-1">
             {editingName ? (
-              <div className="flex items-center gap-1">
+              <div className="flex items-center gap-1.5">
                 <input
                   ref={inputRef}
                   type="text"
@@ -121,28 +134,30 @@ const ChatWindowHeader = ({
                     if (e.key === 'Escape') setEditingName(false);
                   }}
                   maxLength={255}
-                  className="h-7 min-w-0 flex-1 rounded-[7px] border border-white/70 bg-white px-2 text-[12.5px] font-semibold text-slate-900 outline-none"
+                  className="h-7 min-w-0 flex-1 rounded-lg border border-blue-200 bg-white px-2.5 text-xs font-medium text-slate-900 outline-none focus:border-blue-500 focus:ring-2 focus:ring-blue-400/50"
                 />
                 <button
                   type="button"
                   onClick={handleSaveName}
-                  className={iconBtn}
+                  className={editIconBtn}
                   title="Lưu tên"
+                  aria-label="Lưu tên"
                 >
                   <FaCheck size={11} />
                 </button>
                 <button
                   type="button"
                   onClick={() => setEditingName(false)}
-                  className={iconBtn}
+                  className={editIconBtn}
                   title="Huỷ"
+                  aria-label="Huỷ đổi tên"
                 >
                   <FaTimes size={11} />
                 </button>
               </div>
             ) : (
               <div
-                className={`flex items-center gap-1.5 text-[13.5px] font-bold leading-[18px] ${
+                className={`flex items-center gap-1.5 text-[13.5px] font-semibold leading-[18px] ${
                   canRename ? 'cursor-pointer' : ''
                 }`}
                 onDoubleClick={() => {
@@ -154,35 +169,48 @@ const ChatWindowHeader = ({
               >
                 <span className="truncate">{title}</span>
                 {isAdminsOnly && (
-                  <FaLock size={10} className="shrink-0 text-amber-300" title="Chỉ admin gửi" />
+                  <FaLock
+                    size={10}
+                    className="shrink-0 text-blue-200"
+                    title="Chỉ admin gửi"
+                  />
                 )}
                 {isReadOnly && (
-                  <span className="shrink-0 rounded-full bg-white/25 px-1.5 text-[9px] font-bold leading-[14px]">
+                  <span className="shrink-0 rounded-full bg-white/20 px-1.5 py-0.5 text-[10px] font-medium leading-none text-white">
                     chỉ đọc
                   </span>
                 )}
               </div>
             )}
             {subtitle && (
-              <div className="truncate text-[11px] leading-[15px] text-white/80">{subtitle}</div>
+              <div className="truncate text-[11px] leading-4 text-blue-100/90">
+                {subtitle}
+              </div>
             )}
           </div>
         </div>
 
-        <div className="flex shrink-0 items-center gap-0.5">
+        <div className="flex shrink-0 items-center gap-1">
           {hasMenu && (
             <button
               type="button"
               onClick={openMenu}
               className={iconBtn}
               title="Tuỳ chọn hội thoại"
+              aria-label="Tuỳ chọn hội thoại"
             >
               <FaEllipsisV size={13} />
             </button>
           )}
           {onClose && (
-            <button type="button" onClick={onClose} className={iconBtn} title="Đóng">
-              <FaTimes size={15} />
+            <button
+              type="button"
+              onClick={onClose}
+              className={iconBtn}
+              title="Đóng"
+              aria-label="Đóng"
+            >
+              <FaTimes size={14} />
             </button>
           )}
         </div>
@@ -190,9 +218,12 @@ const ChatWindowHeader = ({
 
       {menu && (
         <>
-          <div className="fixed inset-0 z-[1250]" onClick={() => setMenu(null)} />
           <div
-            className="fixed z-[1300] min-w-[196px] rounded-xl border border-slate-100 bg-white p-1 shadow-[0_12px_28px_-10px_rgba(15,23,42,0.26),0_2px_6px_rgba(15,23,42,0.06)]"
+            className="fixed inset-0 z-[1250]"
+            onClick={() => setMenu(null)}
+          />
+          <div
+            className="fixed z-[1300] min-w-[204px] rounded-xl border border-slate-200/90 bg-white p-1.5 shadow-[0_14px_30px_-10px_rgba(15,23,42,0.22),0_2px_6px_rgba(15,23,42,0.06)]"
             style={{ top: menu.top, left: menu.left }}
           >
             {onShowMembers && (
@@ -204,8 +235,8 @@ const ChatWindowHeader = ({
                 }}
                 className={menuItem}
               >
-                <FaUsers size={12} className="text-slate-400" />
-                Quản lý thành viên
+                <FaUsers size={12} className="shrink-0 text-blue-600" />
+                <span>Quản lý thành viên</span>
               </button>
             )}
             {onAddMembers && (
@@ -217,8 +248,8 @@ const ChatWindowHeader = ({
                 }}
                 className={menuItem}
               >
-                <FaUserPlus size={12} className="text-slate-400" />
-                Thêm thành viên
+                <FaUserPlus size={12} className="shrink-0 text-blue-600" />
+                <span>Thêm thành viên</span>
               </button>
             )}
             {onUpdatePermission && isGroup && canManage && (
@@ -234,13 +265,16 @@ const ChatWindowHeader = ({
                 >
                   {isAdminsOnly ? (
                     <>
-                      <FaUnlock size={12} className="text-emerald-500" />
-                      Cho mọi người gửi tin
+                      <FaUnlock
+                        size={12}
+                        className="shrink-0 text-emerald-600"
+                      />
+                      <span>Cho mọi người gửi tin</span>
                     </>
                   ) : (
                     <>
-                      <FaLock size={12} className="text-amber-500" />
-                      Chỉ admin được gửi
+                      <FaLock size={12} className="shrink-0 text-blue-600" />
+                      <span>Chỉ admin được gửi</span>
                     </>
                   )}
                 </button>
@@ -252,8 +286,10 @@ const ChatWindowHeader = ({
                   }}
                   className={menuItem}
                 >
-                  <FaLock size={12} className="text-rose-500" />
-                  {isReadOnly ? 'Mở lại quyền gửi tin' : 'Chuyển sang chỉ đọc'}
+                  <FaLock size={12} className="shrink-0 text-rose-600" />
+                  <span>
+                    {isReadOnly ? 'Mở lại quyền gửi tin' : 'Chuyển sang chỉ đọc'}
+                  </span>
                 </button>
               </>
             )}

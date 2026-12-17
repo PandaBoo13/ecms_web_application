@@ -319,6 +319,7 @@ export const vi = {
 
   'request.tab.all': 'Tất cả',
   'request.group.grade_review': 'Kiểm duyệt điểm',
+  'request.group.certificate_approval': 'Phê duyệt danh sách cấp chứng chỉ',
   'request.group.course': 'Kiểm duyệt khóa học',
   'request.group.schedule': 'Lịch & buổi học',
   'request.group.finance': 'Tài chính',

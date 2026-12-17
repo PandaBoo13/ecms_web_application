@@ -140,6 +140,30 @@ public class EmailServiceImpl implements EmailService {
     }
 
     @Override
+    public void sendTuitionPaymentDueReminderEmail(String to, String fullName, String invoiceCode, String courseTitle,
+                                                   java.math.BigDecimal amount, LocalDateTime dueAt, String paymentLink) {
+        String amountText = String.format("%,.0f đ", amount).replace(',', '.');
+        String dueText = dueAt != null
+                ? dueAt.format(java.time.format.DateTimeFormatter.ofPattern("HH:mm dd/MM/yyyy"))
+                : null;
+        String body = "<p>Xin chào <strong>" + esc(fullName) + "</strong>,</p>"
+                + "<p>Hóa đơn học phí <strong>" + esc(invoiceCode) + "</strong> cho khóa học <strong>"
+                + esc(courseTitle) + "</strong> sẽ hết hạn thanh toán sau khoảng <strong>3 giờ</strong>.</p>"
+                + "<table style='width:100%;border-collapse:collapse;margin:16px 0'>"
+                + row("Mã hóa đơn", esc(invoiceCode))
+                + row("Số tiền", "<strong>" + esc(amountText) + "</strong>")
+                + (dueText != null ? row("Hạn thanh toán", esc(dueText)) : "")
+                + "</table>"
+                + "<p>Vui lòng thanh toán trước hạn để tránh hóa đơn bị quá hạn.</p>"
+                + "<p style='text-align:center;margin:24px 0'>"
+                + "<a href='" + esc(paymentLink) + "' target='_blank' rel='noopener noreferrer' style='background:#2196F3;color:#fff;padding:12px 28px;"
+                + "border-radius:6px;text-decoration:none;font-weight:bold'>Thanh toán ngay</a></p>"
+                + "<p class='muted'>Nếu nút không bấm được, mở liên kết sau: <br/>"
+                + "<a href='" + esc(paymentLink) + "'>" + esc(paymentLink) + "</a></p>";
+        doSend(to, "Nhắc thanh toán hóa đơn " + invoiceCode, buildHtml("Nhắc hạn thanh toán học phí", body), true);
+    }
+
+    @Override
     public void sendTuitionInvoiceExtendedEmail(String to, String fullName, String invoiceCode, String courseTitle,
                                                 java.math.BigDecimal amount, LocalDateTime dueAt, String paymentLink) {
         String amountText = String.format("%,.0f đ", amount).replace(',', '.');

@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   Alert,
   Button,
-  Dropdown,
   Input,
   Modal,
   Popconfirm,
@@ -16,32 +15,29 @@ import {
 } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import {
-  PlusOutlined,
-  EditOutlined,
   DeleteOutlined,
+  EyeOutlined,
   SendOutlined,
-  CheckCircleOutlined,
   StopOutlined,
   FilePdfOutlined,
   ReloadOutlined,
-  SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import dayjs from 'dayjs';
 import toast from 'react-hot-toast';
 
 import { enrollmentApi } from '@/services/api/enrollment';
+import { requestApi } from '@/services/api/request/requestApi';
 import { issuedDocumentApi } from '../../../services/api/certificate/issuedDocumentApi';
 import type { EnrollmentResponse } from '@/services/types/enrollment';
+import type { RequestResponse } from '@/services/types/request/request';
+import type { CourseStatus } from '@/services/types/course/enums';
 import type {
   IssuedDocumentResponse,
   IssuedDocumentStatus,
   DocumentKind,
-  IssueDocumentRequest,
-  UpdateDraftDocumentRequest,
-} from  '../../../services/types/cetificate/issuedDocument';
+} from '../../../services/types/cetificate/issuedDocument';
 import { useAuth } from '@/hooks/useAuth';
 import { showError } from '@/utils/errorHelper';
-import IssuedDocumentFormDrawer from './IssuedDocumentFormDrawer';
 
 const { Text } = Typography;
 
@@ -57,28 +53,25 @@ const STATUS_META: Record<
 
 interface Props {
   courseId: number;
-  certificateTypeId?: number;
+  certificateTypeId?: number | null;
+  courseStatus?: CourseStatus;
+  showPreviewAction?: boolean;
 }
 
-const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
-  const { isAdmin, hasRole } = useAuth();
-  const canPublishOrRevoke = isAdmin() || hasRole('ACADEMIC_ADMIN');
+const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showPreviewAction = true }: Props) => {
+  const { isAdmin, hasRole, user } = useAuth();
+  const canRevoke = isAdmin() || hasRole('ACADEMIC_ADMIN');
 
   const [loading, setLoading] = useState(false);
   const [bulkLoading, setBulkLoading] = useState(false);
-  const [savingDrawer, setSavingDrawer] = useState(false);
+  const [batchSubmitting, setBatchSubmitting] = useState(false);
   const [actionDocId, setActionDocId] = useState<number | null>(null);
 
   const [completedEnrollments, setCompletedEnrollments] = useState<EnrollmentResponse[]>([]);
   const [documents, setDocuments] = useState<IssuedDocumentResponse[]>([]);
+  const [batchApprovalRequest, setBatchApprovalRequest] = useState<RequestResponse | null>(null);
   const [statusFilter, setStatusFilter] = useState<IssuedDocumentStatus | 'ALL'>('ALL');
-  const [kindFilter, setKindFilter] = useState<DocumentKind | 'ALL'>('ALL');
-
-  // Drawer state
-  const [drawerOpen, setDrawerOpen] = useState(false);
-  const [editingDoc, setEditingDoc] = useState<IssuedDocumentResponse | null>(null);
-  const [targetEnrollment, setTargetEnrollment] = useState<EnrollmentResponse | null>(null);
-  const [drawerDefaultKind, setDrawerDefaultKind] = useState<DocumentKind>('CERTIFICATE');
+  const [recallingBatch, setRecallingBatch] = useState(false);
 
   // Revoke modal state
   const [revokeDoc, setRevokeDoc] = useState<IssuedDocumentResponse | null>(null);
@@ -88,7 +81,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
   const loadData = useCallback(async () => {
     setLoading(true);
     try {
-      const [enrollPage, docs] = await Promise.all([
+      const [enrollPage, docs, approvalRequests] = await Promise.all([
         enrollmentApi.search({
           courseId,
           status: 'COMPLETED',
@@ -96,11 +89,22 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
           size: 200,
         }),
         issuedDocumentApi.getByCourse(courseId),
+        requestApi.search({
+          requestType: 'COURSE_CERTIFICATE_APPROVAL',
+          status: 'PENDING',
+          targetEntityType: 'COURSE',
+          targetEntityId: courseId,
+          page: 0,
+          size: 1,
+          sortBy: 'createdAt',
+          sortDirection: 'DESC',
+        }),
       ]);
       setCompletedEnrollments(enrollPage.content ?? []);
       setDocuments(docs ?? []);
+      setBatchApprovalRequest(approvalRequests.content?.[0] ?? null);
     } catch (err) {
-      showError(err, 'Không tải được dữ liệu chứng chỉ & bảng điểm');
+      showError(err, 'Không tải được dữ liệu danh sách cấp chứng chỉ');
     } finally {
       setLoading(false);
     }
@@ -110,60 +114,59 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
     void loadData();
   }, [loadData]);
 
-  // Danh sách học viên đã COMPLETED nhưng chưa có bản nháp/văn bằng nào
-  const unissuedEnrollments = useMemo(() => {
-    const issuedEnrollmentIds = new Set(documents.map((d) => d.enrollmentId));
-    return completedEnrollments.filter((e) => !issuedEnrollmentIds.has(e.enrollmentId));
-  }, [completedEnrollments, documents]);
+  const passedEnrollments = useMemo(
+    () => completedEnrollments.filter((e) => e.completionResult === 'PASSED'),
+    [completedEnrollments],
+  );
+
+  const expectedKind: DocumentKind = certificateTypeId != null ? 'CERTIFICATE' : 'TRANSCRIPT';
+  const targetEnrollments = expectedKind === 'CERTIFICATE' ? passedEnrollments : completedEnrollments;
+  const targetEnrollmentIds = useMemo(
+    () => new Set(targetEnrollments.map((e) => e.enrollmentId)),
+    [targetEnrollments],
+  );
+
+  // Chứng chỉ chỉ cấp cho học viên Đạt; bảng điểm được công bố cho mọi học viên đã xét hoàn thành.
+  const certificateListDocs = useMemo(
+    () => documents.filter(
+      (d) => d.documentKind === expectedKind
+        && (targetEnrollmentIds.has(d.enrollmentId) || d.status !== 'DRAFT'),
+    ),
+    [documents, expectedKind, targetEnrollmentIds],
+  );
+
+  const draftDocs = useMemo(
+    () => certificateListDocs.filter(
+      (d) => d.status === 'DRAFT' && targetEnrollmentIds.has(d.enrollmentId),
+    ),
+    [certificateListDocs, targetEnrollmentIds],
+  );
+
+  const pendingDocs = useMemo(
+    () => certificateListDocs.filter((d) => d.status === 'PENDING_APPROVAL'),
+    [certificateListDocs],
+  );
+
+  const issuedDocs = useMemo(
+    () => certificateListDocs.filter((d) => d.status === 'ISSUED'),
+    [certificateListDocs],
+  );
+
+  // Học viên thuộc diện cấp văn bằng nhưng chưa có bản nháp/văn bằng nào trong pipeline.
+  const unissuedCount = useMemo(() => {
+    if (expectedKind === 'TRANSCRIPT') return draftDocs.length;
+    const activeIds = new Set(
+      certificateListDocs
+        .filter((d) => d.status !== 'REVOKED')
+        .map((d) => d.enrollmentId),
+    );
+    return targetEnrollments.filter((e) => !activeIds.has(e.enrollmentId)).length;
+  }, [targetEnrollments, certificateListDocs, expectedKind, draftDocs]);
 
   const filteredDocuments = useMemo(() => {
-    return documents.filter((d) => {
-      if (statusFilter !== 'ALL' && d.status !== statusFilter) return false;
-      if (kindFilter !== 'ALL' && d.documentKind !== kindFilter) return false;
-      return true;
-    });
-  }, [documents, statusFilter, kindFilter]);
-
-  const openCreateDrawer = (enrollment: EnrollmentResponse, kind: DocumentKind = 'CERTIFICATE') => {
-    setEditingDoc(null);
-    setTargetEnrollment(enrollment);
-    setDrawerDefaultKind(kind);
-    setDrawerOpen(true);
-  };
-
-  const openEditDrawer = (doc: IssuedDocumentResponse) => {
-    setTargetEnrollment(null);
-    setEditingDoc(doc);
-    setDrawerOpen(true);
-  };
-
-  const handleCreateDraft = async (payload: IssueDocumentRequest) => {
-    setSavingDrawer(true);
-    try {
-      await issuedDocumentApi.createDraft(payload);
-      toast.success('Đã tạo bản nháp thành công');
-      setDrawerOpen(false);
-      await loadData();
-    } catch (err) {
-      showError(err, 'Không thể tạo bản nháp');
-    } finally {
-      setSavingDrawer(false);
-    }
-  };
-
-  const handleUpdateDraft = async (id: number, payload: UpdateDraftDocumentRequest) => {
-    setSavingDrawer(true);
-    try {
-      await issuedDocumentApi.updateDraft(id, payload);
-      toast.success('Đã cập nhật bản nháp');
-      setDrawerOpen(false);
-      await loadData();
-    } catch (err) {
-      showError(err, 'Không thể cập nhật bản nháp');
-    } finally {
-      setSavingDrawer(false);
-    }
-  };
+    if (statusFilter === 'ALL') return certificateListDocs;
+    return certificateListDocs.filter((d) => d.status === statusFilter);
+  }, [certificateListDocs, statusFilter]);
 
   const handleDeleteDraft = async (id: number) => {
     setActionDocId(id);
@@ -178,47 +181,62 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
     }
   };
 
-  const handleSubmitApproval = async (doc: IssuedDocumentResponse) => {
-    setActionDocId(doc.id);
-    try {
-      await issuedDocumentApi.submitForApproval(doc.id, {
-        title: `Phê duyệt ${doc.documentKind === 'TRANSCRIPT' ? 'bảng điểm' : 'chứng chỉ'} ${doc.documentNo} - ${doc.studentName}`,
-      });
-      toast.success('Đã gửi yêu cầu phê duyệt tới Quản trị viên');
-      await loadData();
-    } catch (err) {
-      showError(err, 'Không thể gửi yêu cầu phê duyệt');
-    } finally {
-      setActionDocId(null);
-    }
-  };
-
-  const handlePublishDirect = async (doc: IssuedDocumentResponse) => {
-    setActionDocId(doc.id);
-    try {
-      await issuedDocumentApi.publish(doc.id);
-      toast.success('Đã phát hành chính thức và xuất file PDF');
-      await loadData();
-    } catch (err) {
-      showError(err, 'Không thể phát hành văn bằng');
-    } finally {
-      setActionDocId(null);
-    }
-  };
-
-  const handleBulkCreateDrafts = async (kind: DocumentKind) => {
+  const handleBulkCreateDrafts = async () => {
     setBulkLoading(true);
     try {
       const created = await issuedDocumentApi.issueBulkForCourse(courseId, {
-        documentKind: kind,
-        asDraft: true,
+        documentKind: expectedKind,
+        asDraft: expectedKind === 'CERTIFICATE',
       });
-      toast.success(`Đã khởi tạo ${created.length} bản nháp cho học viên hoàn thành`);
+      toast.success(expectedKind === 'CERTIFICATE'
+        ? `Đã chuẩn bị ${created.length} chứng chỉ bản nháp cho học viên Đạt`
+        : `Đã công bố ${created.length} bảng điểm cho học viên đã hoàn thành`);
       await loadData();
     } catch (err) {
-      showError(err, 'Không thể khởi tạo hàng loạt');
+      showError(err, 'Không thể tạo danh sách cấp chứng chỉ');
     } finally {
       setBulkLoading(false);
+    }
+  };
+
+  const handleSubmitCourseBatchApproval = async () => {
+    setBatchSubmitting(true);
+    try {
+      await issuedDocumentApi.submitCourseForApproval(courseId);
+      toast.success('Đã gửi duyệt danh sách chứng chỉ');
+      await loadData();
+    } catch (err) {
+      showError(err, 'Không thể gửi duyệt danh sách cấp chứng chỉ');
+    } finally {
+      setBatchSubmitting(false);
+    }
+  };
+
+  const handleRecallCourseBatchApproval = async () => {
+    if (!batchApprovalRequest || batchApprovalRequest.status !== 'PENDING') return;
+    setRecallingBatch(true);
+    try {
+      await requestApi.cancel(batchApprovalRequest.id);
+      toast.success('Đã thu hồi yêu cầu duyệt; các bản nháp đã được mở lại');
+      await loadData();
+    } catch (err) {
+      showError(err, 'Không thể thu hồi yêu cầu duyệt');
+    } finally {
+      setRecallingBatch(false);
+    }
+  };
+
+  const handlePreviewPdf = async (doc: IssuedDocumentResponse) => {
+    setActionDocId(doc.id);
+    try {
+      const blob = await issuedDocumentApi.previewPdfBlob(doc.id);
+      const url = URL.createObjectURL(blob);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      setTimeout(() => URL.revokeObjectURL(url), 10000);
+    } catch (err) {
+      showError(err, 'Không thể xem trước PDF');
+    } finally {
+      setActionDocId(null);
     }
   };
 
@@ -255,7 +273,30 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
     }
   };
 
+  if (!certificateTypeId) {
+    return (
+      <Alert
+        type="info"
+        showIcon
+        message="Chưa gắn loại chứng chỉ"
+        description="Khóa học này chưa xét/gắn loại chứng chỉ, nên chưa hiển thị danh sách cấp chứng chỉ ở tab này."
+      />
+    );
+  }
+
+  const isCourseFinished = !courseStatus || courseStatus === 'FINISHED';
+  const batchApprovalPending = batchApprovalRequest?.status === 'PENDING';
+  const canRecallBatchApproval = batchApprovalPending
+    && batchApprovalRequest?.requesterId === user?.accountId;
+
   const columns: ColumnsType<IssuedDocumentResponse> = [
+    {
+      title: 'STT',
+      key: 'stt',
+      width: 56,
+      align: 'center',
+      render: (_: unknown, __: IssuedDocumentResponse, index: number) => index + 1,
+    },
     {
       title: 'Số hiệu',
       dataIndex: 'documentNo',
@@ -284,7 +325,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
       ),
     },
     {
-      title: 'Điểm chi tiết',
+      title: 'Điểm bảng điểm',
       dataIndex: 'scores',
       render: (scores?: Record<string, unknown>) => {
         const entries = Object.entries(scores ?? {});
@@ -301,30 +342,15 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
       },
     },
     {
-      title: 'CEFR / Kết quả',
-      width: 150,
-      render: (_, row) => (
-        <Space size={4} wrap>
-          {row.cefrLevel && <Tag color="geekblue">{row.cefrLevel}</Tag>}
-          {row.overallResult && (
-            <Tag color={row.overallResult === 'FAILED' ? 'red' : 'purple'}>
-              {row.overallResult}
-            </Tag>
-          )}
-          {!row.cefrLevel && !row.overallResult && <Text type="secondary">—</Text>}
-        </Space>
-      ),
-    },
-    {
       title: 'Trạng thái',
       dataIndex: 'status',
-      width: 150,
+      width: 155,
       render: (status: IssuedDocumentStatus, row) => (
         <div>
           <Tag color={STATUS_META[status]?.color}>{STATUS_META[status]?.label}</Tag>
-          {row.issuedAt && (
+          {row.status === 'ISSUED' && row.issuedAt && (
             <div className="text-[11px] text-slate-400 mt-0.5">
-              Cấp: {dayjs(row.issuedAt).format('DD/MM/YYYY')}
+              {dayjs(row.issuedAt).format('DD/MM/YYYY HH:mm')}
             </div>
           )}
         </div>
@@ -333,84 +359,34 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
     {
       title: 'Thao tác',
       fixed: 'right',
-      width: 170,
+      width: 120,
       render: (_, row) => {
         const busy = actionDocId === row.id;
         return (
           <Space size={4}>
             {row.status === 'DRAFT' && (
-              <>
-                <Tooltip title="Nhập điểm / Sửa bản nháp">
-                  <Button
-                    size="small"
-                    icon={<EditOutlined />}
-                    onClick={() => openEditDrawer(row)}
-                  />
-                </Tooltip>
-                <Popconfirm
-                  title="Gửi phê duyệt văn bằng?"
-                  description="Sau khi gửi, bản nháp sẽ khóa chỉnh sửa cho tới khi được duyệt."
-                  okText="Gửi duyệt"
-                  cancelText="Hủy"
-                  onConfirm={() => void handleSubmitApproval(row)}
-                >
-                  <Tooltip title="Gửi yêu cầu phê duyệt">
-                    <Button
-                      size="small"
-                      type="primary"
-                      ghost
-                      icon={<SendOutlined />}
-                      loading={busy}
-                    />
-                  </Tooltip>
-                </Popconfirm>
-                {canPublishOrRevoke && (
-                  <Popconfirm
-                    title="Phát hành trực tiếp ngay?"
-                    description="Bỏ qua bước chờ duyệt và xuất bản PDF có mã QR ngay."
-                    okText="Phát hành"
-                    cancelText="Hủy"
-                    onConfirm={() => void handlePublishDirect(row)}
-                  >
-                    <Tooltip title="Phát hành ngay (Admin)">
-                      <Button
-                        size="small"
-                        icon={<CheckCircleOutlined />}
-                        loading={busy}
-                      />
-                    </Tooltip>
-                  </Popconfirm>
-                )}
-                <Popconfirm
-                  title="Xóa bản nháp này?"
-                  okText="Xóa"
-                  cancelText="Hủy"
-                  okButtonProps={{ danger: true }}
-                  onConfirm={() => void handleDeleteDraft(row.id)}
-                >
-                  <Tooltip title="Xóa nháp">
-                    <Button size="small" danger icon={<DeleteOutlined />} loading={busy} />
-                  </Tooltip>
-                </Popconfirm>
-              </>
-            )}
-
-            {row.status === 'PENDING_APPROVAL' && canPublishOrRevoke && (
               <Popconfirm
-                title="Chốt phát hành văn bằng này?"
-                okText="Phát hành"
+                title="Xóa bản nháp này?"
+                okText="Xóa"
                 cancelText="Hủy"
-                onConfirm={() => void handlePublishDirect(row)}
+                okButtonProps={{ danger: true }}
+                onConfirm={() => void handleDeleteDraft(row.id)}
               >
-                <Tooltip title="Phát hành ngay">
-                  <Button
-                    size="small"
-                    type="primary"
-                    icon={<CheckCircleOutlined />}
-                    loading={busy}
-                  />
+                <Tooltip title="Xóa bản nháp">
+                  <Button size="small" danger icon={<DeleteOutlined />} loading={busy} />
                 </Tooltip>
               </Popconfirm>
+            )}
+
+            {showPreviewAction && (
+              <Tooltip title="Xem trước chứng chỉ (PDF)">
+                <Button
+                  size="small"
+                  icon={<EyeOutlined />}
+                  loading={busy}
+                  onClick={() => void handlePreviewPdf(row)}
+                />
+              </Tooltip>
             )}
 
             {(row.status === 'ISSUED' || row.status === 'REVOKED') && (
@@ -424,8 +400,8 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
               </Tooltip>
             )}
 
-            {row.status === 'ISSUED' && canPublishOrRevoke && (
-              <Tooltip title="Thu hồi văn bằng">
+            {row.status === 'ISSUED' && canRevoke && (
+              <Tooltip title="Thu hồi chứng chỉ">
                 <Button
                   size="small"
                   danger
@@ -445,31 +421,57 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
 
   return (
     <div className="space-y-4">
-      {!certificateTypeId && (
+      {expectedKind === 'TRANSCRIPT' ? (
+        <Alert
+          type="info"
+          showIcon
+          message="Khóa học chỉ cấp bảng điểm"
+          description="Bảng điểm sẽ tự động được công bố cho học viên sau khi xét hoàn thành. Nút bên phải dùng để công bố bổ sung cho các kết quả đã hoàn thành trước đây."
+        />
+      ) : !isCourseFinished && (
+        <Alert
+          type="info"
+          showIcon
+          message="Khóa học chưa kết thúc"
+          description="Sau khi khóa học kết thúc, duyệt bảng điểm và xét hoàn thành (Đạt) cho học viên, bạn có thể tạo và gửi duyệt danh sách cấp chứng chỉ tại đây."
+        />
+      )}
+
+      {expectedKind === 'CERTIFICATE' && isCourseFinished && passedEnrollments.length === 0 && (
         <Alert
           type="warning"
           showIcon
-          message="Khóa học này chưa gắn Loại chứng chỉ mặc định (certificateTypeId). Bạn vẫn có thể tạo Bảng điểm (TRANSCRIPT) hoặc gắn loại chứng chỉ ở tab Tổng quan trước khi phát hành Chứng chỉ."
+          message="Chưa có học viên nào được xét Hoàn thành (Đạt)"
+          description="Vui lòng vào tab Học viên để hoàn tất duyệt bảng điểm và xét kết quả hoàn thành cho học viên trước khi tạo danh sách cấp chứng chỉ."
         />
       )}
+
+      {/* Tóm tắt trạng thái danh sách cấp chứng chỉ */}
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs">
+        <span className="text-slate-600 font-medium mr-1">Tổng hợp:</span>
+        {expectedKind === 'CERTIFICATE' ? (
+          <>
+            <Tag color="blue" className="!m-0">HV Đạt: {passedEnrollments.length}</Tag>
+            <Tag color="default" className="!m-0">Bản nháp: {draftDocs.length}</Tag>
+            <Tag color="orange" className="!m-0">Chờ duyệt: {pendingDocs.length}</Tag>
+            <Tag color="green" className="!m-0">Đã phát hành: {issuedDocs.length}</Tag>
+          </>
+        ) : (
+          <>
+            <Tag color="blue" className="!m-0">HV đã hoàn thành: {completedEnrollments.length}</Tag>
+            <Tag color="default" className="!m-0">Bảng điểm nháp chờ công bố: {unissuedCount}</Tag>
+            <Tag color="green" className="!m-0">Đã công bố: {issuedDocs.length}</Tag>
+          </>
+        )}
+      </div>
 
       {/* Thanh công cụ */}
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Space wrap>
           <Select
-            value={kindFilter}
-            onChange={setKindFilter}
-            style={{ width: 165 }}
-            options={[
-              { value: 'ALL', label: 'Tất cả loại' },
-              { value: 'CERTIFICATE', label: 'Chứng chỉ' },
-              { value: 'TRANSCRIPT', label: 'Bảng điểm' },
-            ]}
-          />
-          <Select
             value={statusFilter}
             onChange={setStatusFilter}
-            style={{ width: 175 }}
+            style={{ width: 185 }}
             options={[
               { value: 'ALL', label: 'Tất cả trạng thái' },
               { value: 'DRAFT', label: 'Bản nháp' },
@@ -481,46 +483,76 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
         </Space>
 
         <Space wrap>
-          {unissuedEnrollments.length > 0 && (
-            <Dropdown
-              menu={{
-                items: unissuedEnrollments.map((enr) => ({
-                  key: enr.enrollmentId,
-                  label: `${enr.studentName || `#${enr.enrollmentId}`} (${enr.studentCode || 'HV'})`,
-                  onClick: () => openCreateDrawer(enr, 'CERTIFICATE'),
-                })),
-              }}
-            >
-              <Button type="primary" icon={<PlusOutlined />}>
-                Tạo nháp cho 1 học viên ({unissuedEnrollments.length})
-              </Button>
-            </Dropdown>
-          )}
-
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: 'CERTIFICATE',
-                  label: 'Tạo nháp Chứng chỉ hàng loạt',
-                  onClick: () => void handleBulkCreateDrafts('CERTIFICATE'),
-                },
-                {
-                  key: 'TRANSCRIPT',
-                  label: 'Tạo nháp Bảng điểm hàng loạt',
-                  onClick: () => void handleBulkCreateDrafts('TRANSCRIPT'),
-                },
-              ],
-            }}
+          <Tooltip
+            title={expectedKind === 'CERTIFICATE'
+              ? !isCourseFinished
+                ? 'Chỉ tạo danh sách cấp chứng chỉ sau khi khóa học kết thúc'
+                : passedEnrollments.length === 0
+                  ? 'Chưa có học viên Đạt để tạo danh sách'
+                  : unissuedCount === 0
+                    ? 'Tất cả học viên Đạt đã có trong danh sách'
+                    : undefined
+              : !isCourseFinished
+                ? 'Chỉ công bố bảng điểm sau khi khóa học kết thúc'
+                : completedEnrollments.length === 0
+                  ? 'Chưa có học viên được xét hoàn thành'
+                  : unissuedCount === 0
+                    ? 'Không có bảng điểm nháp chờ công bố'
+                    : undefined}
           >
             <Button
-              icon={<SafetyCertificateOutlined />}
               loading={bulkLoading}
-              disabled={completedEnrollments.length === 0}
+              disabled={!isCourseFinished || targetEnrollments.length === 0 || unissuedCount === 0}
+              onClick={() => void handleBulkCreateDrafts()}
             >
-              Tạo nháp hàng loạt
+              {expectedKind === 'CERTIFICATE'
+                ? 'Tạo bản nháp cho học viên Đạt chưa có chứng chỉ'
+                : 'Công bố bảng điểm chưa phát hành'}
             </Button>
-          </Dropdown>
+          </Tooltip>
+
+          {expectedKind === 'CERTIFICATE' && draftDocs.length > 0 && !batchApprovalPending && (
+            <Popconfirm
+              title="Gửi duyệt danh sách?"
+              description="Admin sẽ duyệt và tự động phát hành PDF cho toàn bộ danh sách."
+              okText="Gửi duyệt"
+              cancelText="Hủy"
+              onConfirm={() => void handleSubmitCourseBatchApproval()}
+            >
+              <Button
+                type="primary"
+                icon={<SendOutlined />}
+                loading={batchSubmitting}
+                disabled={!isCourseFinished}
+              >
+                Gửi duyệt danh sách
+              </Button>
+            </Popconfirm>
+          )}
+
+          {expectedKind === 'CERTIFICATE' && batchApprovalPending && (
+            <Space size={8}>
+              <Tag color="orange" className="!m-0">Danh sách đang chờ duyệt</Tag>
+              {canRecallBatchApproval && (
+                <Popconfirm
+                  title="Thu hồi yêu cầu gửi duyệt?"
+                  description="Các chứng chỉ sẽ trở về bản nháp để bạn chỉnh sửa và gửi duyệt lại."
+                  okText="Thu hồi"
+                  cancelText="Giữ yêu cầu"
+                  okButtonProps={{ danger: true }}
+                  onConfirm={() => void handleRecallCourseBatchApproval()}
+                >
+                  <Button
+                    danger
+                    icon={<StopOutlined />}
+                    loading={recallingBatch}
+                  >
+                    Thu hồi gửi duyệt
+                  </Button>
+                </Popconfirm>
+              )}
+            </Space>
+          )}
 
           <Button icon={<ReloadOutlined />} onClick={() => void loadData()}>
             Tải lại
@@ -528,37 +560,23 @@ const CourseCertificateTab = ({ courseId, certificateTypeId }: Props) => {
         </Space>
       </div>
 
-      {/* Bảng danh sách văn bằng */}
+      {/* Bảng danh sách chứng chỉ */}
       <Table
         rowKey="id"
         columns={columns}
         dataSource={filteredDocuments}
         loading={loading}
         pagination={{ pageSize: 15, showSizeChanger: true }}
-        scroll={{ x: 960 }}
+        scroll={{ x: 880 }}
         locale={{
           emptyText: (
             <Text type="secondary">
-              Chưa có bản nháp hoặc chứng chỉ/bảng điểm nào được tạo cho khóa học này.
+              {expectedKind === 'CERTIFICATE'
+                ? 'Chưa có chứng chỉ nào trong danh sách cho học viên Đạt của khóa học này.'
+                : 'Chưa có bảng điểm nào được công bố cho học viên đã hoàn thành.'}
             </Text>
           ),
         }}
-      />
-
-      {/* Drawer tạo / sửa bản nháp & nhập điểm chi tiết */}
-      <IssuedDocumentFormDrawer
-        open={drawerOpen}
-        loading={savingDrawer}
-        editingDoc={editingDoc}
-        targetEnrollment={targetEnrollment}
-        defaultKind={drawerDefaultKind}
-        onCancel={() => {
-          setDrawerOpen(false);
-          setEditingDoc(null);
-          setTargetEnrollment(null);
-        }}
-        onCreateDraft={handleCreateDraft}
-        onUpdateDraft={handleUpdateDraft}
       />
 
       {/* Modal nhập lý do thu hồi */}

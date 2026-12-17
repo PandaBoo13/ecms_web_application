@@ -8,6 +8,9 @@ import com.ecms_web_application.OC01.entity.enums.EnrollmentType;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Map;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 
 public record EnrollmentResponse(
         Long enrollmentId,
@@ -29,10 +32,8 @@ public record EnrollmentResponse(
         String terminationReason,
         LocalDateTime terminatedAt,
         Long terminatedBy,
-        BigDecimal finalScore,
+        BigDecimal certificateScore,
         boolean scorePublished,
-        LocalDateTime scoreRecordedAt,
-        Long scoreRecordedBy,
         LocalDateTime completedAt,
         Long completedBy,
         CompletionResult completionResult,
@@ -45,7 +46,8 @@ public record EnrollmentResponse(
         String courseCode,
         String invoiceCode,
         boolean completionEligible,
-        String completionBlockedReason
+        String completionBlockedReason,
+        Map<String, Object> certificateScores
 ) {
     public static EnrollmentResponse from(Enrollment e, EnrollmentType enrollmentType, Long accountId,
                                           long absences) {
@@ -90,18 +92,43 @@ public record EnrollmentResponse(
                                           String courseTitle, String courseCode, String invoiceCode,
                                           boolean completionEligible, String completionBlockedReason,
                                           boolean hideScore) {
-        BigDecimal score = hideScore ? null : e.getFinalScore();
-        LocalDateTime scoreRecordedAt = hideScore ? null : e.getScoreRecordedAt();
-        Long scoreRecordedBy = hideScore ? null : e.getScoreRecordedBy();
+        return from(e, enrollmentType, accountId, absences, studentName, studentCode,
+                studentEmail, studentPhone, courseTitle, courseCode, invoiceCode,
+                completionEligible, completionBlockedReason, hideScore, null);
+    }
+
+    public static EnrollmentResponse from(Enrollment e, EnrollmentType enrollmentType, Long accountId,
+                                          long absences,
+                                          String studentName, String studentCode,
+                                          String studentEmail, String studentPhone,
+                                          String courseTitle, String courseCode, String invoiceCode,
+                                          boolean completionEligible, String completionBlockedReason,
+                                          boolean hideScore, BigDecimal displayedScore) {
+        return from(e, enrollmentType, accountId, absences, studentName, studentCode,
+                studentEmail, studentPhone, courseTitle, courseCode, invoiceCode,
+                completionEligible, completionBlockedReason, hideScore, displayedScore, Map.of());
+    }
+
+    public static EnrollmentResponse from(Enrollment e, EnrollmentType enrollmentType, Long accountId,
+                                          long absences,
+                                          String studentName, String studentCode,
+                                          String studentEmail, String studentPhone,
+                                          String courseTitle, String courseCode, String invoiceCode,
+                                          boolean completionEligible, String completionBlockedReason,
+                                          boolean hideScore, BigDecimal displayedScore,
+                                          Map<String, Object> displayedScores) {
+        BigDecimal score = hideScore ? null : displayedScore;
         return new EnrollmentResponse(
                 e.getId(), enrollmentType, accountId,
                 e.getStudentId(), e.getCourseId(), e.getInvoiceId(), e.getStatus(),
                 e.getEnrolledAt(), e.getEnrolledBy(), e.getUpdatedAt(), e.getUpdatedBy(),
                 e.getHoldReason(), e.getHoldStartDate(), e.getHoldEndDate(), e.getActualReturnDate(),
                 e.getHoldProcessedBy(), e.getTerminationReason(), e.getTerminatedAt(),
-                e.getTerminatedBy(), score, !hideScore, scoreRecordedAt,
-                scoreRecordedBy, e.getCompletedAt(), e.getCompletedBy(), e.getCompletionResult(), absences,
+                e.getTerminatedBy(), score, !hideScore && score != null,
+                e.getCompletedAt(), e.getCompletedBy(), e.getCompletionResult(), absences,
                 studentName, studentCode, studentEmail, studentPhone, courseTitle, courseCode, invoiceCode,
-                completionEligible, completionBlockedReason);
+                completionEligible, completionBlockedReason,
+                hideScore || displayedScores == null
+                        ? Map.of() : Collections.unmodifiableMap(new LinkedHashMap<>(displayedScores)));
     }
 }

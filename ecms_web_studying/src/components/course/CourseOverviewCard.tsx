@@ -12,19 +12,38 @@ const { Text, Paragraph } = Typography;
 interface Props {
   course: CourseDetailResponse;
   enrollment?: EnrollmentResponse | null;
+  certificateScores?: Record<string, number | string | null>;
 }
+
+const SCORE_LABELS: Record<string, string> = {
+  listening: 'Listening',
+  reading: 'Reading',
+  writing: 'Writing',
+  speaking: 'Speaking',
+  attendance: 'Chuyên cần',
+  midterm: 'Giữa kỳ',
+  final: 'Cuối kỳ',
+  overall: 'Overall',
+  total: 'Tổng điểm',
+  TOTAL: 'Tổng điểm',
+};
 
 const DAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 
 const learningModeLabel = (mode?: string) =>
   mode === 'SEQUENTIAL' ? 'Tuần tự' : mode === 'AUTONOMOUS' ? 'Tự do' : 'Chưa cập nhật';
 
-const formatFinalScore = (score?: number | null) => {
+const formatCertificateScore = (score?: number | null) => {
   if (score === null || score === undefined) return 'Chưa có điểm';
   return Number.isInteger(score) ? String(score) : score.toFixed(2).replace(/\.?0+$/, '');
 };
 
-const CourseOverviewCard = ({ course, enrollment }: Props) => {
+const CourseOverviewCard = ({ course, enrollment, certificateScores }: Props) => {
+  const scoreParts = Object.entries(certificateScores ?? {}).filter(([key, value]) =>
+    !['certificateScore', 'overall', 'total', 'TOTAL', 'finalScore'].includes(key)
+      && value !== null && value !== undefined,
+  );
+
   return (
     <Card>
       <Descriptions
@@ -110,13 +129,24 @@ const CourseOverviewCard = ({ course, enrollment }: Props) => {
 
         {course.courseType !== 'ONLINE' && (
           <>
-            <Descriptions.Item label="Điểm cuối khóa">
-              {enrollment?.finalScore === null && enrollment?.scorePublished === false ? (
+            <Descriptions.Item label="Điểm chứng chỉ">
+              {enrollment?.certificateScore === null && enrollment?.scorePublished === false ? (
                 <Text type="secondary">Chưa công bố</Text>
               ) : (
-                <Text strong>{formatFinalScore(enrollment?.finalScore)}</Text>
+                <Text strong>{formatCertificateScore(enrollment?.certificateScore)}</Text>
               )}
             </Descriptions.Item>
+            {scoreParts.length > 0 && (
+              <Descriptions.Item label="Điểm thành phần" span={3}>
+                <Space size={[6, 6]} wrap>
+                  {scoreParts.map(([key, value]) => (
+                    <Tag key={key} color="blue">
+                      {SCORE_LABELS[key] ?? key}: <strong>{value}</strong>
+                    </Tag>
+                  ))}
+                </Space>
+              </Descriptions.Item>
+            )}
             <Descriptions.Item label="Kết quả hoàn thành khóa học">
               {enrollment?.completionResult === 'PASSED' ? (
                 <Tag color="green">Đạt</Tag>

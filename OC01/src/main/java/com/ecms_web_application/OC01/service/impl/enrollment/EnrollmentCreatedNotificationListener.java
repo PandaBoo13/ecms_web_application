@@ -22,7 +22,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 
-/** Ghi danh thành công → học viên + Admin/Academic Admin nhận chuông. */
+/** Ghi danh thành công → học viên + Admin/Academic Admin + giảng viên khóa nhận chuông. */
 @Component
 @RequiredArgsConstructor
 @Slf4j

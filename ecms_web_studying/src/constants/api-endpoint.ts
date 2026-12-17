@@ -29,6 +29,8 @@ export const API_ENDPOINT = {
   COURSE_COPY: (id: number) => `/api/courses/${id}/copy`,
   COURSE_HARD_DELETE: (id: number) => `/api/courses/${id}/hard`,
   COURSE_CHANGE_TEACHER: (id: number) => `/api/courses/${id}/teacher`,
+  ISSUED_DOCUMENTS_MY: '/api/issued-documents/my',
+  ISSUED_DOCUMENT_DOWNLOAD: (id: number) => `/api/issued-documents/${id}/download`,
 
   // ══════════════════════════════════════════════════════════════
   // RESOURCES
@@ -258,7 +260,6 @@ export const API_ENDPOINT = {
   ENROLLMENT_STATUS_HISTORY: (id: number) => `/api/enrollments/${id}/status-history`,
   ENROLLMENT_RESERVE: (id: number) => `/api/enrollments/${id}/reserve`,
   ENROLLMENT_TERMINATE: (id: number) => `/api/enrollments/${id}/terminate`,
-  ENROLLMENT_FINAL_SCORE: (id: number) => `/api/enrollments/${id}/final-score`,
   ENROLLMENT_COMPLETE: (id: number) => `/api/enrollments/${id}/complete`,
 
   // ══════════════════════════════════════════════════════════════

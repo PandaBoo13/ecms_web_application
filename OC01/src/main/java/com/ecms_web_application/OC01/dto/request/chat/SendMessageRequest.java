@@ -1,34 +1,40 @@
 package com.ecms_web_application.OC01.dto.request.chat;
 
-import jakarta.validation.constraints.Pattern;
+import com.ecms_web_application.OC01.entity.enums.MessageType;
 import jakarta.validation.constraints.Size;
-import lombok.Getter;
-import lombok.Setter;
+import lombok.Data;
 
-@Getter
-@Setter
+import java.util.List;
+
+@Data
 public class SendMessageRequest {
 
-    @Pattern(regexp = "TEXT|IMAGE|FILE|VIDEO|AUDIO|SYSTEM",
-             message = "Loại tin nhắn không hợp lệ")
-    private String messageType = "TEXT";
+    private MessageType messageType = MessageType.TEXT;
 
-    @Size(max = 10000, message = "Nội dung tin nhắn không được vượt quá 10000 ký tự")
+    @Size(max = 10_000, message = "Nội dung tối đa 10000 ký tự")
     private String content;
 
-    @Size(max = 500, message = "URL file không được vượt quá 500 ký tự")
+    /** Dùng khi messageType là file/image/video/audio (upload trước qua fileApi) */
     private String fileUrl;
-
-    @Size(max = 255, message = "Tên file không được vượt quá 255 ký tự")
-    private String fileName;
-
+    @Size(max = 255) private String fileName;
     private Long fileSize;
+    @Size(max = 100) private String mimeType;
+    @Size(max = 50)  private String fileFormat;
 
-    @Size(max = 100, message = "MIME type không được vượt quá 100 ký tự")
-    private String mimeType;
-
-    @Size(max = 50, message = "Định dạng file không được vượt quá 50 ký tự")
-    private String fileFormat;
+    /** Danh sách attachment (nếu tin nhắn gửi kèm nhiều file) */
+    private List<AttachmentInput> attachments;
 
     private Long replyToMessageId;
+
+    @Data
+    public static class AttachmentInput {
+        private String fileUrl;
+        private String fileName;
+        private Long fileSize;
+        private String mimeType;
+        private String fileFormat;
+        private Integer width;
+        private Integer height;
+        private Integer duration;
+    }
 }

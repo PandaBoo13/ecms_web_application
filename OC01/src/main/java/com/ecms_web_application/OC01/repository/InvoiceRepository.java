@@ -418,4 +418,17 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
     java.util.List<Invoice> findDueInvoicesForUpdate(@Param("type") InvoiceType type,
             @Param("status") InvoiceStatus status, @Param("now") java.time.LocalDateTime now,
             @Param("courseType") CourseType courseType);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT i FROM Invoice i WHERE i.type = :type AND i.status = :status " +
+            "AND i.paymentMethod = :paymentMethod " +
+            "AND i.dueAt IS NOT NULL AND i.dueAt > :now AND i.dueAt <= :remindBefore " +
+            "AND i.dueReminderSentAt IS NULL " +
+            "AND i.courseId IN (SELECT c.id FROM Course c WHERE c.courseType = :courseType)")
+    java.util.List<Invoice> findInvoicesDueForReminderForUpdate(@Param("type") InvoiceType type,
+            @Param("status") InvoiceStatus status,
+            @Param("paymentMethod") com.ecms_web_application.OC01.entity.enums.PaymentMethod paymentMethod,
+            @Param("now") java.time.LocalDateTime now,
+            @Param("remindBefore") java.time.LocalDateTime remindBefore,
+            @Param("courseType") CourseType courseType);
 }

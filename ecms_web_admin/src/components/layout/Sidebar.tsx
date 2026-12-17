@@ -155,7 +155,7 @@ const Sidebar = ({ collapsed }: Props) => {
           height: 64,
           display: 'flex',
           alignItems: 'center',
-          justifyContent: collapsed && !isMobile ? 'center' : 'flex-start',
+          justifyContent: 'center',
           gap: 12,
           padding: collapsed && !isMobile ? '0 12px' : '0 16px',
           color: '#fff',

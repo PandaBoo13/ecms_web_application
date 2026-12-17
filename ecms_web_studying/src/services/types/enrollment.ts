@@ -7,8 +7,9 @@ export interface EnrollmentResponse {
   completionResult?: 'PASSED' | 'FAILED' | null;
   enrolledAt: string;
   absences: number;
-  finalScore: number | null;
+  certificateScore: number | null;
   scorePublished: boolean;
+  certificateScores?: Record<string, number | string | null>;
   completedAt: string | null;
   courseCode?: string | null;
   studentName?: string | null;
