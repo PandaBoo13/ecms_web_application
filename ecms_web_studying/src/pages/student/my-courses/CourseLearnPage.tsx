@@ -15,6 +15,8 @@ import {
   Tabs,
   Tag,
   Tooltip,
+  Alert,
+  Space,
 } from 'antd';
 import {
   BookOutlined,
@@ -24,6 +26,7 @@ import {
   InfoCircleOutlined,
   PlayCircleOutlined,
   TrophyOutlined,
+  FilePdfOutlined,
 } from '@ant-design/icons';
 import toast from 'react-hot-toast';
 import dayjs from 'dayjs';
@@ -39,11 +42,28 @@ import CourseResourceTree from '@/components/course/CourseResourceTree';
 import { enrollmentApi } from '@/services/api/enrollment';
 import { courseApi } from '@/services/api/course';
 import { requestApi } from '@/services/api/request';
+import api from '@/services/api/axiosConfig';
+import { API_ENDPOINT } from '@/constants/api-endpoint';
 import type { CourseDetailResponse, CourseResourceResponse } from '@/services/types/course';
 import type {
   AttendanceRecordResponse,
   EnrollmentResponse,
 } from '@/services/types/enrollment';
+
+interface StudentIssuedDocument {
+  id: number;
+  documentKind: 'CERTIFICATE' | 'TRANSCRIPT';
+  documentNo: string;
+  courseId: number;
+  courseTitle: string;
+  certificateTypeName?: string | null;
+  issuedAt?: string | null;
+  expiresAt?: string | null;
+  status: 'ISSUED' | 'REVOKED';
+  cefrLevel?: string | null;
+  overallResult?: string | null;
+  scores?: Record<string, number | string | null>;
+}
 
 const CourseLearnPage = () => {
   const { id } = useParams<{ id: string }>();
@@ -53,6 +73,7 @@ const CourseLearnPage = () => {
   const [course, setCourse] = useState<CourseDetailResponse | null>(null);
   const [enrollment, setEnrollment] = useState<EnrollmentResponse | null>(null);
   const [attendance, setAttendance] = useState<AttendanceRecordResponse[]>([]);
+  const [documents, setDocuments] = useState<StudentIssuedDocument[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [terminated, setTerminated] = useState(false);
@@ -71,12 +92,14 @@ const CourseLearnPage = () => {
     setLoading(true);
     Promise.all([
       courseApi.getById(courseId),
+      api.get<StudentIssuedDocument[]>(API_ENDPOINT.ISSUED_DOCUMENTS_MY).then(({ data }) => data).catch(() => []),
       enrollmentApi
         .myEnrollments({ courseId, page: 0, size: 10 })
         .catch(() => null),
     ])
-      .then(async ([courseData, enrollments]) => {
+      .then(async ([courseData, issuedDocs, enrollments]) => {
         setCourse(courseData);
+        setDocuments(issuedDocs.filter((doc) => doc.courseId === courseId && (doc.status === 'ISSUED' || doc.status === 'REVOKED')));
         const rows = enrollments?.content ?? [];
         const matchedEnrollment =
           rows.find((row) => row.courseId === courseId) ?? null;
@@ -105,6 +128,17 @@ const CourseLearnPage = () => {
     if (resource.resourceType === 'CHAPTER') return;
     // Chuyển sang trang Viewer
     navigate(`/student/courses/${courseId}/learn/${resource.id}`);
+  };
+
+  const downloadDocument = async (documentId: number) => {
+    try {
+      const { data } = await api.get<Blob>(API_ENDPOINT.ISSUED_DOCUMENT_DOWNLOAD(documentId), { responseType: 'blob' });
+      const url = URL.createObjectURL(data);
+      window.open(url, '_blank', 'noopener,noreferrer');
+      window.setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    } catch {
+      toast.error('Không thể tải chứng chỉ PDF');
+    }
   };
 
   const submitLeaveRequest = async (values: { reason?: string }) => {
@@ -155,6 +189,25 @@ const CourseLearnPage = () => {
   };
 
   const isOffline = course?.courseType === 'OFFLINE';
+  const absenceThresholdReached = useMemo(() => {
+    if (!course || !enrollment || course.courseType !== 'OFFLINE') return false;
+    const completedSessionIds = new Set(
+      (course.sessions || [])
+        .filter((session) => session.status === 'COMPLETED'
+          && Boolean(session.endTime)
+          && dayjs(session.endTime).isBefore(dayjs()))
+        .map((session) => session.id),
+    );
+    const applicableConductedAttendance = attendance.filter(
+      (row) => completedSessionIds.has(row.sessionId),
+    );
+    if (applicableConductedAttendance.length === 0) return false;
+    const absentCount = applicableConductedAttendance
+      .filter((row) => row.status === 'ABSENT' || row.status === 'EXCUSED').length;
+    const maxAbsencePercent = course.maxAbsencePercent ?? 20;
+    return absentCount * 100 / applicableConductedAttendance.length
+      >= maxAbsencePercent - 0.0001;
+  }, [attendance, course, enrollment]);
 
   const activeSessions = useMemo(
     () =>
@@ -305,9 +358,40 @@ const CourseLearnPage = () => {
           Tổng quan
         </span>
       ),
-      children: <CourseOverviewCard course={course} enrollment={enrollment} />,
+      children: (
+        <CourseOverviewCard
+          course={course}
+          enrollment={enrollment}
+          certificateScores={enrollment?.certificateScores
+            ?? documents.find((doc) => doc.courseId === courseId)?.scores}
+        />
+      ),
     },
   ];
+
+  if (course.certificateTypeId) {
+    tabItems.push({
+      key: 'certificate',
+      label: <span className="inline-flex items-center gap-1.5"><TrophyOutlined />Chứng chỉ</span>,
+      children: documents.length ? (
+        <div className="space-y-3">
+          {documents.map((doc) => (
+            <Card key={doc.id} size="small" title={doc.certificateTypeName || 'Chứng chỉ'} extra={<Tag color={doc.status === 'ISSUED' ? 'green' : 'red'}>{doc.status === 'ISSUED' ? 'Đã phát hành' : 'Đã thu hồi'}</Tag>}>
+              <Space direction="vertical" size={6}>
+                <span>Số hiệu: <strong>{doc.documentNo}</strong></span>
+                {doc.issuedAt && <span>Ngày cấp: {dayjs(doc.issuedAt).format('DD/MM/YYYY')}</span>}
+                {doc.expiresAt && <span>Hiệu lực đến: {dayjs(doc.expiresAt).format('DD/MM/YYYY')}</span>}
+                {doc.cefrLevel && <span>CEFR: <Tag color="purple">{doc.cefrLevel}</Tag></span>}
+                <Button icon={<FilePdfOutlined />} onClick={() => void downloadDocument(doc.id)}>Xem / Tải PDF</Button>
+              </Space>
+            </Card>
+          ))}
+        </div>
+      ) : (
+        <Alert type="info" showIcon message="Chưa có chứng chỉ được phát hành cho khóa học này." description="Chứng chỉ sẽ xuất hiện tại đây sau khi được duyệt và phát hành." />
+      ),
+    });
+  }
 
   if (isOffline) {
     tabItems.push({
@@ -369,6 +453,8 @@ const CourseLearnPage = () => {
                   ? 'Chỉ học viên đang học mới có thể tạo đơn xin nghỉ phép'
                   : sessionEnded
                     ? 'Buổi học đã kết thúc — không thể tạo đơn xin nghỉ'
+                    : absenceThresholdReached
+                      ? `Bạn đã đạt ngưỡng vắng tối đa ${course?.maxAbsencePercent ?? 20}%, không thể tạo đơn xin nghỉ phép`
                     : null;
 
                 if (row.leaveRequestStatus === 'PENDING') {
@@ -425,6 +511,14 @@ const CourseLearnPage = () => {
       ),
     });
   }
+
+  const tabOrder: Record<string, number> = {
+    info: 0,
+    resources: 1,
+    attendance: 2,
+    certificate: 3,
+  };
+  tabItems.sort((left, right) => (tabOrder[left.key] ?? 99) - (tabOrder[right.key] ?? 99));
 
   return (
     <PageContainer>

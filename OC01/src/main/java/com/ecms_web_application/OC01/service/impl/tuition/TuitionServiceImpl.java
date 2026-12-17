@@ -634,6 +634,10 @@ public class TuitionServiceImpl implements TuitionService {
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
+        if (invoice.getPaymentMethod() != PaymentMethod.BANK_TRANSFER) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ gia hạn được hóa đơn học phí thanh toán bằng chuyển khoản");
+        }
         // Chấp nhận cả PENDING đã qua hạn: hiển thị là OVERDUE ngay khi hết hạn
         // chứ không đợi job định kỳ cập nhật cột status trong DB.
         if (!isEffectivelyOverdue(invoice, LocalDateTime.now())) {
@@ -649,6 +653,7 @@ public class TuitionServiceImpl implements TuitionService {
         ensureOfflineInvoiceCapacity(course, invoice.getId());
         invoice.setDueAt(request.getDueAt());
         invoice.setStatus(InvoiceStatus.PENDING);
+        invoice.setDueReminderSentAt(null);
         Invoice saved = invoiceRepository.save(invoice);
         eventPublisher.publishEvent(new InvoiceExtendedEvent(saved.getId()));
         return InvoiceResponse.from(saved);
@@ -658,9 +663,16 @@ public class TuitionServiceImpl implements TuitionService {
     @Transactional
     public InvoiceResponse cancel(Long invoiceId, CancelInvoiceRequest request) {
         requireFinanceStaff();
+        Invoice snapshot = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        lockOfflineCourse(snapshot.getCourseId());
         Invoice invoice = invoiceRepository.findByIdForUpdate(invoiceId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
         requireTuitionInvoice(invoice);
+        if (invoice.getPaymentMethod() != PaymentMethod.BANK_TRANSFER) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ hủy được hóa đơn học phí thanh toán bằng chuyển khoản");
+        }
         if (invoice.getStatus() != InvoiceStatus.PENDING && invoice.getStatus() != InvoiceStatus.OVERDUE) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ hủy hóa đơn PENDING hoặc OVERDUE");
         }

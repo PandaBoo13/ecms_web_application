@@ -323,6 +323,7 @@ export const en: Record<keyof typeof vi, string> = {
 
   'request.tab.all': 'All',
   'request.group.grade_review': 'Grade Review',
+  'request.group.certificate_approval': 'Certificate Issuance Approval',
   'request.group.course': 'Course Review',
   'request.group.schedule': 'Schedule & Sessions',
   'request.group.finance': 'Finance',

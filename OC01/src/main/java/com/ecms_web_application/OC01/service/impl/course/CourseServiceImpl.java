@@ -116,6 +116,7 @@ public class CourseServiceImpl implements CourseService {
 
         c.setAllowedRoomIds(request.getAllowedRoomIds());
         c.setTotalSessionsExpected(request.getTotalSessionsExpected());
+        c.setMaxAbsencePercent(request.getMaxAbsencePercent());
         c.setPrice(request.getPrice() == null ? BigDecimal.ZERO : request.getPrice());
         c.setOldPrice(request.getOldPrice());
         c.setIsFree(Boolean.TRUE.equals(request.getIsFree()));
@@ -258,6 +259,7 @@ public class CourseServiceImpl implements CourseService {
         if (request.getLearningMode() != null) c.setLearningMode(request.getLearningMode());
         if (request.getAllowedRoomIds() != null) c.setAllowedRoomIds(request.getAllowedRoomIds());
         if (request.getTotalSessionsExpected() != null) c.setTotalSessionsExpected(request.getTotalSessionsExpected());
+        if (request.getMaxAbsencePercent() != null) c.setMaxAbsencePercent(request.getMaxAbsencePercent());
         if (request.getPrice() != null) {
             if (request.getPrice().signum() < 0) {
                 throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Giá phải >= 0");
@@ -811,6 +813,7 @@ public class CourseServiceImpl implements CourseService {
         copy.setLearningMode(src.getLearningMode());
         copy.setAllowedRoomIds(src.getAllowedRoomIds());
         copy.setTotalSessionsExpected(src.getTotalSessionsExpected());
+        copy.setMaxAbsencePercent(src.getMaxAbsencePercent());
         copy.setPrice(Boolean.TRUE.equals(request.getResetPrice()) ? BigDecimal.ZERO : src.getPrice());
         copy.setOldPrice(src.getOldPrice());
         copy.setIsFree(src.getIsFree());

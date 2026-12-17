@@ -6,6 +6,7 @@ import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.entity.Enrollment;
 import com.ecms_web_application.OC01.entity.Role;
 import com.ecms_web_application.OC01.entity.Student;
+import com.ecms_web_application.OC01.entity.certificate.IssuedDocument;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.enums.CourseStatus;
 import com.ecms_web_application.OC01.entity.enums.CourseType;
@@ -17,7 +18,9 @@ import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.repository.AttendanceRecordRepository;
 import com.ecms_web_application.OC01.repository.AuditLogRepository;
+import com.ecms_web_application.OC01.repository.CertificateTypeRepository;
 import com.ecms_web_application.OC01.repository.CourseRepository;
+import com.ecms_web_application.OC01.repository.IssuedDocumentRepository;
 import com.ecms_web_application.OC01.repository.CourseResourceRepository;
 import com.ecms_web_application.OC01.repository.EnrollmentRepository;
 import com.ecms_web_application.OC01.repository.EnrollmentStatusLogRepository;
@@ -92,6 +95,8 @@ class GradeSubmissionTest {
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock RequestRepository requestRepository;
     @Mock RequestService requestService;
+    @Mock IssuedDocumentRepository issuedDocumentRepository;
+    @Mock CertificateTypeRepository certificateTypeRepository;
     @InjectMocks EnrollmentServiceImpl service;
 
     private final AtomicReference<Request> latestGradeRequest = new AtomicReference<>();
@@ -113,8 +118,13 @@ class GradeSubmissionTest {
         course.setStatus(CourseStatus.FINISHED);
         course.setTeacher(teacher);
 
-        passed = enrollment(PASSED_ENROLLMENT_ID, 60L, new BigDecimal("85"));
-        failed = enrollment(FAILED_ENROLLMENT_ID, 61L, new BigDecimal("40"));
+        passed = enrollment(PASSED_ENROLLMENT_ID, 60L);
+        failed = enrollment(FAILED_ENROLLMENT_ID, 61L);
+
+        lenient().when(issuedDocumentRepository.findByEnrollmentIdOrderByCreatedAtDesc(PASSED_ENROLLMENT_ID))
+                .thenReturn(List.of(certDoc(PASSED_ENROLLMENT_ID, new BigDecimal("85"))));
+        lenient().when(issuedDocumentRepository.findByEnrollmentIdOrderByCreatedAtDesc(FAILED_ENROLLMENT_ID))
+                .thenReturn(List.of(certDoc(FAILED_ENROLLMENT_ID, new BigDecimal("40"))));
 
         Student student1 = student(60L, "SV-01", "Học viên 1");
         Student student2 = student(61L, "SV-02", "Học viên 2");
@@ -158,7 +168,7 @@ class GradeSubmissionTest {
     }
 
     @Test
-    void submitsGradeSnapshotWithPassedAndFailedCounts() {
+    void submitsGradeSnapshotWithCertificateScores() {
         GradeReviewStatusResponse response = service.submitGradeReview(COURSE_ID);
 
         ArgumentCaptor<RequestCreateRequest> captor = ArgumentCaptor.forClass(RequestCreateRequest.class);
@@ -166,17 +176,14 @@ class GradeSubmissionTest {
         RequestCreateRequest submitted = captor.getValue();
         assertEquals(RequestType.COURSE_GRADE_APPROVAL.name(), submitted.getRequestType());
         assertEquals(COURSE_ID, submitted.getTargetEntityId());
-        assertEquals(0, ((BigDecimal) submitted.getPayload().get("passScore")).compareTo(new BigDecimal("50")));
 
         @SuppressWarnings("unchecked")
         List<Map<String, Object>> grades = (List<Map<String, Object>>) submitted.getPayload().get("grades");
         assertEquals(2, grades.size());
         assertEquals(PASSED_ENROLLMENT_ID, grades.get(0).get("enrollmentId"));
-        assertEquals(Boolean.TRUE, grades.get(0).get("passed"));
+        assertEquals(0, ((BigDecimal) grades.get(0).get("certificateScore")).compareTo(new BigDecimal("85")));
         assertEquals(FAILED_ENROLLMENT_ID, grades.get(1).get("enrollmentId"));
-        assertEquals(Boolean.FALSE, grades.get(1).get("passed"));
-        assertEquals(1, ((Number) submitted.getPayload().get("passedCount")).intValue());
-        assertEquals(1, ((Number) submitted.getPayload().get("failedCount")).intValue());
+        assertEquals(0, ((BigDecimal) grades.get(1).get("certificateScore")).compareTo(new BigDecimal("40")));
 
         assertEquals("PENDING_APPROVAL", response.status());
         assertEquals(77L, response.requestId());
@@ -185,12 +192,13 @@ class GradeSubmissionTest {
 
     @Test
     void submittingWithMissingScoreIsRejected() {
-        failed.setFinalScore(null);
+        when(issuedDocumentRepository.findByEnrollmentIdOrderByCreatedAtDesc(FAILED_ENROLLMENT_ID))
+                .thenReturn(List.of());
 
         ErrorHandler error = assertThrows(ErrorHandler.class, () -> service.submitGradeReview(COURSE_ID));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatus());
-        assertEquals("Còn 1 học viên chưa có điểm cuối khóa; hãy nhập đủ điểm trước khi gửi duyệt",
+        assertEquals("Còn 1 học viên chưa có điểm chứng chỉ; hãy nhập đủ điểm trước khi gửi duyệt",
                 error.getMessage());
         verify(requestService, never()).create(any());
     }
@@ -216,7 +224,7 @@ class GradeSubmissionTest {
         ErrorHandler error = assertThrows(ErrorHandler.class, () -> service.submitGradeReview(COURSE_ID));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatus());
-        assertEquals("Bảng điểm đang chờ duyệt, vui lòng không gửi lại", error.getMessage());
+        assertEquals("Bảng điểm chứng chỉ đang chờ duyệt, vui lòng không gửi lại", error.getMessage());
         verify(requestService, never()).create(any());
     }
 
@@ -227,7 +235,7 @@ class GradeSubmissionTest {
         ErrorHandler error = assertThrows(ErrorHandler.class, () -> service.submitGradeReview(COURSE_ID));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatus());
-        assertEquals("Chỉ gửi duyệt bảng điểm sau khi khóa học kết thúc", error.getMessage());
+        assertEquals("Chỉ gửi duyệt bảng điểm chứng chỉ sau khi khóa học kết thúc", error.getMessage());
         verify(requestService, never()).create(any());
     }
 
@@ -240,19 +248,29 @@ class GradeSubmissionTest {
         ErrorHandler error = assertThrows(ErrorHandler.class, () -> service.submitGradeReview(COURSE_ID));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatus());
-        assertTrue(error.getMessage().contains("Bảng điểm đã được Quản trị viên phê duyệt"));
+        assertTrue(error.getMessage().contains("Bảng điểm chứng chỉ đã được phê duyệt"));
         verify(requestService, never()).create(any());
     }
 
-    private Enrollment enrollment(Long id, Long studentId, BigDecimal score) {
+    private Enrollment enrollment(Long id, Long studentId) {
         Enrollment enrollment = new Enrollment();
         enrollment.setId(id);
         enrollment.setCourseId(COURSE_ID);
         enrollment.setStudentId(studentId);
         enrollment.setStatus(EnrollmentStatus.ACTIVE);
         enrollment.setEnrolledAt(LocalDateTime.now().minusDays(30));
-        enrollment.setFinalScore(score);
         return enrollment;
+    }
+
+    private IssuedDocument certDoc(Long enrollmentId, BigDecimal score) {
+        IssuedDocument doc = new IssuedDocument();
+        doc.setId(enrollmentId + 1000L);
+        doc.setEnrollmentId(enrollmentId);
+        doc.setCourseId(COURSE_ID);
+        doc.setDocumentKind("TRANSCRIPT");
+        doc.setStatus("DRAFT");
+        doc.setScores(Map.of("certificateScore", score));
+        return doc;
     }
 
     private Student student(Long id, String code, String name) {

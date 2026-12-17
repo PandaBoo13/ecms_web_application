@@ -1,5 +1,6 @@
 package com.ecms_web_application.OC01.dto.request.course;
 
+import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.Pattern;
@@ -31,7 +32,13 @@ public class CourseUpdateRequest {
 
     // 🆕 BỔ SUNG
     @Min(value = 0, message = "total_sessions_expected phải >= 0")
-    private Integer totalSessionsExpected;    private Long certificateTypeId;
+    private Integer totalSessionsExpected;
+
+    @DecimalMin(value = "0", message = "max_absence_percent phải >= 0")
+    @DecimalMax(value = "100", message = "max_absence_percent phải <= 100")
+    private Double maxAbsencePercent;
+
+    private Long certificateTypeId;
     private java.util.Map<String, Object> certificateConfig;
 
 }

@@ -1661,6 +1661,32 @@ const CourseGeneralInfoTab = ({
                 }
               />
             </FieldWrapper>
+
+            <FieldWrapper
+              label="Tỉ lệ vắng tối đa (%)"
+              disabled={isLocked}
+              className="sm:col-span-2 lg:col-span-1"
+            >
+              <InlineDraftField
+                type="number"
+                value={course.maxAbsencePercent}
+                min={0}
+                max={100}
+                onCommit={(v) => saveField('maxAbsencePercent', v)}
+                disabled={isLocked || !!savingField}
+                formatDisplay={(v) =>
+                  v !== undefined && v !== null ? (
+                    <span className="text-[13.5px] font-medium text-slate-700">
+                      {v as number}%
+                    </span>
+                  ) : (
+                    <span className="text-[13.5px] italic text-slate-400">
+                      Mặc định hệ thống
+                    </span>
+                  )
+                }
+              />
+            </FieldWrapper>
           </div>
         </SectionCard>
       )}

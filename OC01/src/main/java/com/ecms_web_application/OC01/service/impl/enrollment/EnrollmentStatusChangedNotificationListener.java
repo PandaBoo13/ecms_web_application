@@ -102,15 +102,21 @@ public class EnrollmentStatusChangedNotificationListener {
                                   Course course, EnrollmentStatusChangedEvent event) {
         Long instructorId = course == null || course.getTeacher() == null
                 ? null : course.getTeacher().getId();
-        if (instructorId == null) return;
+        Long studentAccountId = student == null ? null : student.getUserId();
         String studentName = student == null || student.getFullName() == null
                 ? "Học viên" : student.getFullName();
         String reason = event.reason() != null && !event.reason().isBlank()
                 ? " Lý do: " + event.reason() + "." : "";
-        send(enrollment, "Ghi danh đã chấm dứt",
-                "Ghi danh của " + studentName + " đã chấm dứt khỏi khóa học '" + courseTitle + "'."
-                        + reason,
-                List.of(instructorId), ADMIN_ENROLLMENT_URL + enrollment.getId(), "HIGH", event);
+        String content = "Ghi danh của " + studentName + " đã chấm dứt khỏi khóa học '" + courseTitle + "'."
+                + reason;
+        if (studentAccountId != null) {
+            send(enrollment, "Ghi danh đã chấm dứt", content,
+                    List.of(studentAccountId), STUDENT_COURSES_URL, "HIGH", event);
+        }
+        if (instructorId != null) {
+            send(enrollment, "Ghi danh đã chấm dứt", content,
+                    List.of(instructorId), ADMIN_ENROLLMENT_URL + enrollment.getId(), "HIGH", event);
+        }
     }
 
     private void send(Enrollment enrollment, String title, String content, List<Long> receiverIds,

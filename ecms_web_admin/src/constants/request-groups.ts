@@ -15,6 +15,12 @@ export const REQUEST_GROUPS: RequestGroup[] = [
     types: ['COURSE_GRADE_APPROVAL'],
   },
   {
+    key: 'certificate_approval',
+    labelKey: 'request.group.certificate_approval',
+    icon: 'SafetyCertificateOutlined',
+    types: ['COURSE_CERTIFICATE_APPROVAL'],
+  },
+  {
     key: 'course',
     labelKey: 'request.group.course',
     icon: 'BookOutlined',

@@ -96,6 +96,9 @@ public class Course {
     @Column(name = "total_sessions_expected")
     private Integer totalSessionsExpected;
 
+    @Column(name = "max_absence_percent")
+    private Double maxAbsencePercent;
+
     // ===== THÊM MỚI CHO CHỨNG CHỈ =====
     @Column(name = "certificate_type_id")
     private Long certificateTypeId;

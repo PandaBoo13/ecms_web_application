@@ -64,6 +64,17 @@ public class CertificateRequestHandler implements RequestHandler {
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND,
                         "Không tìm thấy bản ghi ghi danh (enrollmentId=" + req.getTargetEntityId() + ")"));
 
+        String documentKind = extractString(req.getPayload(), "documentKind");
+        if (!"CERTIFICATE".equalsIgnoreCase(documentKind)) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Bảng điểm được công bố sau khi xét hoàn thành và không cần gửi duyệt cấp chứng chỉ");
+        }
+        Long documentId = extractLong(req.getPayload(), "issuedDocumentId");
+        if (documentId == null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Thiếu issuedDocumentId trong yêu cầu duyệt chứng chỉ");
+        }
+        issuedDocumentService.validateCertificateApprovalPrerequisites(documentId, enrollment.getId(), null);
+
         boolean isStaffOrTeacher = SecurityUtils.hasRole("ADMIN")
                 || SecurityUtils.hasRole("ACADEMIC_ADMIN")
                 || SecurityUtils.hasRole("STAFF")

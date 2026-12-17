@@ -42,6 +42,24 @@ public interface AttendanceRecordRepository extends IRepository<AttendanceRecord
     long countThresholdAbsences(@Param("enrollmentId") Long enrollmentId,
                                @Param("courseId") Long courseId);
 
+    @Query("""
+        SELECT a.enrollmentId, COUNT(a) FROM AttendanceRecord a, Session s, Enrollment e
+        WHERE a.enrollmentId IN :enrollmentIds
+          AND a.status = com.ecms_web_application.OC01.entity.enums.AttendanceStatus.ABSENT
+          AND s.id = a.sessionId
+          AND s.course.id = :courseId
+          AND s.status = com.ecms_web_application.OC01.entity.enums.SessionStatus.COMPLETED
+          AND s.endTime IS NOT NULL
+          AND e.id = a.enrollmentId
+          AND (e.enrolledAt IS NULL OR e.enrolledAt <= s.endTime)
+          AND (e.holdStartDate IS NULL OR e.holdEndDate IS NULL
+               OR s.sessionDate IS NULL
+               OR s.sessionDate < e.holdStartDate OR s.sessionDate > e.holdEndDate)
+        GROUP BY a.enrollmentId
+    """)
+    List<Object[]> countThresholdAbsencesByEnrollmentIds(@Param("enrollmentIds") Collection<Long> enrollmentIds,
+                                                          @Param("courseId") Long courseId);
+
     /** Số học viên ACTIVE còn buổi chưa điểm danh (đúng phạm vi ngưỡng) — chặn duyệt bảng điểm. */
     @Query("""
         SELECT COUNT(e) FROM Enrollment e
