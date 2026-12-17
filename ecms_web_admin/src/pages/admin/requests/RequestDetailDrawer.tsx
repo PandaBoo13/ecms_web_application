@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { Alert, Button, Descriptions, Drawer, Space, Tag, Typography } from 'antd';
+import { Alert, Button, Descriptions, Drawer, Space, Tag, Timeline, Typography } from 'antd';
 import { ExportOutlined } from '@ant-design/icons';
 import { useTranslation } from '@/hooks/useTranslation';
 import { getRequestTypeLabel } from '@/services/types/request/request';
@@ -10,6 +10,7 @@ import RequestStatusTag from '@/components/request/RequestStatusTag';
 import CourseConflictAlert from '@/components/request/CourseConflictAlert';
 import RequestReviewActions from '@/components/request/RequestReviewActions';
 import GradeApprovalPanel from '@/components/request/GradeApprovalPanel';
+import CourseCertificateApprovalPanel from '@/components/request/CourseCertificateApprovalPanel';
 import ReopenGradeSheetAction from '@/components/request/ReopenGradeSheetAction';
 
 interface Props {
@@ -162,6 +163,51 @@ const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
         )}
       </Descriptions>
 
+      <div style={{ marginTop: 24 }}>
+        <Typography.Title level={5}>Lịch sử trạng thái</Typography.Title>
+        <Timeline
+          items={[
+            {
+              color: 'blue',
+              children: (
+                <>
+                  <Typography.Text strong>Đã gửi yêu cầu</Typography.Text>
+                  <div><DateDisplay value={request.createdAt} /></div>
+                  <Typography.Text type="secondary">
+                    {request.requesterName || `#${request.requesterId}`}
+                  </Typography.Text>
+                </>
+              ),
+            },
+            ...(request.resolvedAt ? [{
+              color: request.status === 'APPROVED' ? 'green' : request.status === 'REJECTED' ? 'red' : 'gray',
+              children: (
+                <>
+                  <Typography.Text strong>
+                    {request.status === 'APPROVED'
+                      ? 'Đã duyệt'
+                      : request.status === 'REJECTED'
+                        ? 'Đã từ chối'
+                        : request.status === 'CANCELLED'
+                          ? 'Đã hủy'
+                          : `Trạng thái: ${request.status}`}
+                  </Typography.Text>
+                  <div><DateDisplay value={request.resolvedAt} /></div>
+                  {(request.status === 'CANCELLED' ? request.requesterName : request.resolvedByName) && (
+                    <Typography.Text type="secondary">
+                      {request.status === 'CANCELLED' ? request.requesterName : request.resolvedByName}
+                    </Typography.Text>
+                  )}
+                  {request.rejectReason && (
+                    <div><Typography.Text type="danger">Lý do: {request.rejectReason}</Typography.Text></div>
+                  )}
+                </>
+              ),
+            }] : []),
+          ]}
+        />
+      </div>
+
       {/* Cảnh báo conflict — chỉ hiện với COURSE_REVIEW */}
       <div style={{ marginTop: 24 }}>
         <CourseConflictAlert
@@ -174,6 +220,11 @@ const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
       {/* Bảng điểm chi tiết — chỉ hiện với COURSE_GRADE_APPROVAL */}
       {request.requestType === 'COURSE_GRADE_APPROVAL' && (
         <GradeApprovalPanel request={request} />
+      )}
+
+      {/* Danh sách chứng chỉ chờ duyệt — chỉ hiện với COURSE_CERTIFICATE_APPROVAL */}
+      {request.requestType === 'COURSE_CERTIFICATE_APPROVAL' && (
+        <CourseCertificateApprovalPanel request={request} />
       )}
 
       {/* Thông tin mở lại bảng điểm (nếu đã từng được ADMIN mở khóa) */}

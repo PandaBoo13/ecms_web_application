@@ -61,6 +61,18 @@ export const issuedDocumentApi = {
     return extractObject<RequestDetailResponse>(data);
   },
 
+  /** 4b. Gửi duyệt danh sách chứng chỉ bản nháp của cả khóa học */
+  submitCourseForApproval: async (
+    courseId: number,
+    payload?: SubmitDocumentApprovalRequest,
+  ): Promise<RequestDetailResponse> => {
+    const { data } = await api.post<any>(
+      API_ENDPOINT.ISSUED_DOCUMENTS_SUBMIT_COURSE_APPROVAL(courseId),
+      payload ?? {},
+    );
+    return extractObject<RequestDetailResponse>(data);
+  },
+
   /** 5. Chốt phát hành chính thức bản nháp / chờ duyệt -> ISSUED & sinh PDF */
   publish: async (id: number): Promise<IssuedDocumentResponse> => {
     const { data } = await api.post<any>(API_ENDPOINT.ISSUED_DOCUMENT_PUBLISH(id));
@@ -156,6 +168,15 @@ export const issuedDocumentApi = {
   getMyDocuments: async (): Promise<IssuedDocumentResponse[]> => {
     const { data } = await api.get<any>(API_ENDPOINT.ISSUED_DOCUMENTS_MY);
     return extractArray<IssuedDocumentResponse>(data);
+  },
+
+  /** Xem trước PDF văn bằng (bản nháp/chờ duyệt, chưa cần phát hành) */
+  previewPdfBlob: async (id: number): Promise<Blob> => {
+    const { data } = await api.get<Blob>(
+      API_ENDPOINT.ISSUED_DOCUMENT_PREVIEW(id),
+      { responseType: 'blob' },
+    );
+    return data;
   },
 
   /** Tải file PDF văn bằng (trả về Blob để mở tab mới hoặc save file) */

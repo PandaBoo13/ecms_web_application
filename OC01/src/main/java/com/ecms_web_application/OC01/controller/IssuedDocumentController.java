@@ -65,6 +65,16 @@ public class IssuedDocumentController {
                 .body(issuedDocumentService.submitForApproval(id, request));
     }
 
+    /** 4b. Gửi duyệt danh sách chứng chỉ bản nháp của cả khóa học */
+    @PostMapping("/courses/{courseId}/submit-approval")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
+    public ResponseEntity<RequestDetailResponse> submitCourseCertificatesForApproval(
+            @PathVariable Long courseId,
+            @RequestBody(required = false) SubmitDocumentApprovalRequest request) {
+        return ResponseEntity.status(HttpStatus.CREATED)
+                .body(issuedDocumentService.submitCourseCertificatesForApproval(courseId, request));
+    }
+
     /** 5. Chốt phát hành chính thức bản nháp / chờ duyệt -> ISSUED & sinh PDF */
     @PostMapping("/{id}/publish")
     @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN')")
@@ -152,8 +162,23 @@ public class IssuedDocumentController {
         return ResponseEntity.ok(issuedDocumentService.getMyDocuments());
     }
 
+    /** Xem trước PDF văn bằng (bản nháp/chờ duyệt/chưa công bố) */
+    @GetMapping("/{id}/preview")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR')")
+    public ResponseEntity<byte[]> previewPdf(@PathVariable Long id) {
+        IssuedDocumentResponse doc = issuedDocumentService.getById(id);
+        byte[] pdf = issuedDocumentService.previewPdf(id);
+        String filename = doc.getDocumentNo() + "-preview.pdf";
+
+        return ResponseEntity.ok()
+                .contentType(MediaType.APPLICATION_PDF)
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline; filename=\"" + filename + "\"")
+                .body(pdf);
+    }
+
     /** Tải file PDF văn bằng từ private-storage */
     @GetMapping("/{id}/download")
+    @PreAuthorize("hasAnyRole('ADMIN', 'ACADEMIC_ADMIN', 'STAFF', 'INSTRUCTOR', 'STUDENT')")
     public ResponseEntity<Resource> downloadPdf(@PathVariable Long id) {
         IssuedDocumentResponse doc = issuedDocumentService.getById(id);
         Resource pdfResource = issuedDocumentService.downloadPdf(id);

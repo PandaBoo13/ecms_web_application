@@ -5,23 +5,21 @@ import {
   CheckCircleOutlined,
   CloseCircleOutlined,
   FileProtectOutlined,
-  QuestionCircleOutlined,
 } from '@ant-design/icons';
 import type { RequestDetailResponse } from '@/services/types/request/request';
 
 const { Text, Title } = Typography;
 
-// ─── Kiểu dữ liệu payload snapshot điểm ───────────────────────────────────
 interface GradeSnapshot {
   enrollmentId: number;
   studentCode?: string;
   studentName?: string;
+  certificateScore?: number | null;
   finalScore?: number | null;
-  passScore?: number;
   absenceCount?: number;
   totalSessions?: number;
   maxAbsencePercent?: number;
-  passed?: boolean;
+  attendanceEligible?: boolean;
   note?: string | null;
 }
 
@@ -31,11 +29,9 @@ interface GradeApprovalPayload {
   courseCode?: string;
   submittedAt?: string;
   submittedByName?: string;
-  passScore?: number;
+  maxCertificateScore?: number;
   maxAbsencePercent?: number;
   totalStudents?: number;
-  passedCount?: number;
-  failedCount?: number;
   grades?: GradeSnapshot[];
 }
 
@@ -43,17 +39,10 @@ interface Props {
   request: RequestDetailResponse;
 }
 
-const isRowPassed = (row: GradeSnapshot, passScore: number, maxAbsencePercent: number) => {
-  if (typeof row.passed === 'boolean') return row.passed;
-  if (row.finalScore == null) return false;
-  const absencePercent = row.totalSessions
-    ? ((row.absenceCount ?? 0) / row.totalSessions) * 100
-    : 0;
-  return row.finalScore >= passScore && absencePercent <= maxAbsencePercent;
-};
+const scoreOf = (row: GradeSnapshot) => row.certificateScore ?? row.finalScore ?? null;
 
 /**
- * Panel hiển thị chi tiết bảng điểm trong Drawer khi loại yêu cầu là COURSE_GRADE_APPROVAL.
+ * Panel hiển thị chi tiết bảng điểm chứng chỉ trong Drawer khi loại yêu cầu là COURSE_GRADE_APPROVAL.
  */
 const GradeApprovalPanel = ({ request }: Props) => {
   const payload = request.payload as GradeApprovalPayload | undefined;
@@ -63,33 +52,37 @@ const GradeApprovalPanel = ({ request }: Props) => {
     [payload],
   );
 
-  const passScore = payload?.passScore ?? 5.0;
-  const maxAbsencePercent = payload?.maxAbsencePercent ?? 25;
+  const maxAbsencePercent = payload?.maxAbsencePercent ?? 20;
 
   const title =
     request.status === 'APPROVED'
-      ? 'Bảng điểm đã duyệt & công bố'
+      ? 'Bảng điểm chứng chỉ đã duyệt'
       : request.status === 'PENDING'
-        ? 'Bảng điểm chờ duyệt'
-        : 'Bảng điểm';
+        ? 'Bảng điểm chứng chỉ chờ duyệt'
+        : 'Bảng điểm chứng chỉ';
 
-  // Tính lại thống kê client-side nếu backend chưa cung cấp sẵn
   const stats = useMemo(() => {
-    if (!grades.length) return { passed: 0, failed: 0, noScore: 0 };
-    let passed = 0, failed = 0, noScore = 0;
+    let withScore = 0;
+    let noScore = 0;
+    let attendanceOk = 0;
+    let attendanceOver = 0;
     for (const g of grades) {
-      if (g.finalScore == null) { noScore++; continue; }
-      if (isRowPassed(g, passScore, maxAbsencePercent)) passed++;
-      else failed++;
+      if (scoreOf(g) == null) noScore++;
+      else withScore++;
+      const total = g.totalSessions ?? 0;
+      const pct = total > 0 ? ((g.absenceCount ?? 0) / total) * 100 : 0;
+      const eligible = typeof g.attendanceEligible === 'boolean' ? g.attendanceEligible : pct <= maxAbsencePercent;
+      if (eligible) attendanceOk++;
+      else attendanceOver++;
     }
-    return { passed, failed, noScore };
-  }, [grades, passScore, maxAbsencePercent]);
+    return { withScore, noScore, attendanceOk, attendanceOver };
+  }, [grades, maxAbsencePercent]);
 
   const columns: ColumnsType<GradeSnapshot> = [
     {
       title: 'Mã HV',
       dataIndex: 'studentCode',
-      width: 130,
+      width: 120,
       render: (v: string) => (
         <span className="font-mono text-xs font-semibold text-slate-700 bg-slate-100 px-2 py-0.5 rounded">
           {v || '—'}
@@ -103,26 +96,18 @@ const GradeApprovalPanel = ({ request }: Props) => {
       render: (v: string) => <Text strong>{v || '—'}</Text>,
     },
     {
-      title: 'Điểm cuối khóa',
-      dataIndex: 'finalScore',
-      width: 130,
+      title: 'Điểm chứng chỉ',
+      width: 140,
       align: 'center',
-      render: (score: number | null | undefined, row) => {
+      render: (_, row) => {
+        const score = scoreOf(row);
         if (score == null) return <Tag color="orange">Chưa có điểm</Tag>;
-        const passed = isRowPassed(row, passScore, maxAbsencePercent);
-        return (
-          <Tag
-            color={passed ? 'success' : 'error'}
-            icon={passed ? <CheckCircleOutlined /> : <CloseCircleOutlined />}
-          >
-            {score.toFixed(1)}
-          </Tag>
-        );
+        return <Tag color="blue">{score}</Tag>;
       },
     },
     {
       title: 'Vắng / Tổng',
-      width: 110,
+      width: 120,
       align: 'center',
       render: (_, row) => {
         const absence = row.absenceCount ?? 0;
@@ -138,19 +123,22 @@ const GradeApprovalPanel = ({ request }: Props) => {
       },
     },
     {
-      title: 'Kết quả dự kiến',
+      title: 'Điều kiện chuyên cần',
       width: 170,
       align: 'center',
       render: (_, row) => {
-        if (row.finalScore == null)
-          return <Tag icon={<QuestionCircleOutlined />} color="warning">Chưa đủ ĐK</Tag>;
-        const passed = isRowPassed(row, passScore, maxAbsencePercent);
+        const absence = row.absenceCount ?? 0;
+        const total = row.totalSessions ?? 0;
+        const percent = total > 0 ? (absence / total) * 100 : 0;
+        const eligible = typeof row.attendanceEligible === 'boolean'
+          ? row.attendanceEligible
+          : percent <= maxAbsencePercent;
         return (
           <div>
-            {passed
-              ? <Tag color="success" icon={<CheckCircleOutlined />}>Hoàn thành (Đạt)</Tag>
-              : <Tag color="error" icon={<CloseCircleOutlined />}>Hoàn thành (Không đạt)</Tag>}
-            {!passed && row.note && (
+            {eligible
+              ? <Tag color="success" icon={<CheckCircleOutlined />}>Đủ chuyên cần</Tag>
+              : <Tag color="error" icon={<CloseCircleOutlined />}>Vượt ngưỡng vắng</Tag>}
+            {!eligible && row.note && (
               <div className="text-[11px] text-slate-500 mt-1">{row.note}</div>
             )}
           </div>
@@ -171,28 +159,14 @@ const GradeApprovalPanel = ({ request }: Props) => {
 
   return (
     <div style={{ marginTop: 24 }}>
-      {/* Header */}
-      <div
-        style={{
-          display: 'flex',
-          alignItems: 'center',
-          gap: 8,
-          marginBottom: 12,
-        }}
-      >
+      <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 12 }}>
         <FileProtectOutlined style={{ color: '#6366f1', fontSize: 18 }} />
         <Title level={5} style={{ margin: 0, color: '#6366f1' }}>
           {title}
         </Title>
       </div>
 
-      {/* Thông tin khóa học */}
-      <Descriptions
-        bordered
-        size="small"
-        column={2}
-        style={{ marginBottom: 16 }}
-      >
+      <Descriptions bordered size="small" column={2} style={{ marginBottom: 16 }}>
         {payload.courseTitle && (
           <Descriptions.Item label="Khóa học" span={2}>
             <Text strong>{payload.courseTitle}</Text>
@@ -213,18 +187,19 @@ const GradeApprovalPanel = ({ request }: Props) => {
             {new Date(payload.submittedAt).toLocaleString('vi-VN')}
           </Descriptions.Item>
         )}
-        <Descriptions.Item label="Điểm chuẩn đạt">
-          <Tag color="blue">≥ {passScore}</Tag>
-        </Descriptions.Item>
         <Descriptions.Item label="Vắng tối đa">
           <Tag color="blue">≤ {maxAbsencePercent}%</Tag>
         </Descriptions.Item>
-        <Descriptions.Item label="Dự kiến Đạt">
-          <Badge count={stats.passed} color="#22c55e" showZero />
+        <Descriptions.Item label="Đã có điểm">
+          <Badge count={stats.withScore} color="#2563eb" showZero />
           <Text type="secondary" className="ml-2 text-xs">học viên</Text>
         </Descriptions.Item>
-        <Descriptions.Item label="Dự kiến Không đạt">
-          <Badge count={stats.failed} color="#ef4444" showZero />
+        <Descriptions.Item label="Đủ chuyên cần">
+          <Badge count={stats.attendanceOk} color="#22c55e" showZero />
+          <Text type="secondary" className="ml-2 text-xs">học viên</Text>
+        </Descriptions.Item>
+        <Descriptions.Item label="Vượt ngưỡng vắng">
+          <Badge count={stats.attendanceOver} color="#ef4444" showZero />
           <Text type="secondary" className="ml-2 text-xs">học viên</Text>
         </Descriptions.Item>
         {stats.noScore > 0 && (
@@ -235,7 +210,6 @@ const GradeApprovalPanel = ({ request }: Props) => {
         )}
       </Descriptions>
 
-      {/* Bảng điểm chi tiết */}
       {grades.length > 0 ? (
         <Table<GradeSnapshot>
           rowKey="enrollmentId"
@@ -249,8 +223,7 @@ const GradeApprovalPanel = ({ request }: Props) => {
       ) : (
         <Alert
           type="info"
-          message="Yêu cầu này được tạo trước khi bật chụp snapshot bảng điểm."
-          description="Hãy từ chối yêu cầu và để giảng viên gửi duyệt lại; bảng điểm chi tiết sẽ hiện ở yêu cầu mới."
+          message="Chưa có dữ liệu chi tiết bảng điểm."
         />
       )}
     </div>

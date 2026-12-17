@@ -10,6 +10,7 @@ import com.ecms_web_application.OC01.entity.Student;
 import com.ecms_web_application.OC01.entity.course.Session;
 import com.ecms_web_application.OC01.entity.enums.AttendanceStatus;
 import com.ecms_web_application.OC01.entity.enums.CourseType;
+import com.ecms_web_application.OC01.entity.enums.CourseStatus;
 import com.ecms_web_application.OC01.entity.enums.EnrollmentStatus;
 import com.ecms_web_application.OC01.entity.enums.RequestStatus;
 import com.ecms_web_application.OC01.entity.enums.RequestType;
@@ -24,6 +25,7 @@ import com.ecms_web_application.OC01.repository.SessionRepository;
 import com.ecms_web_application.OC01.repository.StudentRepository;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Component;
 
@@ -32,6 +34,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.List;
 
 /**
  * Handler cho đơn xin nghỉ phép của học viên (LEAVE_FEEDBACK).
@@ -63,6 +66,9 @@ public class LeaveFeedbackHandler implements RequestHandler {
     private final EnrollmentRepository enrollmentRepository;
     private final StudentRepository studentRepository;
     private final RequestRepository requestRepository;
+
+    @Value("${app.attendance.max-absence-percent:20}")
+    private double defaultMaxAbsencePercent = 20;
 
     @Override
     public RequestType supportedType() {
@@ -109,6 +115,8 @@ public class LeaveFeedbackHandler implements RequestHandler {
                     "Chỉ học viên đang học mới có thể tạo đơn xin nghỉ phép");
         }
 
+        validateAbsenceThreshold(enrollment, session);
+
         if (SecurityUtils.hasRole("STUDENT")) {
             Student student = studentRepository
                     .findByUserId(SecurityUtils.requireCurrentAccountId()).orElse(null);
@@ -117,6 +125,48 @@ public class LeaveFeedbackHandler implements RequestHandler {
                         "Bạn chỉ có thể tạo đơn xin nghỉ cho chính mình");
             }
         }
+    }
+
+    private void validateAbsenceThreshold(Enrollment enrollment, Session targetSession) {
+        List<Session> applicableSessions = sessionRepository
+                .findConductedSessions(targetSession.getCourse().getId()).stream()
+                .filter(session -> isEnrollmentApplicableForThreshold(enrollment, session))
+                .toList();
+        if (applicableSessions.isEmpty()) return;
+
+        List<Long> sessionIds = applicableSessions.stream().map(Session::getId).toList();
+        long absentSessions = attendanceRecordRepository
+                .findByEnrollmentIdAndSessionIdIn(enrollment.getId(), sessionIds).stream()
+                .filter(record -> record.getStatus() == AttendanceStatus.ABSENT
+                        || record.getStatus() == AttendanceStatus.EXCUSED)
+                .count();
+        double maxAbsencePercent = targetSession.getCourse().getMaxAbsencePercent() != null
+                ? targetSession.getCourse().getMaxAbsencePercent()
+                : defaultMaxAbsencePercent;
+        double absencePercent = absentSessions * 100.0 / applicableSessions.size();
+
+        if (absencePercent + 0.0001 >= maxAbsencePercent) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    String.format(java.util.Locale.ROOT,
+                            "Bạn đã đạt ngưỡng vắng tối đa %.1f%% (%d/%d buổi), không thể tạo đơn xin nghỉ phép",
+                            maxAbsencePercent, absentSessions, applicableSessions.size()));
+        }
+    }
+
+    private boolean isEnrollmentApplicableForThreshold(Enrollment enrollment, Session session) {
+        boolean enrolledBeforeSessionEnded = enrollment.getEnrolledAt() == null
+                || !enrollment.getEnrolledAt().isAfter(session.getEndTime());
+        LocalDateTime terminatedAt = enrollment.getTerminatedAt();
+        boolean beforeTermination = enrollment.getStatus() != EnrollmentStatus.TERMINATED
+                || terminatedAt == null
+                || session.getStartTime() == null
+                || !session.getStartTime().isAfter(terminatedAt);
+        boolean onHold = session.getSessionDate() != null
+                && enrollment.getHoldStartDate() != null
+                && enrollment.getHoldEndDate() != null
+                && !session.getSessionDate().isBefore(enrollment.getHoldStartDate())
+                && !session.getSessionDate().isAfter(enrollment.getHoldEndDate());
+        return enrolledBeforeSessionEnded && beforeTermination && !onHold;
     }
 
     // ─── side-effect khi duyệt / từ chối ────────────────────────────────
@@ -286,9 +336,9 @@ public class LeaveFeedbackHandler implements RequestHandler {
                 logMessage, request.getId(), enrollmentId, sessionId, target);
     }
 
-    /** Bảng điểm đã duyệt/công bố thì điểm danh bị khóa — không được áp hay thu hồi đơn nghỉ. */
+    /** Bảng điểm được duyệt giữa khóa không khóa xử lý đơn nghỉ; chỉ khóa sau khi khóa học kết thúc. */
     private void ensureGradeSheetNotPublished(Session session) {
-        if (session.getCourse() == null) return;
+        if (session.getCourse() == null || session.getCourse().getStatus() != CourseStatus.FINISHED) return;
         boolean published = requestRepository.findLatestByTargetAndType(
                         "COURSE", session.getCourse().getId(), RequestType.COURSE_GRADE_APPROVAL)
                 .map(r -> r.getStatus() == RequestStatus.APPROVED)

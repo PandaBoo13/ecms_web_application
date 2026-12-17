@@ -14,6 +14,10 @@ public interface EmailService {
     void sendTuitionPaymentLinkEmail(String to, String fullName, String invoiceCode, String courseTitle,
                                      java.math.BigDecimal amount, LocalDateTime dueAt, String paymentLink);
 
+    /** Nhắc hạn thanh toán học phí (trước khi hết hạn). */
+    void sendTuitionPaymentDueReminderEmail(String to, String fullName, String invoiceCode, String courseTitle,
+                                            java.math.BigDecimal amount, LocalDateTime dueAt, String paymentLink);
+
     /** Gửi thông báo gia hạn hóa đơn học phí cho khách và kèm link thanh toán mới. */
     void sendTuitionInvoiceExtendedEmail(String to, String fullName, String invoiceCode, String courseTitle,
                                          java.math.BigDecimal amount, LocalDateTime dueAt, String paymentLink);

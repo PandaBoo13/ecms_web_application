@@ -43,10 +43,11 @@ import CourseAttendanceMatrix from '@/components/course/CourseAttendanceMatrix';
 import CourseQuestionList from '@/components/course/CourseQuestionList';
 import QuizListCard from '@/components/course/QuizListCard';
 import CourseEnrollmentList from '@/components/course/CourseEnrollmentList';
+import CourseCertificateTab from '@/components/course/certificate/CourseCertificateTab';
 
 import { courseApi } from '@/services/api/course';
 import type { CourseDetailResponse } from '@/services/types/course';
-import { resolveMaxFinalScore } from '@/utils/courseScore';
+import { resolveMaxCertificateScore } from '@/utils/courseScore';
 
 const { Text } = Typography;
 
@@ -387,7 +388,22 @@ const CourseDetailPage = () => {
           courseId={courseId}
           courseType={course.courseType}
           courseStatus={course.status}
-          maxScore={resolveMaxFinalScore(course)}
+          maxCertificateScore={resolveMaxCertificateScore(course)}
+          certificateTypeId={course.certificateTypeId}
+          certificateTypeCode={course.certificateTypeCode}
+          course={course}
+        />
+      ),
+    },
+    {
+      key: 'certificates',
+      label: course.certificateTypeId ? 'Chứng chỉ' : 'Bảng điểm',
+      children: (
+        <CourseCertificateTab
+          courseId={courseId}
+          certificateTypeId={course.certificateTypeId}
+          courseStatus={course.status}
+          showPreviewAction={false}
         />
       ),
     },

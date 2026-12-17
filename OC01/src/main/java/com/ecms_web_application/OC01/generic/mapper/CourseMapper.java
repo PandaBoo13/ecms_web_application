@@ -134,7 +134,8 @@ public class CourseMapper {
         r.setLearningMode(c.getLearningMode());
         r.setAllowedRoomIds(c.getAllowedRoomIds());
         r.setTotalSessionsExpected(c.getTotalSessionsExpected());
-        r.setMaxFinalScore(CourseScoreScale.maxFinalScore(c));
+        r.setMaxAbsencePercent(c.getMaxAbsencePercent());
+        r.setMaxCertificateScore(CourseScoreScale.maxCertificateScore(c));
         r.setCreatedAt(c.getCreatedAt());
         r.setUpdatedAt(c.getUpdatedAt());
     }

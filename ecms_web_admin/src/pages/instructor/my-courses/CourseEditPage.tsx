@@ -26,6 +26,7 @@ import {
   QuestionCircleOutlined,
   CheckSquareOutlined,
   BarChartOutlined,
+  SafetyCertificateOutlined,
 } from '@ant-design/icons';
 import toast from 'react-hot-toast';
 
@@ -44,11 +45,12 @@ import CourseQuestionList from '@/components/course/CourseQuestionList';
 import QuizListCard from '@/components/course/QuizListCard';
 import CourseEnrollmentList from '@/components/course/CourseEnrollmentList';
 import CourseProgressCharts from '@/components/course/CourseProgressCharts';
+import CourseCertificateTab from '@/components/course/certificate/CourseCertificateTab';
 
 import { courseApi } from '@/services/api/course';
 import { requestApi } from '@/services/api/request/requestApi';
 import type { CourseDetailResponse } from '@/services/types/course/course';
-import { resolveMaxFinalScore } from '@/utils/courseScore';
+import { resolveMaxCertificateScore } from '@/utils/courseScore';
 
 const extractErrorMessage = (err: unknown, fallback: string): string => {
   const e = err as {
@@ -414,8 +416,27 @@ const CourseEditPage = () => {
           courseId={courseId}
           courseType={course.courseType}
           courseStatus={course.status}
-          maxScore={resolveMaxFinalScore(course)}
+          maxCertificateScore={resolveMaxCertificateScore(course)}
           certificateTypeId={course.certificateTypeId}
+          certificateTypeCode={course.certificateTypeCode}
+          course={course}
+        />
+      ),
+    },
+    {
+      key: 'certificates',
+      label: (
+        <span className="inline-flex items-center gap-1.5">
+          <SafetyCertificateOutlined />
+          Chứng chỉ
+        </span>
+      ),
+      children: (
+        <CourseCertificateTab
+          courseId={courseId}
+          certificateTypeId={course.certificateTypeId}
+          courseStatus={course.status}
+          showPreviewAction={false}
         />
       ),
     },

@@ -25,6 +25,7 @@ public class CourseResponse {
     private String progressType;
     private String status;
     private Integer totalSessionsExpected;
+    private Double maxAbsencePercent;
     private Long teacherId;
     private String teacherName;
     private Long createdById;
@@ -45,7 +46,7 @@ public class CourseResponse {
     private LocalDateTime updatedAt;
     private String learningMode;
     private List<Long> allowedRoomIds;
-    private Integer maxFinalScore;
+    private Integer maxCertificateScore;
 
     // Thông tin chứng chỉ gắn với khóa học
     private Long certificateTypeId;

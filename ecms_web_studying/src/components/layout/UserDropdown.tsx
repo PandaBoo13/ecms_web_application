@@ -22,12 +22,6 @@ const UserDropdown = () => {
     }
   };
 
-  const profilePath = isAdmin()
-    ? '/admin/profile'
-    : isInstructor()
-      ? '/instructor/profile'
-      : '/student/profile';
-
   const workspace = isAdmin()
     ? { label: 'Trang quản trị', path: '/admin/dashboard' }
     : isInstructor()
@@ -52,14 +46,6 @@ const UserDropdown = () => {
       ),
       style: { padding: 2, backgroundColor: 'transparent' },
       onClick: () => navigate(workspace.path),
-    },
-    {
-      key: 'profile',
-      label: (
-        <div style={itemStyle(location.pathname === profilePath)}>{t('common.profile')}</div>
-      ),
-      style: { padding: 2, backgroundColor: 'transparent' },
-      onClick: () => navigate(profilePath),
     },
     { type: 'divider' as const },
     {

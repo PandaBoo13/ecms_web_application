@@ -15,6 +15,7 @@ import {
 import { useLocation, useNavigate } from 'react-router-dom';
 import { STUDENT_MENU } from '@/constants/routes';
 import type { MenuItem } from '@/constants/routes';
+import ecmsLogo from '@/assets/ecms-logo.png';
 
 const { Sider } = Layout;
 type AntdMenuItem = NonNullable<MenuProps['items']>[number];
@@ -65,7 +66,8 @@ const Sidebar = ({ collapsed }: { collapsed: boolean }) => {
         }}
         style={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: collapsed ? 16 : 18, fontWeight: 700, letterSpacing: 1, borderBottom: '1px solid rgba(255,255,255,.1)', cursor: 'pointer' }}
       >
-        {collapsed ? 'E' : 'ECMS'}
+        <img src={ecmsLogo} alt="ECMS" style={{ height: 42, width: 42, objectFit: 'contain', background: '#fff', borderRadius: 8, padding: 3, flexShrink: 0 }} />
+        {!collapsed && <span>ECMS</span>}
       </div>
       <Menu 
         theme="dark" 

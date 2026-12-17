@@ -27,6 +27,12 @@ public interface IssuedDocumentService {
     /** 4. Gửi yêu cầu phê duyệt sang module Request (DRAFT -> PENDING_APPROVAL) */
     RequestDetailResponse submitForApproval(Long id, SubmitDocumentApprovalRequest request);
 
+    /** Kiểm tra điều kiện gửi duyệt cho yêu cầu chứng chỉ tạo qua module Request. */
+    void validateCertificateApprovalPrerequisites(Long documentId, Long enrollmentId, Long courseId);
+
+    /** 4b. Gửi duyệt danh sách chứng chỉ bản nháp của cả khóa học */
+    RequestDetailResponse submitCourseCertificatesForApproval(Long courseId, SubmitDocumentApprovalRequest request);
+
     /** 5. Phát hành trực tiếp hoặc chốt phát hành bản nháp/chờ duyệt -> ISSUED + render PDF */
     IssuedDocumentResponse publishDocument(Long id);
 
@@ -35,6 +41,9 @@ public interface IssuedDocumentService {
 
     /** 7. Cấp hàng loạt cho học viên đã COMPLETED của 1 khóa học */
     List<IssuedDocumentResponse> issueBulkForCourse(Long courseId, String documentKind, boolean asDraft);
+
+    /** Công bố bảng điểm tự động sau khi xét hoàn thành cho khóa không cấp chứng chỉ. */
+    void publishTranscriptForCompletedEnrollment(Long enrollmentId);
 
     /** 8. Thu hồi văn bằng đã phát hành (ISSUED -> REVOKED) */
     IssuedDocumentResponse revokeDocument(Long id, RevokeDocumentRequest request);
@@ -49,6 +58,7 @@ public interface IssuedDocumentService {
     List<IssuedDocumentResponse> getByCourse(Long courseId, String documentKind, String status);
     List<IssuedDocumentResponse> getByStudent(Long studentId);
     List<IssuedDocumentResponse> getMyDocuments();
+    byte[] previewPdf(Long id);
     Resource downloadPdf(Long id);
     DocumentVerificationResponse verifyPublic(String verificationCode);
 

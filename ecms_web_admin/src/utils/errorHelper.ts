@@ -14,7 +14,9 @@ const SILENT_PATTERNS = [
 export function isAuthError(err: unknown): boolean {
   const e = err as AppAxiosError | undefined;
   if (e?.isAuthError || e?.isSessionExpired || e?.isSilent) return true;
-  if (e?.response?.status === 401 || e?.response?.status === 403) return true;
+  // 403 is an authorization failure, not an expired session. Keep it visible
+  // so users can tell when an action is blocked by missing permissions.
+  if (e?.response?.status === 401) return true;
   return false;
 }
 

@@ -17,7 +17,12 @@ import com.ecms_web_application.OC01.entity.certificate.CertificateType;
 import com.ecms_web_application.OC01.entity.certificate.IssuedDocument;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.enums.CompletionResult;
+import com.ecms_web_application.OC01.entity.enums.CourseStatus;
+import com.ecms_web_application.OC01.entity.enums.CourseType;
 import com.ecms_web_application.OC01.entity.enums.EnrollmentStatus;
+import com.ecms_web_application.OC01.entity.enums.RequestStatus;
+import com.ecms_web_application.OC01.entity.enums.RequestType;
+import com.ecms_web_application.OC01.entity.request.Request;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.generic.FileStorageService;
 import com.ecms_web_application.OC01.repository.*;
@@ -35,6 +40,7 @@ import org.springframework.context.annotation.Lazy;
 import org.springframework.core.io.Resource;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.StringUtils;
 import org.springframework.web.multipart.MultipartFile;
@@ -42,6 +48,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.math.BigDecimal;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.SecureRandom;
@@ -61,6 +68,7 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
     private final StudentRepository studentRepository;
     private final CourseRepository courseRepository;
     private final CertificateTypeRepository certificateTypeRepository;
+    private final RequestRepository requestRepository;
     private final FileStorageService fileStorageService;
     private final DocumentPdfGenerator pdfGenerator;
     private final AuditLogService auditLogService;
@@ -74,6 +82,7 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
             StudentRepository studentRepository,
             CourseRepository courseRepository,
             CertificateTypeRepository certificateTypeRepository,
+            RequestRepository requestRepository,
             FileStorageService fileStorageService,
             DocumentPdfGenerator pdfGenerator,
             AuditLogService auditLogService,
@@ -86,6 +95,7 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
         this.studentRepository = studentRepository;
         this.courseRepository = courseRepository;
         this.certificateTypeRepository = certificateTypeRepository;
+        this.requestRepository = requestRepository;
         this.fileStorageService = fileStorageService;
         this.pdfGenerator = pdfGenerator;
         this.auditLogService = auditLogService;
@@ -108,6 +118,11 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
     @Override
     @Transactional
     public IssuedDocumentResponse createDraft(IssueDocumentRequest request) {
+        return createDraftInternal(request, false);
+    }
+
+    private IssuedDocumentResponse createDraftInternal(
+            IssueDocumentRequest request, boolean fromApprovedGradeSnapshot) {
         Enrollment enrollment = enrollmentRepository.findById(request.getEnrollmentId())
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Không tìm thấy bản ghi ghi danh (enrollment)"));
 
@@ -118,6 +133,16 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Học viên không tồn tại"));
 
         String kind = resolveDocumentKind(request.getDocumentKind(), course);
+        if (fromApprovedGradeSnapshot) {
+            if (!"CERTIFICATE".equals(kind) || course.getCertificateTypeId() == null
+                    || !isCourseGradeApproved(course.getId())) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Chỉ được tạo lại bản nháp chứng chỉ từ bảng điểm đã được duyệt");
+            }
+        } else {
+            requireScoreEntryEligible(course, enrollment);
+            requireCertificateScoreEditable(course.getId(), "tạo bản nháp điểm chứng chỉ");
+        }
 
         issuedDocumentRepository.findFirstByEnrollmentIdAndDocumentKindAndStatusInOrderByCreatedAtDesc(
                         enrollment.getId(), kind, ACTIVE_PIPELINE_STATUSES)
@@ -130,9 +155,11 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
         CertificateType certType = resolveCertificateType(course, kind);
         Map<String, Object> scores = buildScores(request.getScores(), enrollment);
 
-        String cefrLevel = StringUtils.hasText(request.getCefrLevel())
-                ? request.getCefrLevel().trim().toUpperCase(Locale.ROOT)
-                : resolveCefrLevel(certType, scores);
+        String mappedCefrLevel = resolveCefrLevel(certType, scores);
+        String cefrLevel = StringUtils.hasText(mappedCefrLevel)
+                ? mappedCefrLevel
+                : StringUtils.hasText(request.getCefrLevel())
+                    ? request.getCefrLevel().trim().toUpperCase(Locale.ROOT) : null;
 
         String overallResult = StringUtils.hasText(request.getOverallResult())
                 ? request.getOverallResult().trim().toUpperCase(Locale.ROOT)
@@ -187,6 +214,8 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Không tìm thấy enrollment"));
         Course course = courseRepository.findById(doc.getCourseId())
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        requireScoreEntryEligible(course, enrollment);
+        requireCertificateScoreEditable(course.getId(), "chỉnh sửa điểm chứng chỉ");
         Student student = studentRepository.findById(doc.getStudentId())
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Học viên không tồn tại"));
         CertificateType certType = doc.getCertificateTypeId() != null
@@ -200,11 +229,11 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
             doc.setScores(mergedScores);
         }
 
-        if (StringUtils.hasText(request.getCefrLevel())) {
-            doc.setCefrLevel(request.getCefrLevel().trim().toUpperCase(Locale.ROOT));
-        } else {
-            doc.setCefrLevel(resolveCefrLevel(certType, doc.getScores()));
-        }
+        String mappedCefrLevel = resolveCefrLevel(certType, doc.getScores());
+        doc.setCefrLevel(StringUtils.hasText(mappedCefrLevel)
+                ? mappedCefrLevel
+                : StringUtils.hasText(request.getCefrLevel())
+                    ? request.getCefrLevel().trim().toUpperCase(Locale.ROOT) : null);
 
         if (StringUtils.hasText(request.getOverallResult())) {
             doc.setOverallResult(request.getOverallResult().trim().toUpperCase(Locale.ROOT));
@@ -263,6 +292,7 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Học viên không tồn tại"));
         Course course = courseRepository.findById(doc.getCourseId())
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        requireCertificateApprovalPrerequisites(doc, course);
 
         String defaultTitle = String.format("Phê duyệt cấp %s (%s) — %s (%s)",
                 "CERTIFICATE".equals(doc.getDocumentKind()) ? "chứng chỉ" : "bảng điểm",
@@ -294,6 +324,181 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
         return requestService.create(reqDto);
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public void validateCertificateApprovalPrerequisites(Long documentId, Long enrollmentId, Long courseId) {
+        IssuedDocument doc = issuedDocumentRepository.findById(documentId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Văn bằng không tồn tại"));
+        if (enrollmentId != null && !enrollmentId.equals(doc.getEnrollmentId())) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Văn bằng không thuộc enrollment được yêu cầu");
+        }
+        if (courseId != null && !courseId.equals(doc.getCourseId())) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Văn bằng không thuộc khóa học được yêu cầu");
+        }
+        Course course = courseRepository.findById(doc.getCourseId())
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        requireCertificateApprovalPrerequisites(doc, course);
+    }
+
+    private void requireCertificateApprovalPrerequisites(IssuedDocument doc, Course course) {
+        if (!"CERTIFICATE".equalsIgnoreCase(doc.getDocumentKind()) || course.getCertificateTypeId() == null) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Bảng điểm được công bố sau khi xét hoàn thành và không cần gửi duyệt cấp chứng chỉ");
+        }
+        if (course.getStatus() != CourseStatus.FINISHED) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ gửi duyệt cấp chứng chỉ sau khi khóa học kết thúc");
+        }
+        if (course.getCourseType() == CourseType.OFFLINE) {
+            boolean gradeApproved = requestRepository
+                    .findLatestByTargetAndType("COURSE", course.getId(), RequestType.COURSE_GRADE_APPROVAL)
+                    .map(request -> request.getStatus() == RequestStatus.APPROVED)
+                    .orElse(false);
+            if (!gradeApproved) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Bảng điểm chứng chỉ của khóa chưa được duyệt — hãy duyệt bảng điểm trước khi gửi duyệt cấp chứng chỉ");
+            }
+        }
+    }
+
+    // ============================================================
+    // 4b. SUBMIT COURSE CERTIFICATES BATCH FOR APPROVAL
+    // ============================================================
+    @Override
+    @Transactional
+    public RequestDetailResponse submitCourseCertificatesForApproval(Long courseId, SubmitDocumentApprovalRequest request) {
+        Course course = courseRepository.findById(courseId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        if (course.getCertificateTypeId() == null) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Khóa học chỉ cấp bảng điểm; không cần gửi duyệt cấp chứng chỉ");
+        }
+        if (course.getStatus() != CourseStatus.FINISHED) {
+            throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ gửi duyệt cấp chứng chỉ sau khi khóa học kết thúc");
+        }
+        if (course.getCourseType() == CourseType.OFFLINE) {
+            boolean gradeApproved = requestRepository
+                    .findLatestByTargetAndType("COURSE", courseId, RequestType.COURSE_GRADE_APPROVAL)
+                    .map(r -> r.getStatus() == RequestStatus.APPROVED)
+                    .orElse(false);
+            if (!gradeApproved) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Bảng điểm chứng chỉ của khóa chưa được duyệt — hãy duyệt bảng điểm trước khi gửi duyệt cấp chứng chỉ");
+            }
+        }
+        if (requestRepository.existsByRequestTypeAndTargetEntityTypeAndTargetEntityIdAndStatus(
+                RequestType.COURSE_CERTIFICATE_APPROVAL, "COURSE", courseId, RequestStatus.PENDING)) {
+            throw new ErrorHandler(HttpStatus.CONFLICT, "Danh sách cấp chứng chỉ của khóa đang chờ duyệt");
+        }
+
+        String kind = resolveDocumentKind(null, course);
+        CertificateType certType = course.getCertificateTypeId() != null
+                ? certificateTypeRepository.findById(course.getCertificateTypeId()).orElse(null)
+                : null;
+
+        List<Enrollment> passedEnrollments = enrollmentRepository.findByCourseIdAndStatus(courseId, EnrollmentStatus.COMPLETED)
+                .stream()
+                .filter(e -> e.getCompletionResult() == CompletionResult.PASSED)
+                .toList();
+        if (passedEnrollments.isEmpty()) {
+            throw new ErrorHandler(HttpStatus.CONFLICT, "Khóa học chưa có học viên hoàn thành (Đạt) để gửi duyệt cấp chứng chỉ");
+        }
+
+        Map<Long, Enrollment> passedMap = passedEnrollments.stream()
+                .collect(Collectors.toMap(Enrollment::getId, Function.identity()));
+        Set<Long> studentIds = passedEnrollments.stream()
+                .map(Enrollment::getStudentId).filter(Objects::nonNull).collect(Collectors.toSet());
+        Map<Long, Student> studentMap = studentRepository.findAllById(studentIds).stream()
+                .collect(Collectors.toMap(Student::getId, Function.identity()));
+
+        List<IssuedDocument> draftsToSubmit = new ArrayList<>();
+        for (Enrollment enr : passedEnrollments) {
+            issuedDocumentRepository
+                    .findFirstByEnrollmentIdAndDocumentKindAndStatusInOrderByCreatedAtDesc(
+                            enr.getId(), kind, List.of("DRAFT"))
+                    .ifPresent(draftsToSubmit::add);
+        }
+        if (draftsToSubmit.isEmpty()) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chưa có chứng chỉ bản nháp (DRAFT) nào cho học viên Đạt — hãy tạo bản nháp trước khi gửi duyệt");
+        }
+
+        CertificateScoreRuleHelper.ScoreRule scoreRule =
+                CertificateScoreRuleHelper.getRule(certType != null ? certType.getCode() : null);
+        List<String> scoreColumns = new ArrayList<>();
+        String scoreTotalKey = null;
+        if (scoreRule != null) {
+            scoreRule.columns().forEach(column -> scoreColumns.add(column.key()));
+            scoreTotalKey = scoreRule.totalKey();
+            if (!scoreColumns.contains(scoreTotalKey)) scoreColumns.add(scoreTotalKey);
+        } else {
+            for (IssuedDocument doc : draftsToSubmit) {
+                if (doc.getScores() == null) continue;
+                for (String key : doc.getScores().keySet()) {
+                    if (!scoreColumns.contains(key)) scoreColumns.add(key);
+                }
+            }
+            for (String candidate : List.of("certificateScore", "total", "TOTAL", "overall", "OVERALL", "final", "finalScore")) {
+                if (scoreColumns.contains(candidate)) {
+                    scoreTotalKey = candidate;
+                    break;
+                }
+            }
+        }
+
+        List<Map<String, Object>> items = new ArrayList<>();
+        List<Long> issuedDocumentIds = new ArrayList<>();
+        for (IssuedDocument doc : draftsToSubmit) {
+            Enrollment enr = passedMap.get(doc.getEnrollmentId());
+            Student st = enr != null ? studentMap.get(enr.getStudentId()) : null;
+            issuedDocumentIds.add(doc.getId());
+            Map<String, Object> item = new LinkedHashMap<>();
+            item.put("issuedDocumentId", doc.getId());
+            item.put("documentNo", doc.getDocumentNo());
+            item.put("documentKind", doc.getDocumentKind());
+            item.put("enrollmentId", doc.getEnrollmentId());
+            item.put("studentId", doc.getStudentId());
+            item.put("studentCode", st != null ? st.getStudentCode() : null);
+            item.put("studentName", st != null ? st.getFullName() : null);
+            item.put("scores", doc.getScores());
+            String mappedCefr = resolveCefrLevel(certType, doc.getScores());
+            if (StringUtils.hasText(mappedCefr)) {
+                doc.setCefrLevel(mappedCefr);
+                issuedDocumentRepository.save(doc);
+            }
+            item.put("cefrLevel", StringUtils.hasText(mappedCefr) ? mappedCefr : doc.getCefrLevel());
+            item.put("overallResult", doc.getOverallResult());
+            items.add(item);
+        }
+
+        Map<String, Object> payload = new LinkedHashMap<>();
+        payload.put("courseId", course.getId());
+        payload.put("courseCode", course.getCode());
+        payload.put("courseTitle", course.getTitle());
+        payload.put("certificateTypeName", certType != null ? certType.getName() : null);
+        payload.put("cefrMapping", certType != null ? certType.getCefrMapping() : List.of());
+        payload.put("scoreColumns", scoreColumns);
+        payload.put("scoreTotalKey", scoreTotalKey);
+        payload.put("documentKind", kind);
+        payload.put("totalCount", items.size());
+        payload.put("issuedDocumentIds", issuedDocumentIds);
+        payload.put("items", items);
+
+        String defaultTitle = String.format("Phê duyệt cấp %s (%d học viên) — %s",
+                "CERTIFICATE".equals(kind) ? "chứng chỉ" : "bảng điểm",
+                items.size(), course.getCode());
+
+        RequestCreateRequest reqDto = new RequestCreateRequest();
+        reqDto.setRequestType(RequestType.COURSE_CERTIFICATE_APPROVAL.name());
+        reqDto.setTargetEntityId(courseId);
+        reqDto.setTitle(request != null && StringUtils.hasText(request.getTitle())
+                ? request.getTitle().trim() : defaultTitle);
+        reqDto.setDescription(request != null ? request.getDescription() : null);
+        reqDto.setPayload(payload);
+
+        return requestService.create(reqDto);
+    }
+
     // ============================================================
     // 5. PUBLISH DOCUMENT (CHỐT PHÁT HÀNH & XUẤT PDF)
     // ============================================================
@@ -302,6 +507,19 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
     public IssuedDocumentResponse publishDocument(Long id) {
         IssuedDocument doc = issuedDocumentRepository.findById(id)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Văn bằng không tồn tại"));
+
+        if ("CERTIFICATE".equalsIgnoreCase(doc.getDocumentKind())) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chứng chỉ chỉ được phát hành sau khi yêu cầu duyệt cấp chứng chỉ được phê duyệt");
+        }
+        if ("TRANSCRIPT".equalsIgnoreCase(doc.getDocumentKind())) {
+            Enrollment enrollment = enrollmentRepository.findById(doc.getEnrollmentId())
+                    .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Không tìm thấy enrollment"));
+            if (enrollment.getStatus() != EnrollmentStatus.COMPLETED) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Bảng điểm chỉ được công bố sau khi xét hoàn thành học viên");
+            }
+        }
 
         if (!"DRAFT".equalsIgnoreCase(doc.getStatus()) && !"PENDING_APPROVAL".equalsIgnoreCase(doc.getStatus())) {
             throw new ErrorHandler(HttpStatus.CONFLICT,
@@ -326,6 +544,14 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
     @Override
     @Transactional
     public IssuedDocumentResponse issueDocument(IssueDocumentRequest request) {
+        Enrollment enrollment = enrollmentRepository.findById(request.getEnrollmentId())
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Không tìm thấy enrollment"));
+        Course course = courseRepository.findById(enrollment.getCourseId())
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        if ("CERTIFICATE".equals(resolveDocumentKind(request.getDocumentKind(), course))) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chứng chỉ phải được gửi duyệt và phê duyệt trước khi phát hành");
+        }
         IssuedDocumentResponse draft = createDraft(request);
         return publishDocument(draft.getId());
     }
@@ -340,29 +566,154 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
 
         String kind = resolveDocumentKind(documentKind, course);
+        CertificateType certType = resolveCertificateType(course, kind);
+        if ("CERTIFICATE".equals(kind) && !asDraft) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chứng chỉ phải được gửi duyệt và phê duyệt trước khi phát hành");
+        }
+        boolean fromApprovedGradeSnapshot = "CERTIFICATE".equals(kind)
+                && asDraft && isCourseGradeApproved(courseId);
+        Map<Long, Map<String, Object>> approvedScores = fromApprovedGradeSnapshot
+                ? loadApprovedCertificateScores(courseId) : Map.of();
+        if (!fromApprovedGradeSnapshot) {
+            requireCertificateScoreEditable(courseId, "nhập điểm chứng chỉ từ Excel");
+        }
         List<Enrollment> enrollments = enrollmentRepository.findByCourseIdAndStatus(courseId, EnrollmentStatus.COMPLETED);
 
         List<IssuedDocumentResponse> results = new ArrayList<>();
         for (Enrollment e : enrollments) {
-            if (!asDraft && "CERTIFICATE".equals(kind) && e.getCompletionResult() != CompletionResult.PASSED) {
+            if ("CERTIFICATE".equals(kind) && e.getCompletionResult() != CompletionResult.PASSED) {
                 continue;
             }
-            boolean exists = issuedDocumentRepository
+            Optional<IssuedDocument> existingOpt = issuedDocumentRepository
                     .findFirstByEnrollmentIdAndDocumentKindAndStatusInOrderByCreatedAtDesc(
-                            e.getId(), kind, ACTIVE_PIPELINE_STATUSES)
-                    .isPresent();
-            if (exists) continue;
+                            e.getId(), kind, ACTIVE_PIPELINE_STATUSES);
+            if (existingOpt.isPresent()) {
+                IssuedDocument existing = existingOpt.get();
+                if (asDraft && "DRAFT".equalsIgnoreCase(existing.getStatus())) {
+                    Student st = studentRepository.findById(existing.getStudentId()).orElse(null);
+                    results.add(toResponse(existing, certType, st, course));
+                } else if (!asDraft && "DRAFT".equalsIgnoreCase(existing.getStatus())) {
+                    results.add(publishDocument(existing.getId()));
+                }
+                continue;
+            }
 
+            // Transcript scores are recorded on the draft before completion; never publish a fabricated zero score.
+            if ("TRANSCRIPT".equals(kind) && !asDraft) continue;
+
+            IssueDocumentRequest req = new IssueDocumentRequest();
+            req.setEnrollmentId(e.getId());
+            req.setDocumentKind(kind);
+            Map<String, Object> approvedScore = null;
+            if (fromApprovedGradeSnapshot) {
+                approvedScore = approvedScores.get(e.getId());
+                if (approvedScore == null) {
+                    throw new ErrorHandler(HttpStatus.CONFLICT,
+                            "Không tìm thấy điểm đã duyệt trong bảng điểm của học viên #" + e.getId());
+                }
+                req.setScores(approvedScore);
+            }
             try {
-                IssueDocumentRequest req = new IssueDocumentRequest();
-                req.setEnrollmentId(e.getId());
-                req.setDocumentKind(kind);
-                results.add(asDraft ? createDraft(req) : issueDocument(req));
+                if (fromApprovedGradeSnapshot) {
+                    results.add(createDraftInternal(req, true));
+                } else {
+                    results.add(asDraft ? createDraft(req) : issueDocument(req));
+                }
             } catch (Exception ex) {
                 log.warn("[IssuedDocument] Bỏ qua enrollmentId={} khi xử lý hàng loạt: {}", e.getId(), ex.getMessage());
             }
         }
         return results;
+    }
+
+    private boolean isCourseGradeApproved(Long courseId) {
+        return requestRepository
+                .findLatestByTargetAndType("COURSE", courseId, RequestType.COURSE_GRADE_APPROVAL)
+                .map(request -> request.getStatus() == RequestStatus.APPROVED)
+                .orElse(false);
+    }
+
+    private Map<Long, Map<String, Object>> loadApprovedCertificateScores(Long courseId) {
+        Request approval = requestRepository
+                .findLatestByTargetAndType("COURSE", courseId, RequestType.COURSE_GRADE_APPROVAL)
+                .filter(request -> request.getStatus() == RequestStatus.APPROVED)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.CONFLICT,
+                        "Bảng điểm chứng chỉ chưa được duyệt"));
+        Map<String, Object> snapshot = approval.getResponseData() != null
+                ? approval.getResponseData() : approval.getPayload();
+        Object rawGrades = snapshot != null && snapshot.get("grades") != null
+                ? snapshot.get("grades")
+                : approval.getPayload() != null ? approval.getPayload().get("grades") : null;
+        if (!(rawGrades instanceof List<?> rows)) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Không tìm thấy danh sách điểm trong bảng điểm đã duyệt");
+        }
+
+        Map<Long, Map<String, Object>> scores = new HashMap<>();
+        for (Object rawRow : rows) {
+            if (!(rawRow instanceof Map<?, ?> row)) continue;
+            Long enrollmentId = toLongValue(row.get("enrollmentId"));
+            Object rawScore = row.get("certificateScore") != null
+                    ? row.get("certificateScore") : row.get("finalScore");
+            BigDecimal score = toBigDecimalValue(rawScore);
+            if (enrollmentId != null && score != null) {
+                Map<String, Object> detailScores = new LinkedHashMap<>();
+                if (row.get("scores") instanceof Map<?, ?> rowScores) {
+                    rowScores.forEach((key, value) -> {
+                        if (key != null && value != null) detailScores.put(String.valueOf(key), value);
+                    });
+                }
+                boolean containsTotal = List.of("certificateScore", "TOTAL", "total", "overall", "OVERALL", "final", "finalScore")
+                        .stream().anyMatch(detailScores::containsKey);
+                if (!containsTotal) detailScores.put("certificateScore", score);
+                scores.put(enrollmentId, detailScores);
+            }
+        }
+        return scores;
+    }
+
+    private Long toLongValue(Object value) {
+        if (value instanceof Number number) return number.longValue();
+        if (value instanceof String text && !text.isBlank()) {
+            try {
+                return Long.parseLong(text.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    private BigDecimal toBigDecimalValue(Object value) {
+        if (value instanceof BigDecimal decimal) return decimal;
+        if (value instanceof Number number) return new BigDecimal(number.toString());
+        if (value instanceof String text && !text.isBlank()) {
+            try {
+                return new BigDecimal(text.trim());
+            } catch (NumberFormatException ignored) {
+                return null;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void publishTranscriptForCompletedEnrollment(Long enrollmentId) {
+        Enrollment enrollment = enrollmentRepository.findById(enrollmentId).orElse(null);
+        if (enrollment == null || enrollment.getStatus() != EnrollmentStatus.COMPLETED) return;
+
+        Course course = courseRepository.findById(enrollment.getCourseId()).orElse(null);
+        if (course == null || course.getCertificateTypeId() != null) return;
+
+        IssuedDocument transcript = issuedDocumentRepository
+                .findFirstByEnrollmentIdAndDocumentKindAndStatusInOrderByCreatedAtDesc(
+                        enrollmentId, "TRANSCRIPT", List.of("DRAFT", "ISSUED"))
+                .orElse(null);
+        if (transcript == null || "ISSUED".equalsIgnoreCase(transcript.getStatus())) return;
+
+        finalizeAndRenderPdf(transcript, enrollment.getCompletedBy());
     }
 
     // ============================================================
@@ -394,8 +745,38 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
         CertificateType certType = saved.getCertificateTypeId() != null
                 ? certificateTypeRepository.findById(saved.getCertificateTypeId()).orElse(null)
                 : null;
+        notifyStudentDocumentRevoked(student, course, saved, request.getReason().trim(), actorId);
 
         return toResponse(saved, certType, student, course);
+    }
+
+    private void notifyStudentDocumentRevoked(Student student, Course course, IssuedDocument doc,
+            String reason, Long actorId) {
+        if (student == null || student.getUserId() == null) return;
+        try {
+            String kind = "CERTIFICATE".equalsIgnoreCase(doc.getDocumentKind()) ? "chứng chỉ" : "bảng điểm";
+            String courseTitle = course != null ? course.getTitle() : "khóa học #" + doc.getCourseId();
+            Map<String, Object> extra = new LinkedHashMap<>();
+            extra.put("issuedDocumentId", doc.getId());
+            extra.put("documentNo", doc.getDocumentNo());
+            extra.put("courseId", doc.getCourseId());
+            extra.put("reason", reason);
+            notificationService.sendNotification(NotificationRequest.builder()
+                    .senderAccountId(actorId)
+                    .receiverAccountIds(List.of(student.getUserId()))
+                    .notificationType("ISSUED_DOCUMENT_REVOKED")
+                    .title("Văn bằng đã được thu hồi")
+                    .content(String.format("%s %s của khóa học '%s' đã được thu hồi. Lý do: %s",
+                            kind, doc.getDocumentNo(), courseTitle, reason))
+                    .referenceType("ISSUED_DOCUMENT")
+                    .referenceId(doc.getId())
+                    .priority("HIGH")
+                    .extraData(extra)
+                    .build());
+        } catch (Exception ex) {
+            log.warn("[IssuedDocument] Không thể thông báo thu hồi văn bằng {} cho học viên: {}",
+                    doc.getId(), ex.getMessage());
+        }
     }
 
     // ============================================================
@@ -405,6 +786,10 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
     @Transactional
     public void markPendingApprovalFromRequest(Long documentId, Long enrollmentId, String documentKind) {
         IssuedDocument doc = findTargetDocumentForRequest(documentId, enrollmentId, documentKind);
+        if (!"CERTIFICATE".equalsIgnoreCase(doc.getDocumentKind())) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Bảng điểm được công bố sau khi xét hoàn thành và không cần gửi duyệt cấp chứng chỉ");
+        }
         if (!"DRAFT".equalsIgnoreCase(doc.getStatus())) {
             throw new ErrorHandler(HttpStatus.CONFLICT,
                     "Văn bằng phải ở trạng thái DRAFT mới có thể trình duyệt (hiện tại: " + doc.getStatus() + ")");
@@ -417,6 +802,13 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
     @Transactional
     public void approveAndPublishFromRequest(Long documentId, Long enrollmentId, String documentKind, Long reviewerId) {
         IssuedDocument doc = findTargetDocumentForRequest(documentId, enrollmentId, documentKind);
+        if (!"CERTIFICATE".equalsIgnoreCase(doc.getDocumentKind())) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Bảng điểm không đi qua bước duyệt cấp chứng chỉ");
+        }
+        Course course = courseRepository.findById(doc.getCourseId())
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        requireCertificateApprovalPrerequisites(doc, course);
         if (!"PENDING_APPROVAL".equalsIgnoreCase(doc.getStatus()) && !"DRAFT".equalsIgnoreCase(doc.getStatus())) {
             throw new ErrorHandler(HttpStatus.CONFLICT,
                     "Trạng thái văn bằng không hợp lệ để duyệt phát hành: " + doc.getStatus());
@@ -590,6 +982,46 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
                 .build();
     }
 
+    @Override
+    @Transactional(readOnly = true)
+    public byte[] previewPdf(Long id) {
+        IssuedDocument doc = issuedDocumentRepository.findById(id)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Văn bằng không tồn tại"));
+
+        Enrollment enrollment = enrollmentRepository.findById(doc.getEnrollmentId())
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Không tìm thấy enrollment"));
+        Course course = courseRepository.findById(doc.getCourseId())
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        Student student = studentRepository.findById(doc.getStudentId())
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Học viên không tồn tại"));
+        CertificateType certType = doc.getCertificateTypeId() != null
+                ? certificateTypeRepository.findById(doc.getCertificateTypeId()).orElse(null)
+                : null;
+
+        String mappedCefrLevel = resolveCefrLevel(certType, doc.getScores());
+        String cefrLevel = StringUtils.hasText(mappedCefrLevel) ? mappedCefrLevel : doc.getCefrLevel();
+
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime issuedAt = doc.getIssuedAt() != null ? doc.getIssuedAt() : now;
+        LocalDateTime expiresAt = doc.getExpiresAt() != null ? doc.getExpiresAt()
+                : (certType != null && certType.getValidityMonths() != null && certType.getValidityMonths() > 0
+                    ? issuedAt.plusMonths(certType.getValidityMonths())
+                    : null);
+
+        String verificationUrl = buildVerificationUrl(doc.getVerificationCode());
+        Map<String, Object> snapshotData = (doc.getSnapshotData() != null && !doc.getSnapshotData().isEmpty())
+                ? doc.getSnapshotData()
+                : buildSnapshotData(student, course, enrollment, certType, issuedAt, expiresAt);
+
+        return pdfGenerator.generatePdf(
+                doc.getDocumentKind(), doc.getDocumentNo(),
+                doc.getVerificationCode(), verificationUrl,
+                snapshotData, doc.getScores(),
+                cefrLevel, doc.getOverallResult(),
+                issuedAt, expiresAt, doc.getTemplateHtml(), doc.getTemplateCss()
+        );
+    }
+
     // ============================================================
     // CORE FINALIZE & RENDER PDF HELPER
     // ============================================================
@@ -603,6 +1035,11 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
         CertificateType certType = doc.getCertificateTypeId() != null
                 ? certificateTypeRepository.findById(doc.getCertificateTypeId()).orElse(null)
                 : null;
+
+        String mappedCefrLevel = resolveCefrLevel(certType, doc.getScores());
+        if (StringUtils.hasText(mappedCefrLevel)) {
+            doc.setCefrLevel(mappedCefrLevel);
+        }
 
         if ("CERTIFICATE".equalsIgnoreCase(doc.getDocumentKind())) {
             validateCertificateEligibility(enrollment, course, doc.getScores());
@@ -679,16 +1116,50 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
         return certType;
     }
 
+    private void requireCertificateScoreEditable(Long courseId, String action) {
+        boolean hasCertificateType = courseRepository.findById(courseId)
+                .map(course -> course.getCertificateTypeId() != null)
+                .orElse(false);
+        if (!hasCertificateType) return;
+
+        Optional<Request> latest = requestRepository.findLatestByTargetAndType(
+                "COURSE", courseId, RequestType.COURSE_GRADE_APPROVAL);
+        if (latest.isPresent()) {
+            RequestStatus status = latest.get().getStatus();
+            if (status == RequestStatus.PENDING) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Bảng điểm chứng chỉ đang chờ duyệt — hãy thu hồi yêu cầu duyệt trước khi " + action);
+            }
+            if (status == RequestStatus.APPROVED) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Bảng điểm chứng chỉ đã được duyệt — ADMIN cần mở lại bảng điểm trước khi " + action);
+            }
+        }
+    }
+
+    private void requireScoreEntryEligible(Course course, Enrollment enrollment) {
+        requireScoreEntryCourse(course);
+        if (enrollment.getStatus() != EnrollmentStatus.ACTIVE) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ nhập điểm cho học viên đang học (ACTIVE); trạng thái hiện tại: "
+                            + enrollment.getStatus());
+        }
+    }
+
+    private void requireScoreEntryCourse(Course course) {
+        if (course.getStatus() != CourseStatus.ONGOING && course.getStatus() != CourseStatus.FINISHED) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ nhập điểm khi khóa học đang diễn ra (ONGOING) hoặc đã kết thúc (FINISHED)");
+        }
+    }
+
     private Map<String, Object> buildScores(Map<String, Object> customScores, Enrollment enrollment) {
         Map<String, Object> result = new LinkedHashMap<>();
-        if (enrollment.getFinalScore() != null) {
-            result.put("finalScore", enrollment.getFinalScore());
-        }
         if (customScores != null && !customScores.isEmpty()) {
             result.putAll(customScores);
         }
         if (result.isEmpty()) {
-            result.put("finalScore", 0);
+            result.put("certificateScore", 0);
         }
         return result;
     }
@@ -731,14 +1202,14 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
 
     private double extractMainScore(Map<String, Object> scores, Enrollment enrollment) {
         if (scores != null) {
-            for (String key : List.of("TOTAL", "total", "finalScore")) {
+            for (String key : List.of("certificateScore", "TOTAL", "total", "overall", "OVERALL", "final", "finalScore")) {
                 Object val = scores.get(key);
                 if (val instanceof Number num) {
                     return num.doubleValue();
                 }
             }
         }
-        return enrollment.getFinalScore() != null ? enrollment.getFinalScore().doubleValue() : 0.0;
+        return 0.0;
     }
 
     private String resolveCefrLevel(CertificateType certType, Map<String, Object> scores) {
@@ -747,25 +1218,33 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
         }
         double total = 0.0;
         if (scores != null) {
-            for (String key : List.of("TOTAL", "total", "finalScore")) {
-                Object val = scores.get(key);
-                if (val instanceof Number num) {
-                    total = num.doubleValue();
+            CertificateScoreRuleHelper.ScoreRule scoreRule = CertificateScoreRuleHelper.getRule(certType.getCode());
+            String configuredTotalKey = scoreRule != null ? scoreRule.totalKey() : null;
+            BigDecimal configuredTotal = configuredTotalKey != null
+                    ? toBigDecimalValue(scores.get(configuredTotalKey)) : null;
+            if (configuredTotal != null) {
+                total = configuredTotal.doubleValue();
+            } else for (String key : List.of("certificateScore", "TOTAL", "total", "overall", "OVERALL", "final", "finalScore")) {
+                BigDecimal val = toBigDecimalValue(scores.get(key));
+                if (val != null) {
+                    total = val.doubleValue();
                     break;
                 }
             }
         }
 
-        // cefrMapping: [{min, max, cefr}, ...] — tìm range chứa total
+        // cefrMapping is configured on CertificateType: [{min, max, cefr}, ...].
         for (Map<String, Object> rule : certType.getCefrMapping()) {
             if (rule == null) continue;
-            Object cefrObj = rule.get("cefr");
+            Object cefrObj = rule.getOrDefault("cefr", rule.getOrDefault("cefrLevel", rule.get("level")));
             if (cefrObj == null) continue;
 
-            Object minObj = rule.get("min");
-            Object maxObj = rule.get("max");
-            double min = (minObj instanceof Number n) ? n.doubleValue() : 0.0;
-            double max = (maxObj instanceof Number n) ? n.doubleValue() : Double.MAX_VALUE;
+            Object minObj = rule.getOrDefault("min", rule.getOrDefault("minScore", rule.get("from")));
+            Object maxObj = rule.getOrDefault("max", rule.getOrDefault("maxScore", rule.get("to")));
+            BigDecimal minValue = toBigDecimalValue(minObj);
+            BigDecimal maxValue = toBigDecimalValue(maxObj);
+            double min = minValue != null ? minValue.doubleValue() : 0.0;
+            double max = maxValue != null ? maxValue.doubleValue() : Double.MAX_VALUE;
 
             if (total >= min && total <= max) {
                 return String.valueOf(cefrObj).trim().toUpperCase(Locale.ROOT);
@@ -785,6 +1264,7 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
         snap.put("courseId", course.getId());
         snap.put("courseCode", course.getCode());
         snap.put("courseTitle", course.getTitle());
+        snap.put("courseType", course.getCourseType() != null ? course.getCourseType().name() : "OFFLINE");
         snap.put("enrollmentId", enrollment.getId());
         snap.put("completedAt", enrollment.getCompletedAt() != null ? enrollment.getCompletedAt().toString() : null);
         if (certType != null) {
@@ -945,6 +1425,8 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
     public byte[] generateCourseScoreTemplate(Long courseId) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        requireScoreEntryCourse(course);
+        requireCertificateScoreEditable(courseId, "nhập điểm chứng chỉ từ Excel");
 
         CertificateType certType = course.getCertificateTypeId() != null
                 ? certificateTypeRepository.findById(course.getCertificateTypeId()).orElse(null)
@@ -954,7 +1436,7 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
 
         List<Enrollment> enrollments = enrollmentRepository.findByCourseIdOrderByEnrolledAtAscIdAsc(courseId)
                 .stream()
-                .filter(e -> e.getStatus() == EnrollmentStatus.ACTIVE || e.getStatus() == EnrollmentStatus.COMPLETED)
+                .filter(e -> e.getStatus() == EnrollmentStatus.ACTIVE)
                 .toList();
 
         // Map sẵn bản nháp / văn bằng hiện có theo enrollmentId
@@ -978,7 +1460,7 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
             if (rule != null) {
                 rule.columns().forEach(c -> headers.add(c.key()));
             } else {
-                headers.add("finalScore");
+                headers.add("certificateScore");
             }
             headers.add("cefrLevel");
             headers.add("overallResult");
@@ -1014,17 +1496,15 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
                         Object val = savedScores.get(colRule.key());
                         if (val instanceof Number num) {
                             row.createCell(colCursor).setCellValue(num.doubleValue());
-                        } else if ("final".equals(colRule.key()) && enr.getFinalScore() != null) {
-                            row.createCell(colCursor).setCellValue(enr.getFinalScore().doubleValue());
                         }
                         colCursor++;
                     }
                 } else {
-                    Object val = savedScores.get("finalScore");
+                    Object val = savedScores.get("certificateScore") != null
+                            ? savedScores.get("certificateScore")
+                            : savedScores.get("finalScore");
                     if (val instanceof Number num) {
                         row.createCell(colCursor).setCellValue(num.doubleValue());
-                    } else if (enr.getFinalScore() != null) {
-                        row.createCell(colCursor).setCellValue(enr.getFinalScore().doubleValue());
                     }
                     colCursor++;
                 }
@@ -1103,6 +1583,8 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
 
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        requireScoreEntryCourse(course);
+        requireCertificateScoreEditable(courseId, "nhập điểm chứng chỉ từ Excel");
 
         String kind = resolveDocumentKind(null, course);
         CertificateType certType = resolveCertificateType(course, kind);
@@ -1126,6 +1608,8 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
                 existingDocMap.putIfAbsent(doc.getEnrollmentId(), doc);
             }
         }
+        // Văn bằng mới nhất đã REVOKED thì coi enrollment chưa có bản hiện hành; cho phép tạo bản nháp thay thế.
+        existingDocMap.entrySet().removeIf(entry -> "REVOKED".equalsIgnoreCase(entry.getValue().getStatus()));
 
         Long actorId = SecurityUtils.getCurrentAccountId();
         DataFormatter formatter = new DataFormatter();
@@ -1184,9 +1668,10 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
                             "Ghi danh #" + enrollmentId + " không thuộc khóa học này"));
                     continue;
                 }
-                if (enrollment.getStatus() != EnrollmentStatus.ACTIVE && enrollment.getStatus() != EnrollmentStatus.COMPLETED) {
+                if (enrollment.getStatus() != EnrollmentStatus.ACTIVE) {
                     errors.add(new ScoreImportResult.RowError(excelRow, enrollmentId, studentNameCell,
-                            "Học viên đang ở trạng thái " + enrollment.getStatus() + ", không thể nhập điểm"));
+                            "Chỉ nhập điểm cho học viên đang học (ACTIVE); trạng thái hiện tại: "
+                                    + enrollment.getStatus()));
                     continue;
                 }
 
@@ -1276,9 +1761,9 @@ public class IssuedDocumentServiceImpl implements IssuedDocumentService {
                 }
 
                 Map<String, Object> finalScores = buildScores(parsedScores, enrollment);
-                String resolvedCefr = !cefrRaw.isEmpty()
-                        ? cefrRaw
-                        : resolveCefrLevel(certType, finalScores);
+                String mappedCefr = resolveCefrLevel(certType, finalScores);
+                String resolvedCefr = StringUtils.hasText(mappedCefr)
+                        ? mappedCefr : !cefrRaw.isEmpty() ? cefrRaw : null;
                 String resolvedResult = !resultRaw.isEmpty()
                         ? resultRaw
                         : resolveOverallResult(enrollment, course, finalScores);

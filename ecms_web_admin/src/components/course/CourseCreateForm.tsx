@@ -146,6 +146,10 @@ const CourseCreateForm = ({ mode }: Props) => {
           values.courseType === 'OFFLINE'
             ? values.totalSessionsExpected
             : undefined,
+        maxAbsencePercent:
+          values.courseType === 'OFFLINE'
+            ? values.maxAbsencePercent
+            : undefined,
         learningMode:
           values.courseType === 'ONLINE' ? values.learningMode : undefined,
       };
@@ -412,6 +416,22 @@ const CourseCreateForm = ({ mode }: Props) => {
                     <InputNumber
                       min={0}
                       placeholder="VD: 24"
+                      className="!w-full !h-9 !rounded-lg flex items-center"
+                    />
+                  </Form.Item>
+
+                  <Form.Item
+                    name="maxAbsencePercent"
+                    label="Tỉ lệ vắng tối đa (%)"
+                    tooltip="Ngưỡng phần trăm buổi vắng tối đa để học viên đủ điều kiện xét đạt (0–100%)"
+                    className="!mb-3.5"
+                  >
+                    <InputNumber
+                      min={0}
+                      max={100}
+                      step={5}
+                      placeholder="VD: 20"
+                      addonAfter="%"
                       className="!w-full !h-9 !rounded-lg flex items-center"
                     />
                   </Form.Item>
