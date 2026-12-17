@@ -4,6 +4,9 @@ import com.ecms_web_application.OC01.dto.request.LeadCreateRequest;
 import com.ecms_web_application.OC01.dto.request.LeadInteractionCreateRequest;
 import com.ecms_web_application.OC01.dto.response.LeadAIInsightsResponse;
 import com.ecms_web_application.OC01.dto.response.LeadResponse;
+import com.ecms_web_application.OC01.entity.course.Course;
+import com.ecms_web_application.OC01.entity.enums.CourseStatus;
+import com.ecms_web_application.OC01.repository.CourseRepository;
 import com.ecms_web_application.OC01.service.LeadService;
 import org.springframework.ai.tool.annotation.Tool;
 import org.springframework.ai.tool.annotation.ToolParam;
@@ -29,10 +32,12 @@ public class LeadTools {
 
     private final LeadService leadService;
     private final LeadAIService leadAIService;
+    private final CourseRepository courseRepository;
 
-    public LeadTools(LeadService leadService, LeadAIService leadAIService) {
+    public LeadTools(LeadService leadService, LeadAIService leadAIService, CourseRepository courseRepository) {
         this.leadService = leadService;
         this.leadAIService = leadAIService;
+        this.courseRepository = courseRepository;
     }
 
     @Tool(description = "Tạo một khách hàng tiềm năng (Lead) mới trong hệ thống.")
@@ -40,14 +45,16 @@ public class LeadTools {
             @ToolParam(description = "Họ và tên đầy đủ của khách hàng") String fullName,
             @ToolParam(description = "Số điện thoại liên hệ (10-15 số)") String phone,
             @Nullable @ToolParam(description = "Địa chỉ email của khách hàng (có thể để trống)") String email,
-            @Nullable @ToolParam(description = "ID của khóa học mà khách hàng quan tâm (có thể để trống)") Long courseId) {
+            @Nullable @ToolParam(description = "ID số dương của khóa học nếu biết chính xác (để null nếu chỉ biết tên khóa học)") Long courseId,
+            @Nullable @ToolParam(description = "Tên khóa học khách hàng quan tâm (vd: tiếng anh giao tiếp, IELTS, TOEIC...)") String courseName) {
 
         try {
+            Long resolvedCourseId = resolveCourseId(courseId, courseName);
             LeadCreateRequest request = new LeadCreateRequest();
             request.setFullName(fullName);
             request.setPhone(phone);
             request.setEmail(email != null && !email.isBlank() ? email : ("lead_" + phone.replaceAll("[^0-9]", "") + "@ecms.local"));
-            request.setCourseId(courseId != null ? courseId : 1L);
+            request.setCourseId(resolvedCourseId);
             request.setSourceName("AI Agent");
             request.setChannelType("CHATBOT");
 
@@ -192,6 +199,42 @@ public class LeadTools {
         }
         var page = leadService.search(trimmed, null, null, null, null, null, null, null, PageRequest.of(0, 1));
         return page.isEmpty() ? null : page.getContent().get(0).getId();
+    }
+
+    private Long resolveCourseId(Long courseId, String courseName) {
+        if (courseId != null && courseId > 0 && courseRepository.existsById(courseId)) {
+            return courseId;
+        }
+        if (courseName != null && !courseName.isBlank()) {
+            String kw = courseName.trim().toLowerCase(Locale.ROOT);
+            List<Course> published = courseRepository.findByStatus(CourseStatus.PUBLISHED);
+            for (Course c : published) {
+                if ((c.getTitle() != null && c.getTitle().toLowerCase(Locale.ROOT).contains(kw))
+                        || (c.getCode() != null && c.getCode().toLowerCase(Locale.ROOT).contains(kw))) {
+                    return c.getId();
+                }
+            }
+            for (Course c : courseRepository.findAll()) {
+                if (c.getDeletedAt() == null
+                        && ((c.getTitle() != null && c.getTitle().toLowerCase(Locale.ROOT).contains(kw))
+                        || (c.getCode() != null && c.getCode().toLowerCase(Locale.ROOT).contains(kw)))) {
+                    return c.getId();
+                }
+            }
+        }
+        return resolveDefaultCourseId();
+    }
+
+    private Long resolveDefaultCourseId() {
+        List<Course> published = courseRepository.findByStatus(CourseStatus.PUBLISHED);
+        if (!published.isEmpty()) {
+            return published.get(0).getId();
+        }
+        var any = courseRepository.findAll(PageRequest.of(0, 1));
+        if (!any.isEmpty()) {
+            return any.getContent().get(0).getId();
+        }
+        throw new IllegalStateException("Chưa có khóa học nào trong hệ thống để gắn cho Lead.");
     }
 
     private LocalDateTime parseDateTime(String input) {
