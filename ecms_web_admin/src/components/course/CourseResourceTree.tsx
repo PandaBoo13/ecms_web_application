@@ -9,7 +9,7 @@ import {
   Button,
   Popconfirm,
   Tooltip,
-  Dropdown, // 🆕 Thêm Dropdown
+  Dropdown,
 } from 'antd';
 import type { DataNode, TreeProps } from 'antd/es/tree';
 import {
@@ -26,8 +26,8 @@ import {
   PlusOutlined,
   RightOutlined,
   InboxOutlined,
-  DownOutlined, // 🆕 Thêm icon
-  CheckOutlined, // 🆕 Thêm icon
+  DownOutlined,
+  CheckOutlined,
 } from '@ant-design/icons';
 import toast from 'react-hot-toast';
 import InlineEdit from '@/components/common/InlineEdit';
@@ -40,7 +40,6 @@ export interface ResourceReorderUpdate {
   orderIndex: number;
 }
 
-// 🆕 Định nghĩa trạng thái
 const STATUS_META: Record<string, { label: string; color: string }> = {
   PUBLISHED: { label: 'Công khai', color: 'success' },
   DRAFT: { label: 'Bản nháp', color: 'default' },
@@ -66,7 +65,7 @@ interface Props {
   onAddChapter?: () => void;
   onAddHeaderLesson?: () => void;
   onAddLesson?: (chapter: CourseResourceResponse) => void;
-  onUpdateStatus?: (item: CourseResourceResponse, status: string) => void; // 🆕 Thêm prop xử lý trạng thái
+  onUpdateStatus?: (item: CourseResourceResponse, status: string) => void;
 }
 
 const CourseResourceTree = ({
@@ -87,7 +86,7 @@ const CourseResourceTree = ({
   onAddChapter,
   onAddHeaderLesson,
   onAddLesson,
-  onUpdateStatus, // 🆕 Nhận prop
+  onUpdateStatus,
 }: Props) => {
   const structureResources = useMemo(
     () =>
@@ -178,17 +177,16 @@ const CourseResourceTree = ({
       const isDropTarget = isLesson && dragOverLessonId === r.id;
       const lessonCount = lessonCountByChapter.get(r.id) || 0;
       const materialCount = materialCountByLesson.get(r.id) || 0;
-      
-      // 🆕 Lấy trạng thái hiện tại
+
       const statusMeta = STATUS_META[r.status] || STATUS_META.DRAFT;
 
       const rowStyleClass = isChapter
-        ? 'bg-slate-100/80 border-slate-200/90 px-2.5 py-2 my-1 hover:border-blue-300'
+        ? 'bg-slate-100/80 border-slate-200/90 px-2 py-2 my-1 hover:border-blue-300'
         : isDropTarget
-          ? 'bg-blue-50 border-blue-500 ring-2 ring-dashed ring-blue-400 px-2.5 py-2 my-1'
+          ? 'bg-blue-50 border-blue-500 ring-2 ring-dashed ring-blue-400 px-2 py-2 my-1'
           : isSelected
-            ? 'bg-blue-50/90 border-blue-500 px-2.5 py-2 my-1 shadow-[0_0_0_2px_rgba(59,130,246,0.1)] cursor-pointer'
-            : 'bg-white border-slate-200/80 px-2.5 py-2 my-1 hover:border-blue-300 hover:bg-slate-50/80 cursor-pointer';
+            ? 'bg-blue-50/90 border-blue-500 px-2 py-2 my-1 shadow-[0_0_0_2px_rgba(37,99,235,0.12)] cursor-pointer'
+            : 'bg-white border-slate-200/80 px-2 py-2 my-1 hover:border-blue-300 hover:bg-slate-50/80 cursor-pointer';
 
       map.set(r.id, {
         key: r.id,
@@ -233,14 +231,14 @@ const CourseResourceTree = ({
                 onDropResourceToLesson?.(Number(rawId), r.id);
               }
             }}
-            className={`resource-tree-row group flex items-center justify-between gap-2 rounded-lg border transition-all ${rowStyleClass}`}
+            className={`resource-tree-row group flex items-center justify-between gap-2 w-full min-w-0 rounded-lg border transition-all ${rowStyleClass}`}
           >
-            {/* Cụm trái */}
-            <div className="flex items-center gap-2 min-w-0 flex-1">
+            {/* Cụm trái: Icon + Tên (mặc định tối đa 2 dòng, hover hiện đầy đủ) */}
+            <div className="flex items-start gap-1.5 min-w-0 flex-1">
               {draggable && (
                 <span
                   onClick={(e) => e.stopPropagation()}
-                  className="cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500 flex items-center shrink-0"
+                  className="mt-1 cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500 flex items-center shrink-0"
                 >
                   <HolderOutlined style={{ fontSize: 13 }} />
                 </span>
@@ -275,15 +273,16 @@ const CourseResourceTree = ({
               </span>
 
               <div
+                title={r.title}
                 onClick={(e) => {
                   if (editable && onSaveTitle) e.stopPropagation();
                 }}
-                className={`min-w-0 flex-1 ${
+                className={`resource-title-clamp min-w-0 flex-1 w-full leading-snug ${
                   isChapter
-                    ? 'font-semibold text-[13.5px] text-slate-800'
+                    ? 'font-semibold text-[13px] text-slate-800'
                     : isSelected || isDropTarget
-                      ? 'font-semibold text-[13.5px] text-blue-700'
-                      : 'font-medium text-[13.5px] text-slate-700'
+                      ? 'font-semibold text-[13px] text-blue-700'
+                      : 'font-medium text-[13px] text-slate-700'
                 }`}
               >
                 {editable && onSaveTitle ? (
@@ -292,22 +291,27 @@ const CourseResourceTree = ({
                     onSave={(val) => onSaveTitle(r.id, val)}
                   />
                 ) : (
-                  <span className="truncate block">{r.title}</span>
+                  <span>{r.title}</span>
                 )}
               </div>
+            </div>
 
-              {/* 🆕 DROPDOWN TRẠNG THÁI (Luôn hiển thị, không bị ảnh hưởng bởi editable) */}
+            {/* Cụm phải: Trạng thái + Số lượng + Nút thao tác */}
+            <div
+              className="flex items-center gap-1 shrink-0"
+              onClick={(e) => e.stopPropagation()}
+            >
               {onUpdateStatus && (
                 <Dropdown
                   trigger={['click']}
                   menu={{
                     items: Object.entries(STATUS_META).map(([key, val]) => ({
-                      key: key,
+                      key,
                       label: val.label,
                       icon: r.status === key ? <CheckOutlined /> : <span className="w-3" />,
                     })),
                     onClick: ({ key, domEvent }) => {
-                      domEvent.stopPropagation(); // Ngăn sự kiện click lan ra ngoài
+                      domEvent.stopPropagation();
                       onUpdateStatus(r, key);
                     },
                   }}
@@ -324,14 +328,14 @@ const CourseResourceTree = ({
               )}
 
               {isChapter && (
-                <span className="text-[11px] font-medium tabular-nums text-slate-500 bg-slate-200/80 px-2 py-0.5 rounded-full shrink-0">
+                <span className="text-[11px] font-medium tabular-nums text-slate-500 bg-slate-200/80 px-1.5 py-0.5 rounded-full shrink-0">
                   {lessonCount} bài
                 </span>
               )}
 
               {isLesson && (
                 <span
-                  className={`text-[11px] font-semibold tabular-nums px-2 py-0.5 rounded-full shrink-0 ${
+                  className={`text-[11px] font-semibold tabular-nums px-1.5 py-0.5 rounded-full shrink-0 ${
                     isSelected || isDropTarget
                       ? 'bg-blue-600 text-white'
                       : materialCount > 0
@@ -342,20 +346,14 @@ const CourseResourceTree = ({
                   {materialCount}
                 </span>
               )}
-            </div>
 
-            {/* Cụm phải: Thao tác */}
-            <div
-              className="flex items-center gap-1 shrink-0"
-              onClick={(e) => e.stopPropagation()}
-            >
               {editable && isChapter && onAddLesson && (
                 <Button
                   size="small"
                   type="dashed"
                   icon={<PlusOutlined />}
                   onClick={() => onAddLesson(r)}
-                  className="!text-[11.5px] !px-2 !text-blue-600 !border-blue-300 hover:!bg-blue-50"
+                  className="!text-[11px] !px-1.5 !h-6 !text-blue-600 !border-blue-300 hover:!bg-blue-50"
                 >
                   Bài học
                 </Button>
@@ -370,7 +368,7 @@ const CourseResourceTree = ({
                         size="small"
                         icon={<EditOutlined />}
                         onClick={() => onEdit(r)}
-                        className="!text-slate-500 hover:!text-blue-600"
+                        className="!text-slate-500 hover:!text-blue-600 !w-6 !h-6"
                       />
                     </Tooltip>
                   )}
@@ -396,6 +394,7 @@ const CourseResourceTree = ({
                           size="small"
                           danger
                           icon={<DeleteOutlined />}
+                          className="!w-6 !h-6"
                         />
                       </Tooltip>
                     </Popconfirm>
@@ -444,7 +443,7 @@ const CourseResourceTree = ({
     onEdit,
     onDelete,
     onSaveTitle,
-    onUpdateStatus, // 🆕 Thêm dependency
+    onUpdateStatus,
   ]);
 
   const handleDrop: NonNullable<TreeProps['onDrop']> = async (info) => {
@@ -560,7 +559,7 @@ const CourseResourceTree = ({
           display: inline-flex !important;
           align-items: center;
           justify-content: center;
-          width: 22px !important;
+          width: 20px !important;
           height: 34px !important;
           color: #64748b;
           border-radius: 6px;
@@ -571,8 +570,9 @@ const CourseResourceTree = ({
           color: #0f172a;
         }
         .course-curriculum-tree .ant-tree-node-content-wrapper {
-          flex: 1 !important;
+          flex: 1 1 0% !important;
           min-width: 0 !important;
+          width: 0 !important;
           padding: 0 !important;
           background: transparent !important;
         }
@@ -580,7 +580,25 @@ const CourseResourceTree = ({
           background: transparent !important;
         }
         .course-curriculum-tree .ant-tree-indent-unit {
-          width: 20px !important;
+          width: 18px !important;
+        }
+        .course-curriculum-tree .resource-title-clamp,
+        .course-curriculum-tree .resource-title-clamp > * {
+          display: -webkit-box !important;
+          -webkit-line-clamp: 2 !important;
+          -webkit-box-orient: vertical !important;
+          overflow: hidden !important;
+          word-break: break-word !important;
+          max-width: 100% !important;
+        }
+        .course-curriculum-tree .resource-tree-row:hover .resource-title-clamp,
+        .course-curriculum-tree .resource-tree-row:hover .resource-title-clamp > *,
+        .course-curriculum-tree .resource-tree-row:focus-within .resource-title-clamp,
+        .course-curriculum-tree .resource-tree-row:focus-within .resource-title-clamp > * {
+          display: block !important;
+          -webkit-line-clamp: unset !important;
+          -webkit-box-orient: unset !important;
+          overflow: visible !important;
         }
         .course-curriculum-tree .resource-row-actions {
           opacity: 0;
@@ -603,16 +621,16 @@ const CourseResourceTree = ({
           onClick={() => onSelectCoursePool?.()}
           className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-2 cursor-pointer transition-all ${
             isCoursePoolSelected
-              ? 'bg-indigo-50/90 border-indigo-500 shadow-[0_0_0_2px_rgba(99,102,241,0.1)]'
-              : 'bg-slate-50/70 border-slate-200/90 hover:border-indigo-300 hover:bg-indigo-50/30'
+              ? 'bg-blue-50/90 border-blue-500 shadow-[0_0_0_2px_rgba(37,99,235,0.12)]'
+              : 'bg-slate-50/70 border-slate-200/90 hover:border-blue-300 hover:bg-blue-50/30'
           }`}
         >
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`w-6 h-6 rounded-md flex items-center justify-center shrink-0 text-[13px] transition-colors ${
                 isCoursePoolSelected
-                  ? 'bg-indigo-600 text-white'
-                  : 'bg-indigo-100 text-indigo-600'
+                  ? 'bg-blue-600 text-white'
+                  : 'bg-blue-100 text-blue-600'
               }`}
             >
               <InboxOutlined />
@@ -620,7 +638,7 @@ const CourseResourceTree = ({
             <span
               className={`text-[13.5px] truncate ${
                 isCoursePoolSelected
-                  ? 'font-semibold text-indigo-700'
+                  ? 'font-semibold text-blue-700'
                   : 'font-medium text-slate-700'
               }`}
             >
@@ -637,7 +655,7 @@ const CourseResourceTree = ({
             <span
               className={`text-[11px] font-semibold tabular-nums px-2 py-0.5 rounded-full ${
                 isCoursePoolSelected
-                  ? 'bg-indigo-600 text-white'
+                  ? 'bg-blue-600 text-white'
                   : 'bg-slate-200/80 text-slate-600'
               }`}
             >
@@ -646,7 +664,7 @@ const CourseResourceTree = ({
             <RightOutlined
               className={`text-[11px] transition-transform ${
                 isCoursePoolSelected
-                  ? 'text-indigo-600 translate-x-0.5'
+                  ? 'text-blue-600 translate-x-0.5'
                   : 'text-slate-300'
               }`}
             />

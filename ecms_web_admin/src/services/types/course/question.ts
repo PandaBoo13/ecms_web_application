@@ -51,3 +51,15 @@ export interface QuestionImportResult {
   failedCount: number;
   errors: QuestionImportRowError[];
 }
+
+export interface QuestionLecturerSearchParams {
+  accountId: number;
+  courseId?: number | null;
+  lessonId?: number;
+  questionType?: string;
+  status?: string;
+  hashtag?: string;
+  search?: string;
+  page?: number;
+  size?: number;
+}

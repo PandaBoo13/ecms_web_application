@@ -58,6 +58,7 @@ const QuestionFormModal = ({
   const questionType = (Form.useWatch('questionType', form) || 'SINGLE_CHOICE') as QuestionType;
   const options = (Form.useWatch('options', form) || []) as string[];
   const correctAnswer = (Form.useWatch('correctAnswer', form) || []) as string[];
+  const trueFalseValue = Form.useWatch('trueFalse', form) ?? 'true';
 
   const lessonSelectOptions = useMemo(() => {
     const chapterMap = new Map(
@@ -279,7 +280,7 @@ const QuestionFormModal = ({
       }}
       footer={
         isExcelMode ? (
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <Button
               icon={<DownloadOutlined />}
               loading={downloadingTpl}
@@ -463,6 +464,12 @@ const QuestionFormModal = ({
                   if (val === 'SINGLE_CHOICE' && correctAnswer.length > 1) {
                     form.setFieldValue('correctAnswer', [correctAnswer[0]]);
                   }
+                  if (
+                    (val === 'SINGLE_CHOICE' || val === 'MULTIPLE_CHOICE') &&
+                    (!options || options.length === 0)
+                  ) {
+                    form.setFieldValue('options', ['', '', '', '']);
+                  }
                 }}
               />
             </Form.Item>
@@ -555,7 +562,7 @@ const QuestionFormModal = ({
                             className={`flex items-center gap-2.5 rounded-lg border px-3 py-1.5 transition-all ${
                               isCorrect
                                 ? 'border-emerald-300 bg-emerald-50/60'
-                                : 'border-slate-200 bg-slate-50/40 hover:border-slate-300'
+                                : 'border-slate-200 bg-slate-50/40 hover:border-blue-300'
                             }`}
                           >
                             {questionType === 'SINGLE_CHOICE' ? (
@@ -627,7 +634,7 @@ const QuestionFormModal = ({
                         size="small"
                         icon={<PlusOutlined />}
                         onClick={() => add('')}
-                        className="mt-1 !text-slate-600"
+                        className="mt-1 !text-slate-600 hover:!text-blue-600 hover:!border-blue-300"
                       >
                         Thêm lựa chọn
                       </Button>
@@ -647,11 +654,23 @@ const QuestionFormModal = ({
               >
                 <Radio.Group className="w-full">
                   <div className="grid grid-cols-2 gap-3">
-                    <label className="flex items-center gap-2.5 rounded-lg border border-slate-200 px-3.5 py-2.5 cursor-pointer hover:border-blue-300">
+                    <label
+                      className={`flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 cursor-pointer transition-all ${
+                        trueFalseValue === 'true'
+                          ? 'border-blue-500 bg-blue-50/60'
+                          : 'border-slate-200 hover:border-blue-300'
+                      }`}
+                    >
                       <Radio value="true" />
                       <span className="font-medium text-slate-700 text-[13px]">Đúng (True)</span>
                     </label>
-                    <label className="flex items-center gap-2.5 rounded-lg border border-slate-200 px-3.5 py-2.5 cursor-pointer hover:border-blue-300">
+                    <label
+                      className={`flex items-center gap-2.5 rounded-lg border px-3.5 py-2.5 cursor-pointer transition-all ${
+                        trueFalseValue === 'false'
+                          ? 'border-blue-500 bg-blue-50/60'
+                          : 'border-slate-200 hover:border-blue-300'
+                      }`}
+                    >
                       <Radio value="false" />
                       <span className="font-medium text-slate-700 text-[13px]">Sai (False)</span>
                     </label>
