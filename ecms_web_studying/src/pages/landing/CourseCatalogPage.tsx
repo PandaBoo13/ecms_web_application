@@ -329,12 +329,6 @@ export default function CourseCatalogPage() {
         const end = timeShort(course.sessionEndTime);
         items.push({ icon: <ClockCircleOutlined />, text: end ? `${start} – ${end}` : start });
       }
-      if (course.maxStudents) {
-        items.push({
-          icon: <TeamOutlined />,
-          text: `${course.currentStudents}/${course.maxStudents} ${t('catalog.learnersShort', 'học viên')}`,
-        });
-      }
     } else {
       items.push({ icon: <GlobalOutlined />, text: t('catalog.onlineFormatShort', 'Học trực tuyến') });
       items.push({
@@ -345,7 +339,18 @@ export default function CourseCatalogPage() {
       });
     }
 
-    return items.slice(0, 4);
+    const baseItems = items.slice(0, 4);
+    if (typeof course.maxStudents === 'number' && course.maxStudents > 0) {
+      const remainingSeats = Math.max(0, course.maxStudents - (course.currentStudents ?? 0));
+      baseItems.push({
+        icon: <TeamOutlined />,
+        text: remainingSeats > 0
+          ? t('catalog.remainingSeats', 'Còn {count} chỗ').replace('{count}', String(remainingSeats))
+          : t('catalog.fullSeats', 'Hết chỗ'),
+      });
+    }
+
+    return baseItems;
   };
 
   const renderCard = (course: CourseResponse) => {

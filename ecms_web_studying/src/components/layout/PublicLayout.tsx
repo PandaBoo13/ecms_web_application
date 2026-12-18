@@ -570,9 +570,28 @@ h3.class-pass-title {
 .class-pass-foot {
   display: flex;
   flex-direction: column;
-  gap: 16px;
+  gap: 10px;
   margin-top: auto;
-  padding-top: 20px;
+  padding-top: 18px;
+}
+
+.class-pass-seats {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 4px 10px;
+  border-radius: 999px;
+  background: #eff6ff;
+  color: #1e40af;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 1.3;
+}
+
+.class-pass-seats.is-full {
+  background: #fef2f2;
+  color: #b91c1c;
 }
 
 .class-pass-price {
