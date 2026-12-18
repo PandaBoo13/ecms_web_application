@@ -338,15 +338,6 @@ public class LeadServiceImpl implements LeadService {
             return existing.getId();
         }
 
-        // 2. Chặn gửi liên tục trong vòng 24 giờ cho cùng SĐT hoặc Email
-        LocalDateTime cutoff24h = LocalDateTime.now().minusHours(24);
-        boolean recentByPhone = !phone.isEmpty() && leadRepository.existsByPhoneAndCreatedAtAfter(phone, cutoff24h);
-        boolean recentByEmail = !email.isEmpty() && leadRepository.existsByEmailIgnoreCaseAndCreatedAtAfter(email, cutoff24h);
-        if (recentByPhone || recentByEmail) {
-            throw new ErrorHandler(HttpStatus.TOO_MANY_REQUESTS,
-                    "Bạn vừa gửi yêu cầu tư vấn trong vòng 24 giờ qua. Bộ phận tư vấn đang xử lý và sẽ liên hệ với bạn sớm nhất!");
-        }
-
         Lead lead = new Lead();
         lead.setFullName(fullName);
         lead.setRegistrationCount(1);
