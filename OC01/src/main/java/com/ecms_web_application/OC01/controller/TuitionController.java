@@ -114,6 +114,26 @@ public class TuitionController {
                 "Lấy lịch sử đối soát thanh toán thành công"));
     }
 
+    /** Hóa đơn đã thu tiền nhưng chưa hoàn tất ghi danh; chỉ Admin/Kế toán được đối soát. */
+    @GetMapping("/enrollment-reconciliation")
+    public ResponseEntity<RequestResponse> enrollmentReconciliation(
+            @RequestParam(required = false) CourseType courseType,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+        Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(1, Math.min(size, 100)),
+                Sort.by(Sort.Direction.DESC, "paidAt").and(Sort.by(Sort.Direction.DESC, "id")));
+        return ResponseEntity.ok(new RequestResponse(
+                tuitionService.getPaidInvoicesWithoutEnrollment(courseType, search, pageable),
+                "Lấy danh sách hóa đơn đã thanh toán chưa ghi danh thành công"));
+    }
+
+    @PostMapping("/{invoiceId}/enrollment-reconciliation")
+    public ResponseEntity<RequestResponse> retryPaidInvoiceEnrollment(@PathVariable Long invoiceId) {
+        return ResponseEntity.ok(new RequestResponse(tuitionService.retryEnrollmentForPaidInvoice(invoiceId),
+                "Đã đối soát và xử lý ghi danh từ hóa đơn thành công"));
+    }
+
     @GetMapping("/{invoiceId}")
     public ResponseEntity<RequestResponse> getById(@PathVariable Long invoiceId) {
         return ResponseEntity.ok(new RequestResponse(tuitionService.getById(invoiceId),

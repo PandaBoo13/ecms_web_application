@@ -1,6 +1,7 @@
 package com.ecms_web_application.OC01.config;
 
 import io.jsonwebtoken.Claims;
+import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.Jwts;
 import io.jsonwebtoken.security.Keys;
 import lombok.extern.slf4j.Slf4j;
@@ -94,6 +95,16 @@ public class JwtService {
                 .compact();
     }
 
+    /** Checkout token without an artificial expiry; payment eligibility is checked against the live invoice/course. */
+    public String generateNonExpiringLinkToken(Map<String, Object> claims, String subject) {
+        return Jwts.builder()
+                .claims(claims)
+                .subject(subject)
+                .issuedAt(new Date(System.currentTimeMillis()))
+                .signWith(getSignKey())
+                .compact();
+    }
+
     // ============================================================
     // EXTRACT
     // ============================================================
@@ -107,6 +118,20 @@ public class JwtService {
 
     public Claims extractAllClaimsFromToken(String token) {
         return extractAllClaims(token);
+    }
+
+    /**
+     * Payment links for checkout invoices may remain usable while the course is open.
+     * This still verifies the JWT signature; it only returns claims from a correctly
+     * signed token whose exp has passed. The payment-link service decides whether the
+     * invoice type permits this based on its persisted due date.
+     */
+    public Claims extractAllClaimsFromLinkToken(String token) {
+        try {
+            return extractAllClaims(token);
+        } catch (ExpiredJwtException e) {
+            return e.getClaims();
+        }
     }
 
     public <T> T extractClaim(String token, String claimKey, Class<T> claimType) {

@@ -33,6 +33,8 @@ public interface TuitionService {
     TuitionInvoiceStatsResponse getStats();
     Page<PaymentReconciliationResponse> getPaymentReconciliation(
             com.ecms_web_application.OC01.entity.enums.WebhookProcessingStatus status, Pageable pageable);
+    Page<InvoiceResponse> getPaidInvoicesWithoutEnrollment(CourseType courseType, String search, Pageable pageable);
+    InvoiceResponse retryEnrollmentForPaidInvoice(Long invoiceId);
     InvoiceResponse confirmCashPayment(Long invoiceId, String proofUrl);
     InvoiceResponse confirmBankTransferPayment(Long invoiceId, String transactionReference, String proofUrl);
     InvoiceResponse extendDueDate(Long invoiceId, ExtendInvoiceDueDateRequest request);

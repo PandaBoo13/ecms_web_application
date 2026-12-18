@@ -32,6 +32,10 @@ export const tuitionApi = {
     (await api.get<RequestResponse<PageResponse<InvoiceResponse>>>(API_ENDPOINT.TUITION_INVOICES, { params })).data.data,
   getInvoiceStats: async () =>
     (await api.get<RequestResponse<TuitionInvoiceStats>>(API_ENDPOINT.TUITION_INVOICE_STATS)).data.data,
+  getPaidInvoicesWithoutEnrollment: async (params: Record<string, unknown>) =>
+    (await api.get<RequestResponse<PageResponse<InvoiceResponse>>>(API_ENDPOINT.TUITION_ENROLLMENT_RECONCILIATION, { params })).data.data,
+  retryPaidInvoiceEnrollment: async (id: number) =>
+    (await api.post<RequestResponse<InvoiceResponse>>(API_ENDPOINT.TUITION_RETRY_ENROLLMENT_RECONCILIATION(id))).data.data,
   getReconciliation: async (params: Record<string, unknown>) =>
     (await api.get<RequestResponse<PageResponse<PaymentReconciliationResponse>>>(API_ENDPOINT.TUITION_RECONCILIATION, { params })).data.data,
   getInvoice: async (id: number) =>

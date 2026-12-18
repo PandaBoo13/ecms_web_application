@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
-  Alert, Button, DatePicker, Descriptions, Form, Image, Input, Modal, Select, Space, Table,
+  Alert, Button, Card, DatePicker, Descriptions, Form, Image, Input, Modal, Popconfirm, Select, Space, Table,
   Tag, Tooltip, Typography,
 } from 'antd';
 import {
@@ -19,6 +19,7 @@ import type {
   InvoiceResponse, InvoiceStatus,
 } from '@/services/types/tuition';
 import { printTuitionInvoice } from '@/utils/printTuitionInvoice';
+import { showError } from '@/utils/errorHelper';
 import { useAuth } from '@/hooks/useAuth';
 
 type InvoiceAction = 'update' | 'cash' | 'transfer' | 'extend' | 'cancel' | 'link' | null;
@@ -37,6 +38,7 @@ const moneyText = (value?: number | null) => value == null ? 'Chưa cập nhật
 export default function TuitionPage() {
   const { user } = useAuth();
   const canCancelInvoice = user?.roleCode === 'ADMIN' || user?.roleCode === 'ACCOUNTANT';
+  const canReconcileEnrollment = canCancelInvoice;
   // ===== Hóa đơn =====
   const [invoiceRows, setInvoiceRows] = useState<InvoiceResponse[]>([]);
   const [loadingInvoices, setLoadingInvoices] = useState(false);
@@ -52,6 +54,13 @@ export default function TuitionPage() {
   const [detailLoading, setDetailLoading] = useState(false);
   const [busy, setBusy] = useState(false);
   const [invoiceForm] = Form.useForm();
+  const [unmatchedPaidInvoices, setUnmatchedPaidInvoices] = useState<InvoiceResponse[]>([]);
+  const [loadingUnmatchedPaid, setLoadingUnmatchedPaid] = useState(false);
+  const [retryingInvoiceId, setRetryingInvoiceId] = useState<number | null>(null);
+  const [unmatchedCourseType, setUnmatchedCourseType] = useState<'ONLINE' | 'OFFLINE' | undefined>();
+  const [unmatchedSearchInput, setUnmatchedSearchInput] = useState('');
+  const [unmatchedSearch, setUnmatchedSearch] = useState('');
+  const [unmatchedPagination, setUnmatchedPagination] = useState({ current: 1, pageSize: 10, total: 0 });
 
   const loadInvoices = useCallback(async (page = 1, pageSize = 10) => {
     setLoadingInvoices(true);
@@ -85,9 +94,34 @@ export default function TuitionPage() {
     }
   }, []);
 
+  const loadUnmatchedPaidInvoices = useCallback(async (page = 1, pageSize = 10) => {
+    if (!canReconcileEnrollment) return;
+    setLoadingUnmatchedPaid(true);
+    try {
+      const result = await tuitionApi.getPaidInvoicesWithoutEnrollment({
+        page: page - 1,
+        size: pageSize,
+        courseType: unmatchedCourseType,
+        search: unmatchedSearch || undefined,
+      });
+      setUnmatchedPaidInvoices(result.content ?? []);
+      setUnmatchedPagination((current) => ({
+        ...current, current: page, pageSize, total: result.totalElements ?? 0,
+      }));
+    } catch {
+      toast.error('Không tải được danh sách hóa đơn đã thanh toán chưa ghi danh');
+    } finally {
+      setLoadingUnmatchedPaid(false);
+    }
+  }, [canReconcileEnrollment, unmatchedCourseType, unmatchedSearch]);
+
   useEffect(() => { void loadInvoices(pagination.current, pagination.pageSize); }, [loadInvoices, pagination.current, pagination.pageSize]);
 
   useEffect(() => { void loadStats(); }, [loadStats]);
+
+  useEffect(() => {
+    void loadUnmatchedPaidInvoices(unmatchedPagination.current, unmatchedPagination.pageSize);
+  }, [loadUnmatchedPaidInvoices, unmatchedPagination.current, unmatchedPagination.pageSize]);
 
   const selectInvoiceStatus = (value?: InvoiceStatus) => {
     setPagination((current) => ({ ...current, current: 1 }));
@@ -137,6 +171,21 @@ export default function TuitionPage() {
     if (!detailInvoice || detailInvoice.type !== 'TUITION_PAYMENT') return;
     if (!printTuitionInvoice(detailInvoice)) {
       toast.error('Trình duyệt đã chặn cửa sổ in. Hãy cho phép cửa sổ bật lên rồi thử lại.');
+    }
+  };
+
+  const retryEnrollment = async (invoice: InvoiceResponse) => {
+    setRetryingInvoiceId(invoice.invoiceId);
+    try {
+      await tuitionApi.retryPaidInvoiceEnrollment(invoice.invoiceId);
+      toast.success(`Đã hoàn tất ghi danh cho hóa đơn ${invoice.invoiceCode}`);
+      await loadUnmatchedPaidInvoices(unmatchedPagination.current, unmatchedPagination.pageSize);
+      await loadStats();
+    } catch (error) {
+      showError(error, 'Chưa thể hoàn tất ghi danh. Hãy kiểm tra trạng thái khóa học và thông tin học viên.');
+      await loadUnmatchedPaidInvoices(unmatchedPagination.current, unmatchedPagination.pageSize);
+    } finally {
+      setRetryingInvoiceId(null);
     }
   };
 
@@ -211,6 +260,44 @@ export default function TuitionPage() {
               onClick={() => showInvoiceAction('update', row)}
             />
           </Tooltip>
+        </Space>
+      ),
+    },
+  ];
+
+  const unmatchedPaidColumns: ColumnsType<InvoiceResponse> = [
+    {
+      title: 'Mã hóa đơn', dataIndex: 'invoiceCode',
+      render: (value: string) => <Text strong className="font-mono text-xs">{value}</Text>,
+    },
+    {
+      title: 'Học viên / khách hàng', dataIndex: 'ownerName',
+      render: (value: string | null, row) => value || row.ownerEmail || `ID ${row.studentId ?? row.leadId ?? 'Chưa có thông tin'}`,
+    },
+    {
+      title: 'Khóa học', dataIndex: 'courseTitle',
+      render: (value: string | null, row) => <Space>{value || `Khóa học #${row.courseId}`}<Tag>{row.courseType || '—'}</Tag></Space>,
+    },
+    { title: 'Số tiền', dataIndex: 'amount', render: moneyText },
+    { title: 'Đã thanh toán lúc', dataIndex: 'paidAt', render: dateText },
+    {
+      title: 'Thao tác', align: 'center', width: 190,
+      render: (_: unknown, row: InvoiceResponse) => (
+        <Space>
+          <Tooltip title="Xem chi tiết hóa đơn">
+            <Button aria-label="Xem chi tiết hóa đơn" icon={<EyeOutlined />} onClick={() => void openDetails(row)} />
+          </Tooltip>
+          <Popconfirm
+            title="Thử lại ghi danh cho hóa đơn này?"
+            description="Hóa đơn vẫn giữ trạng thái đã thanh toán; thao tác này chỉ tạo ghi danh còn thiếu."
+            okText="Thử lại"
+            cancelText="Hủy"
+            onConfirm={() => void retryEnrollment(row)}
+          >
+            <Button type="primary" icon={<ReloadOutlined />} loading={retryingInvoiceId === row.invoiceId}>
+              Thử ghi danh lại
+            </Button>
+          </Popconfirm>
         </Space>
       ),
     },
@@ -326,6 +413,71 @@ export default function TuitionPage() {
     <PageContainer>
       <PageHeader title="Quản lý hóa đơn" subtitle="Theo dõi, cập nhật và xác nhận thanh toán hóa đơn học phí của học viên." />
       {invoiceTab}
+      {canReconcileEnrollment && (
+        <Card
+          className="mt-6"
+          title="Đối soát hóa đơn đã thanh toán nhưng chưa ghi danh"
+          extra={(
+            <Space wrap>
+              <Input.Search
+                allowClear
+                placeholder="Tìm mã hóa đơn, người thanh toán, khóa học..."
+                value={unmatchedSearchInput}
+                onChange={(event) => setUnmatchedSearchInput(event.target.value)}
+                onSearch={(value) => {
+                  setUnmatchedPagination((current) => ({ ...current, current: 1 }));
+                  setUnmatchedSearch(value.trim());
+                }}
+                style={{ width: 300 }}
+              />
+              <Select
+                allowClear
+                placeholder="Tất cả hình thức"
+                value={unmatchedCourseType}
+                onChange={(value) => {
+                  setUnmatchedPagination((current) => ({ ...current, current: 1 }));
+                  setUnmatchedCourseType(value);
+                }}
+                options={[
+                  { value: 'ONLINE', label: 'Khóa Online' },
+                  { value: 'OFFLINE', label: 'Khóa Offline' },
+                ]}
+                style={{ width: 170 }}
+              />
+              <Button
+                icon={<ReloadOutlined />}
+                onClick={() => void loadUnmatchedPaidInvoices(unmatchedPagination.current, unmatchedPagination.pageSize)}
+              >Tải lại</Button>
+            </Space>
+          )}
+        >
+          <Alert
+            className="mb-4"
+            type="info"
+            showIcon
+            message="Hóa đơn vẫn giữ trạng thái Đã thanh toán."
+            description="Hệ thống tự thử lại ghi danh định kỳ. Dùng nút Thử ghi danh lại để yêu cầu xử lý ngay; thao tác an toàn khi bấm lặp. Nếu khóa không còn nhận ghi danh, cần đối soát chuyển khóa hoặc hoàn tiền."
+          />
+          <Table
+            rowKey="invoiceId"
+            columns={unmatchedPaidColumns}
+            dataSource={unmatchedPaidInvoices}
+            loading={loadingUnmatchedPaid}
+            pagination={{
+              ...unmatchedPagination,
+              showSizeChanger: true,
+              showTotal: (total) => `Tổng ${total} hóa đơn cần đối soát`,
+            }}
+            onChange={(next: TablePaginationConfig) => {
+              setUnmatchedPagination((current) => ({
+                ...current,
+                current: next.current ?? 1,
+                pageSize: next.pageSize ?? current.pageSize,
+              }));
+            }}
+          />
+        </Card>
+      )}
 
       {/* Cập nhật hóa đơn */}
       <Modal title={actionTitle[action ?? ''] ?? 'Cập nhật hóa đơn'} open={invoiceAction !== null} confirmLoading={busy}
