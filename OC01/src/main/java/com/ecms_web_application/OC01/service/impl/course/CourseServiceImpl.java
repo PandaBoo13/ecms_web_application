@@ -1243,6 +1243,36 @@ public class CourseServiceImpl implements CourseService {
                     .build();
         }).toList();
     }
+// ============================================================
+// UPDATE CURRENT STUDENTS (cho service khác gọi)
+// ============================================================
 
+    @Override
+    @Transactional
+    public void incrementCurrentStudents(Long courseId) {
+        updateCurrentStudents(courseId, 1);
+    }
+
+    @Override
+    @Transactional
+    public void decrementCurrentStudents(Long courseId) {
+        updateCurrentStudents(courseId, -1);
+    }
+
+    @Override
+    @Transactional
+    public void updateCurrentStudents(Long courseId, int delta) {
+        if (delta == 0) return;
+
+        int updated = courseRepository.updateCurrentStudents(courseId, delta);
+        if (updated == 0) {
+            throw new ErrorHandler(HttpStatus.NOT_FOUND,
+                    "Khóa học không tồn tại hoặc đã bị xóa (id=" + courseId + ")");
+        }
+
+        log.info("[Course] updateCurrentStudents courseId={}, delta={}", courseId, delta);
+        auditLogService.log("UPDATE_CURRENT_STUDENTS", "COURSE", courseId,
+                "delta=" + delta);
+    }
 
 }

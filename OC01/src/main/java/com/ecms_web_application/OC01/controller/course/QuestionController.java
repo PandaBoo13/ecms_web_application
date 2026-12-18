@@ -125,4 +125,26 @@ public class QuestionController {
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(bytes);
     }
+
+    /**
+     * API: Tìm kiếm và phân trang câu hỏi theo giảng viên làm chủ khóa học
+     * Method: GET /api/courses/{courseId}/questions/by-lecturer
+     */
+    @GetMapping("/by-lecturer")
+    public ResponseEntity<RequestResponse> searchByLecturer(
+            @PathVariable Long courseId,
+            @RequestParam Long accountId,
+            @RequestParam(required = false) Long lessonId,
+            @RequestParam(required = false) String questionType,
+            @RequestParam(required = false) String status,
+            @RequestParam(required = false) String hashtag,
+            @RequestParam(required = false) String search,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "20") int size) {
+
+        Pageable pageable = PageRequest.of(page, size, Sort.by("orderIndex").ascending());
+        Page<QuestionResponse> data = questionService.searchByLecturer(
+                accountId, courseId, lessonId, questionType, status, hashtag, search, pageable);
+        return ResponseEntity.ok(new RequestResponse(data, "Lấy danh sách câu hỏi của giảng viên thành công"));
+    }
 }

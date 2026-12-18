@@ -46,7 +46,7 @@ public class FileController {
             "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
             "application/vnd.ms-excel",
             "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
-            "application/vnd.ms-powerpoint",
+            "application/vnd.powerpoint",
             "application/vnd.openxmlformats-officedocument.presentationml.presentation",
             "text/plain",
             "text/csv",
@@ -61,7 +61,9 @@ public class FileController {
     @PostMapping("/upload")
     public ResponseEntity<RequestResponse> upload(
             @RequestParam("file") MultipartFile file,
-            @RequestParam(value = "folder", required = false) String folder) {
+            @RequestParam(value = "folder", required = false) String folder,
+            @RequestParam(value = "courseId", required = false) Integer courseId,
+            @RequestParam(value = "contentTitle", required = false) String contentTitle) {
 
         if (file == null || file.isEmpty()) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "File không được để trống");
@@ -95,7 +97,24 @@ public class FileController {
         }
 
         try {
-            String url = fileStorageService.storeFileWithPrefix(file, folder);
+            String url;
+            if (courseId != null) {
+                String resolvedTitle = (contentTitle != null && !contentTitle.isBlank())
+                        ? contentTitle
+                        : originalFilename;
+                String relativePath = fileStorageService.storeCourseContentFile(
+                        file,
+                        folder,
+                        courseId,
+                        resolvedTitle,
+                        null,
+                        maxAllowedSize
+                );
+                url = relativePath != null ? "/uploads/" + relativePath : null;
+            } else {
+                url = fileStorageService.storeFileWithPrefix(file, folder);
+            }
+
             return ResponseEntity.ok(
                     new RequestResponse(Map.of("url", url), "Upload thành công"));
         } catch (IOException e) {

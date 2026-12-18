@@ -18,6 +18,7 @@ import com.ecms_web_application.OC01.entity.enums.QuizCategory;
 import com.ecms_web_application.OC01.entity.enums.ResourceStatus;
 import com.ecms_web_application.OC01.entity.enums.ResourceType;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
+import com.ecms_web_application.OC01.generic.FileStorageService;
 import com.ecms_web_application.OC01.generic.mapper.CourseModuleMapper;
 import com.ecms_web_application.OC01.repository.CourseRepository;
 import com.ecms_web_application.OC01.repository.CourseResourceRepository;
@@ -48,6 +49,7 @@ public class CourseResourceServiceImpl implements CourseResourceService {
     private final NotificationService notificationService;
     private final AuditLogService auditLogService;
     private final ProgressCalculationService progressCalculationService;
+    private final FileStorageService fileStorageService;
     private final CourseModuleMapper mapper;
 
     @Override
@@ -130,6 +132,8 @@ public class CourseResourceServiceImpl implements CourseResourceService {
         r.setShuffleQuestions(Boolean.TRUE.equals(request.getShuffleQuestions()));
         r.setCreatedBy(current);
 
+        syncFileNameWithCourseAndTitle(r, null);
+
         CourseResource saved = resourceRepository.save(r);
         triggerRecalcIfRequired(saved);
         notifyStudentsIfMandatoryQuizPublished(saved, null);
@@ -143,8 +147,9 @@ public class CourseResourceServiceImpl implements CourseResourceService {
         CourseResource r = getOrThrow(id);
         Course course = r.getCourse();
         ResourceStatus previousStatus = r.getStatus();
+        String previousFileUrl = r.getFileUrl();
+        String previousTitle = r.getTitle();
 
-        // Nếu khóa học không ở trạng thái DRAFT: chỉ cho phép đổi trạng thái của QUIZ
         if (course.getStatus() != CourseStatus.DRAFT) {
             if (r.getResourceType() == ResourceType.QUIZ && isQuizStatusOnlyUpdate(request)) {
                 if (request.getStatus() != null) {
@@ -164,11 +169,9 @@ public class CourseResourceServiceImpl implements CourseResourceService {
                 return mapper.toCourseResourceResponse(saved);
             }
 
-            // Các trường hợp sửa đổi khác khi course != DRAFT vẫn chặn như cũ
             assertCourseEditable(course);
         }
 
-        // 1. Gỡ tài nguyên khỏi bài học -> đưa về kho chung của khóa học (parent = null)
         if (Boolean.TRUE.equals(request.getDetachParent())) {
             if (r.getResourceType() == ResourceType.CHAPTER || r.getResourceType() == ResourceType.LESSON) {
                 throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Không thể gỡ CHAPTER hoặc LESSON về kho tài nguyên");
@@ -182,9 +185,7 @@ public class CourseResourceServiceImpl implements CourseResourceService {
                     r.setOrderIndex(nextRootIdx);
                 }
             }
-        }
-        // 2. Gắn hoặc chuyển tài nguyên sang bài học / chương khác
-        else if (request.getParentId() != null) {
+        } else if (request.getParentId() != null) {
             CourseResource newParent = getOrThrow(request.getParentId());
             if (!newParent.getCourse().getId().equals(r.getCourse().getId())) {
                 throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Parent thuộc course khác");
@@ -231,6 +232,12 @@ public class CourseResourceServiceImpl implements CourseResourceService {
         if (request.getTotalQuestions() != null)   r.setTotalQuestions(request.getTotalQuestions());
         if (request.getShuffleQuestions() != null) r.setShuffleQuestions(request.getShuffleQuestions());
 
+        boolean fileChanged = !Objects.equals(previousFileUrl, r.getFileUrl());
+        boolean titleChanged = !Objects.equals(previousTitle, r.getTitle());
+        if (fileChanged || titleChanged) {
+            syncFileNameWithCourseAndTitle(r, previousFileUrl);
+        }
+
         CourseResource saved = resourceRepository.save(r);
         triggerRecalcIfRequired(saved);
         notifyStudentsIfMandatoryQuizPublished(saved, previousStatus);
@@ -239,9 +246,36 @@ public class CourseResourceServiceImpl implements CourseResourceService {
     }
 
     /**
-     * Kiểm tra request chỉ thay đổi trạng thái (và/hoặc lịch mở/đóng) của Quiz,
-     * không đụng tới cấu trúc hay đề thi đã duyệt.
+     * Đồng bộ file vật lý sang định dạng {courseId}_{ten_noi_dung}{ext}
+     * khi resource có fileUrl cục bộ và không phải URL ngoài.
      */
+    private void syncFileNameWithCourseAndTitle(CourseResource r, String previousFileUrl) {
+        String currentUrl = r.getFileUrl();
+        if (currentUrl == null || currentUrl.isBlank() || fileStorageService.isExternalUrl(currentUrl)) {
+            return;
+        }
+        Long courseId = r.getCourse() != null ? r.getCourse().getId() : null;
+        if (courseId == null) {
+            return;
+        }
+
+        String contentTitle = (r.getTitle() != null && !r.getTitle().isBlank())
+                ? r.getTitle()
+                : r.getFileName();
+
+        String updatedUrl = fileStorageService.renameCourseContentFile(currentUrl, courseId, contentTitle);
+        if (updatedUrl != null && !updatedUrl.isBlank()) {
+            r.setFileUrl(updatedUrl);
+            String newFileName = fileStorageService.getFileNameFromPath(updatedUrl);
+            if (newFileName != null) {
+                r.setFileName(newFileName);
+            }
+            if (previousFileUrl != null && !previousFileUrl.isBlank() && !previousFileUrl.equals(updatedUrl)) {
+                fileStorageService.deleteFileSafely(previousFileUrl);
+            }
+        }
+    }
+
     private boolean isQuizStatusOnlyUpdate(ResourceUpdateRequest req) {
         boolean hasStatusOrSchedule = req.getStatus() != null
                 || req.getAvailableFrom() != null
@@ -358,10 +392,6 @@ public class CourseResourceServiceImpl implements CourseResourceService {
         }
     }
 
-    /**
-     * Gửi thông báo cho các học viên đang học (ACTIVE) khi một Quiz bắt buộc
-     * vừa được chuyển sang trạng thái công khai (PUBLISHED).
-     */
     private void notifyStudentsIfMandatoryQuizPublished(CourseResource resource, ResourceStatus previousStatus) {
         if (resource.getResourceType() != ResourceType.QUIZ) return;
 

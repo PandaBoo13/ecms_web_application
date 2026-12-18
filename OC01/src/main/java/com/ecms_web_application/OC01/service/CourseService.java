@@ -44,4 +44,19 @@ public interface CourseService {
     void withdrawReviewRequest(Long courseId);
     List<EnrolledCourseResponse> getMyEnrolledCourses(Long accountId);
     CourseConflictPreviewResponse previewConflictsForCourse(Long courseId);
+
+    /**
+     * Cập nhật số học viên hiện tại (delta có thể âm hoặc dương).
+     * Atomic — an toàn cho concurrent call. Không cho giá trị < 0.
+     *
+     * @param courseId ID khóa học
+     * @param delta    số lượng thay đổi (+1 khi thêm, -1 khi bớt)
+     */
+    void updateCurrentStudents(Long courseId, int delta);
+
+    /** Tiện ích: +1 (thường gọi khi tạo Enrollment mới) */
+    void incrementCurrentStudents(Long courseId);
+
+    /** Tiện ích: -1 (thường gọi khi hủy / rời Enrollment) */
+    void decrementCurrentStudents(Long courseId);
 }
