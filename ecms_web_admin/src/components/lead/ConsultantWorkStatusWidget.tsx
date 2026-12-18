@@ -59,12 +59,28 @@ export const ConsultantWorkStatusWidget = ({ value, onChange, style }: Props) =>
     })();
   }, [value]);
 
+  // Đồng bộ trạng thái khi có sự kiện đổi trạng thái từ FastClaimModal / NotificationDropdown
+  useEffect(() => {
+    const handleWorkStatusChanged = (e: Event) => {
+      const nextStatus = (e as CustomEvent<string>).detail;
+      if (nextStatus) {
+        setCurrentStatus(nextStatus);
+        onChange?.(nextStatus);
+      }
+    };
+    window.addEventListener('CONSULTANT_WORK_STATUS_CHANGED', handleWorkStatusChanged);
+    return () => {
+      window.removeEventListener('CONSULTANT_WORK_STATUS_CHANGED', handleWorkStatusChanged);
+    };
+  }, [onChange]);
+
   const handleChange = async (newVal: string) => {
     setLoading(true);
     try {
       await leadApi.updateWorkStatus(newVal);
       setCurrentStatus(newVal);
       onChange?.(newVal);
+      window.dispatchEvent(new CustomEvent('CONSULTANT_WORK_STATUS_CHANGED', { detail: newVal }));
       const opt = WORK_STATUS_OPTIONS.find((o) => o.value === newVal);
       toast.success(`Đã chuyển trạng thái: ${opt?.label || newVal}`);
     } catch (err) {

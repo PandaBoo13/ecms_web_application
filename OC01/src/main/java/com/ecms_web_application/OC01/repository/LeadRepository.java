@@ -43,10 +43,6 @@ public interface LeadRepository extends IRepository<Lead, Long> {
 
     long countByEmailIgnoreCaseAndStatusIn(String email, Collection<String> statuses);
 
-    boolean existsByPhoneAndCreatedAtAfter(String phone, LocalDateTime after);
-
-    boolean existsByEmailIgnoreCaseAndCreatedAtAfter(String email, LocalDateTime after);
-
     List<Lead> findByPhoneAndIdNotOrderByCreatedAtDesc(String phone, Long id);
 
     List<Lead> findByEmailIgnoreCaseAndIdNotOrderByCreatedAtDesc(String email, Long id);

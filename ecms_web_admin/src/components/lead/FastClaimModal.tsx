@@ -45,6 +45,28 @@ export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange 
     }
   }, [workStatus]);
 
+  // Đồng bộ khi ConsultantWorkStatusWidget hoặc NotificationDropdown thay đổi trạng thái làm việc / nhận lead
+  useEffect(() => {
+    const handleWorkStatusChanged = (e: Event) => {
+      const nextStatus = (e as CustomEvent<string>).detail;
+      if (nextStatus) {
+        setCurrentWorkStatus(nextStatus);
+      }
+    };
+    const handleLeadClaimedLocal = (e: Event) => {
+      const detail = (e as CustomEvent<{ leadId?: number }>).detail;
+      if (detail?.leadId) {
+        setClaimLead((current) => (current && current.leadId === detail.leadId ? null : current));
+      }
+    };
+    window.addEventListener('CONSULTANT_WORK_STATUS_CHANGED', handleWorkStatusChanged);
+    window.addEventListener('LEAD_CLAIMED', handleLeadClaimedLocal);
+    return () => {
+      window.removeEventListener('CONSULTANT_WORK_STATUS_CHANGED', handleWorkStatusChanged);
+      window.removeEventListener('LEAD_CLAIMED', handleLeadClaimedLocal);
+    };
+  }, []);
+
   // Lấy trạng thái ca trực từ backend nếu là TVV
   useEffect(() => {
     if (user?.accountId && isConsultant && !workStatus) {
@@ -119,6 +141,16 @@ export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange 
       setClaimLead(null);
       setCurrentWorkStatus('BUSY');
       onWorkStatusChange?.('BUSY');
+      window.dispatchEvent(new CustomEvent('CONSULTANT_WORK_STATUS_CHANGED', { detail: 'BUSY' }));
+      window.dispatchEvent(
+        new CustomEvent('LEAD_CLAIMED', {
+          detail: {
+            leadId: claimedId,
+            claimedById: user?.accountId,
+            claimedByName: user?.fullName,
+          },
+        })
+      );
       window.dispatchEvent(new CustomEvent('LEAD_REFRESH'));
 
       if (onClaimSuccess) {
