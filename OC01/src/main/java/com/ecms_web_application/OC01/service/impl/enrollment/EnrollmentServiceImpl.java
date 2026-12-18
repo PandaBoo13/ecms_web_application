@@ -20,6 +20,7 @@ import com.ecms_web_application.OC01.dto.response.enrollment.EnrollmentSummaryRe
 import com.ecms_web_application.OC01.dto.request.request.RequestCreateRequest;
 import com.ecms_web_application.OC01.dto.response.enrollment.GradeReviewStatusResponse;
 import com.ecms_web_application.OC01.entity.request.Request;
+import com.ecms_web_application.OC01.service.CourseService;
 import com.ecms_web_application.OC01.service.request.RequestService;
 import com.ecms_web_application.OC01.dto.response.enrollment.SessionAttendanceResponse;
 import com.ecms_web_application.OC01.entity.*;
@@ -109,7 +110,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     private final IssuedDocumentRepository issuedDocumentRepository;
     private final CertificateTypeRepository certificateTypeRepository;
     private final NotificationService notificationService;
-
+    private final CourseService courseService;
 
     @Override
     @Transactional(propagation = Propagation.REQUIRES_NEW)
@@ -1473,6 +1474,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         enrollment.setEnrolledBy(actorId);
         enrollment.setStatus(status);
         Enrollment saved = enrollmentRepository.save(enrollment);
+        courseService.incrementCurrentStudents(course.getId());
         saveStatusLog(saved.getId(), null, status, "Tạo ghi danh từ hóa đơn đã thanh toán", actorId);
         eventPublisher.publishEvent(new EnrollmentCreatedEvent(saved.getId()));
         return response(saved);

@@ -13,6 +13,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.Paths;
 import java.nio.file.StandardCopyOption;
+import java.text.Normalizer;
 import java.util.Comparator;
 import java.util.Locale;
 import java.util.Map;
@@ -307,6 +308,145 @@ public class FileStorageService {
     ) throws IOException {
         String relativePath = storeFile(file, subFolder, allowedExtensions, maxBytes);
         return relativePath != null ? UPLOADS_PREFIX + relativePath : null;
+    }
+
+    /**
+     * Chuẩn hóa tên nội dung thành slug an toàn cho tên file
+     * (vd: "Tổng quan Format VSTEP B2" -> "tong_quan_format_vstep_b2").
+     */
+    public String buildSafeContentSlug(String contentTitle) {
+        if (contentTitle == null || contentTitle.isBlank()) {
+            return "content";
+        }
+        String noAccent = Normalizer.normalize(contentTitle.trim(), Normalizer.Form.NFD)
+                .replaceAll("\\p{InCombiningDiacriticalMarks}+", "")
+                .replace('đ', 'd')
+                .replace('Đ', 'D');
+
+        String slug = noAccent.toLowerCase(Locale.ROOT)
+                .replaceAll("[^a-z0-9]+", "_")
+                .replaceAll("^_+|_+$", "");
+
+        if (slug.isEmpty()) {
+            slug = "content";
+        }
+        return slug.length() > 80 ? slug.substring(0, 80).replaceAll("_+$", "") : slug;
+    }
+
+    /**
+     * Lưu file vào thư mục public (/uploads) theo định dạng: {courseId}_{ten_noi_dung}{ext}
+     * Ví dụ: courseId = 1294, contentTitle = "Tổng quan Format VSTEP B2"
+     * -> 1294_tong_quan_format_vstep_b2.pdf
+     */
+    public String storeCourseContentFile(
+            MultipartFile file,
+            String subFolder,
+            Integer courseId,
+            String contentTitle
+    ) throws IOException {
+        return storeCourseContentFile(
+                file,
+                subFolder,
+                courseId,
+                contentTitle,
+                ALLOWED_PUBLIC_EXTENSIONS,
+                DEFAULT_MAX_PUBLIC_BYTES
+        );
+    }
+
+    public String storeCourseContentFile(
+            MultipartFile file,
+            String subFolder,
+            Integer courseId,
+            String contentTitle,
+            Set<String> allowedExtensions,
+            long maxBytes
+    ) throws IOException {
+        if (file == null || file.isEmpty()) {
+            return null;
+        }
+        if (courseId == null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Thiếu thông tin khóa học (courseId)");
+        }
+
+        Set<String> effectiveAllowed = (allowedExtensions == null || allowedExtensions.isEmpty())
+                ? ALLOWED_PUBLIC_EXTENSIONS : allowedExtensions;
+        long effectiveMaxBytes = maxBytes > 0 ? maxBytes : DEFAULT_MAX_PUBLIC_BYTES;
+
+        String validatedExtension = validateMultipartAndExtractExt(file, effectiveAllowed, effectiveMaxBytes);
+        String contentSlug = buildSafeContentSlug(contentTitle);
+        String fileName = courseId + "_" + contentSlug + validatedExtension;
+
+        Path targetDir;
+        if (subFolder != null && !subFolder.isEmpty()) {
+            targetDir = resolveSafeDirectory(subFolder);
+            Files.createDirectories(targetDir);
+            rejectAnySymlinkAlongPath(this.fileStorageLocation, targetDir);
+        } else {
+            targetDir = this.fileStorageLocation;
+        }
+
+        Path targetLocation = targetDir.resolve(fileName).normalize();
+        if (!targetLocation.startsWith(this.fileStorageLocation)) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Đường dẫn đích không hợp lệ");
+        }
+
+        Files.copy(file.getInputStream(), targetLocation, StandardCopyOption.REPLACE_EXISTING);
+
+        return this.fileStorageLocation.relativize(targetLocation)
+                .toString().replace("\\", "/");
+    }
+
+    public String storeCourseContentFileWithPrefix(
+            MultipartFile file,
+            String subFolder,
+            Integer courseId,
+            String contentTitle
+    ) throws IOException {
+        String relativePath = storeCourseContentFile(file, subFolder, courseId, contentTitle);
+        return relativePath != null ? UPLOADS_PREFIX + relativePath : null;
+    }
+
+    /**
+     * Đổi tên file hiện có trong public storage sang dạng: {courseId}_{ten_noi_dung}{ext}
+     * Trả về URL tương đối có prefix /uploads/... nếu thành công.
+     */
+    public String renameCourseContentFile(String currentFileUrl, Long courseId, String contentTitle) {
+        if (currentFileUrl == null || currentFileUrl.isBlank() || courseId == null || isExternalUrl(currentFileUrl)) {
+            return currentFileUrl;
+        }
+        try {
+            Path sourceFile = resolveSafePath(currentFileUrl);
+            if (!Files.exists(sourceFile) || !Files.isRegularFile(sourceFile)) {
+                return currentFileUrl;
+            }
+
+            String originalName = sourceFile.getFileName().toString();
+            String ext = getFileExtension(originalName);
+            if (ext.isBlank()) {
+                return currentFileUrl;
+            }
+
+            String slug = buildSafeContentSlug(contentTitle);
+            String newFileName = courseId + "_" + slug + ext;
+
+            Path parentDir = sourceFile.getParent() != null ? sourceFile.getParent() : this.fileStorageLocation;
+            Path targetFile = parentDir.resolve(newFileName).normalize();
+            if (!targetFile.startsWith(this.fileStorageLocation)) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Đường dẫn đích không hợp lệ");
+            }
+
+            if (sourceFile.equals(targetFile)) {
+                String rel = this.fileStorageLocation.relativize(targetFile).toString().replace("\\", "/");
+                return UPLOADS_PREFIX + rel;
+            }
+
+            Files.move(sourceFile, targetFile, StandardCopyOption.REPLACE_EXISTING);
+            String rel = this.fileStorageLocation.relativize(targetFile).toString().replace("\\", "/");
+            return UPLOADS_PREFIX + rel;
+        } catch (IOException e) {
+            throw new ErrorHandler(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể đổi tên file tài liệu khóa học");
+        }
     }
 
     // ============================================================

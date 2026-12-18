@@ -406,4 +406,34 @@ public class QuestionServiceImpl implements QuestionService {
             throw new ErrorHandler(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo file mẫu Excel");
         }
     }
+    @Override
+    @Transactional(readOnly = true)
+    public Page<QuestionResponse> searchByLecturer(
+            Long accountId,
+            Long courseId,
+            Long lessonId,
+            String questionType,
+            String status,
+            String hashtag,
+            String search,
+            Pageable pageable) {
+
+        QuestionType qt = StringUtils.hasText(questionType)
+                ? QuestionType.valueOf(questionType.toUpperCase())
+                : null;
+        QuestionStatus st = StringUtils.hasText(status)
+                ? QuestionStatus.valueOf(status.toUpperCase())
+                : null;
+
+        return questionRepository.searchQuestionsByLecturer(
+                accountId,
+                courseId,
+                lessonId,
+                qt,
+                st,
+                StringUtils.hasText(hashtag) ? hashtag : "",
+                StringUtils.hasText(search) ? search.trim() : "",
+                pageable
+        ).map(mapper::toQuestionResponse);
+    }
 }

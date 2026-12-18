@@ -7,6 +7,7 @@ import com.ecms_web_application.OC01.generic.IRepository;
 import jakarta.persistence.LockModeType;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
+import org.springframework.data.jpa.repository.Modifying;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.repository.query.Param;
@@ -206,4 +207,28 @@ public interface CourseRepository extends IRepository<Course, Long> {
     ORDER BY e.enrolled_at DESC
 """, nativeQuery = true)
   List<Object[]> findMyEnrolledCourses(@Param("accountId") Long accountId);
+
+  // ══════════════════════════════════════════════════════════════
+  // UPDATE current_students (atomic — an toàn khi concurrent)
+  // ══════════════════════════════════════════════════════════════
+  /**
+   * Cộng/trừ số học viên hiện tại một cách atomic ở DB.
+   * Clamp không cho xuống dưới 0.
+   *
+   * @param id    course id
+   * @param delta số lượng thay đổi (+1 / -1)
+   * @return số row bị ảnh hưởng (0 = không tìm thấy course hoặc đã xóa mềm)
+   */
+  @Modifying(clearAutomatically = true, flushAutomatically = true)
+  @Query("""
+        UPDATE Course c
+        SET c.currentStudents = CASE
+                WHEN COALESCE(c.currentStudents, 0) + :delta < 0 THEN 0
+                ELSE COALESCE(c.currentStudents, 0) + :delta
+            END,
+            c.updatedAt = CURRENT_TIMESTAMP
+        WHERE c.id = :id
+          AND c.deletedAt IS NULL
+    """)
+  int updateCurrentStudents(@Param("id") Long id, @Param("delta") int delta);
 }

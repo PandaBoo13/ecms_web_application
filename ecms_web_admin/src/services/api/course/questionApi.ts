@@ -5,7 +5,19 @@ import type {
   QuestionResponse,
   QuestionCreateRequest,
   QuestionImportResult,
-} from '../../types/course';
+} from '../../types/course/question';
+
+export interface QuestionLecturerSearchParams {
+  accountId: number;
+  courseId?: number | null;
+  lessonId?: number;
+  questionType?: string;
+  status?: string;
+  hashtag?: string;
+  search?: string;
+  page?: number;
+  size?: number;
+}
 
 export const questionApi = {
   search: async (
@@ -13,6 +25,28 @@ export const questionApi = {
   ): Promise<PageResponse<QuestionResponse>> => {
     const { data } = await api.get<RequestResponse<PageResponse<QuestionResponse>>>(
       API_ENDPOINT.QUESTIONS(courseId), { params });
+    return data.data;
+  },
+
+  searchByLecturer: async (
+    params: QuestionLecturerSearchParams,
+    courseId?: number | null,
+  ): Promise<PageResponse<QuestionResponse>> => {
+    const targetCourseId = courseId ?? params.courseId;
+    const url = targetCourseId
+      ? API_ENDPOINT.QUESTIONS_BY_LECTURER(targetCourseId)
+      : '/api/instructor/questions'; // đổi đúng route tổng của backend nếu có
+
+    const { courseId: _ignored, ...queryParams } = params;
+    const { data } = await api.get<RequestResponse<PageResponse<QuestionResponse>>>(
+      url,
+      {
+        params: {
+          ...queryParams,
+          ...(targetCourseId ? { courseId: targetCourseId } : {}),
+        },
+      },
+    );
     return data.data;
   },
 

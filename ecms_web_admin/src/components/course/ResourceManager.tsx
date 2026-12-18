@@ -10,18 +10,18 @@ import {
   BookOutlined, FileTextOutlined, HolderOutlined, InboxOutlined,
   RollbackOutlined, SwapOutlined, QuestionCircleOutlined, FilterOutlined,
   PlusOutlined, SearchOutlined,
-  DownOutlined, CheckOutlined, LockOutlined // Icon cho trạng thái
+  DownOutlined, CheckOutlined, LockOutlined,
 } from '@ant-design/icons';
 import toast from 'react-hot-toast';
 
 import { resourceApi } from '@/services/api/course';
 import { fileApi, extractFileUrl } from '@/services/api/files';
 import InlineEdit from '@/components/common/InlineEdit';
-import type { 
-  ResourceType, 
-  CourseResourceResponse, 
+import type {
+  ResourceType,
+  CourseResourceResponse,
   ResourceCreateRequest,
-  ResourceStatus 
+  ResourceStatus,
 } from '@/services/types/course';
 import CourseResourceTree, { RESOURCE_DRAG_MIME, type ResourceReorderUpdate } from './CourseResourceTree';
 import ResourceFormModal from './ResourceFormModal';
@@ -226,7 +226,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
     setCreatePreset(null);
   };
 
-  // 🆕 Cập nhật trạng thái (Bỏ qua điều kiện readOnly)
+  // Cập nhật trạng thái (Bỏ qua điều kiện readOnly)
   const handleUpdateStatus = async (item: CourseResourceResponse, newStatus: string) => {
     if (item.status === newStatus) return;
     try {
@@ -321,7 +321,9 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
   const handleDetachFromLesson = async (item: CourseResourceResponse) => {
     if (readOnly) return;
     try {
-      await resourceApi.update(courseId, item.id, { detachParent: true });
+      await resourceApi.update(courseId, item.id, {
+        parentId: null,
+      } as Partial<ResourceCreateRequest> & { parentId?: number | null });
       toast.success(`Đã gỡ "${item.title}" khỏi bài học`);
       onRefresh();
     } catch (err) {
@@ -407,7 +409,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-start">
       {/* CỘT TRÁI (5 cột): Kho khóa học + Cây Chương & Bài học */}
-      <div className="lg:col-span-5 min-w-0">
+      <div className="lg:col-span-5 min-w-0 lg:max-h-[calc(100vh-140px)] lg:overflow-y-auto pr-1">
         <CourseResourceTree
           resources={resources}
           selectedLessonId={selectedLessonId}
@@ -428,12 +430,12 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
             readOnly ? undefined : () => handleOpenCreate({ resourceType: 'LESSON', parentId: selectedLessonChapter?.id ?? chapters[0]?.id })
           }
           onAddLesson={readOnly ? undefined : (chapter) => handleOpenCreate({ resourceType: 'LESSON', parentId: chapter.id })}
-          onUpdateStatus={handleUpdateStatus} // 🆕 Truyền hàm cập nhật trạng thái
+          onUpdateStatus={handleUpdateStatus}
         />
       </div>
 
       {/* CỘT PHẢI (7 cột): Kho tài nguyên khóa học hoặc Tài liệu của Bài học */}
-      <div className="lg:col-span-7 min-w-0 lg:sticky lg:top-4">
+      <div className="lg:col-span-7 min-w-0 lg:max-h-[calc(100vh-140px)] lg:overflow-y-auto pr-1">
         {!readOnly && (
           <input
             ref={fileInputRef}
@@ -466,7 +468,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
               </div>
             ) : (
               <div className="flex items-center gap-2 min-w-0">
-                <InboxOutlined className="text-indigo-600 shrink-0" />
+                <InboxOutlined className="text-blue-600 shrink-0" />
                 <span className="font-semibold text-slate-800 text-[14.5px] truncate">Kho tài nguyên khóa học</span>
                 <Tag color="geekblue" className="!m-0 !rounded-full !text-[11px] font-semibold tabular-nums shrink-0">
                   {allCourseMaterials.length}
@@ -504,7 +506,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
                       type="button"
                       onClick={() => setPoolFilter(tab.key)}
                       className={`px-2.5 py-1 rounded-md text-[12px] font-medium tabular-nums transition-all cursor-pointer ${
-                        poolFilter === tab.key ? 'bg-white text-indigo-600 shadow-2xs font-semibold' : 'text-slate-600 hover:text-slate-900'
+                        poolFilter === tab.key ? 'bg-white text-blue-600 shadow-2xs font-semibold' : 'text-slate-600 hover:text-slate-900'
                       }`}
                     >
                       {tab.label}
@@ -550,7 +552,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
               if (readOnly || !e.dataTransfer.types.includes('Files')) return;
               e.preventDefault();
               setIsDraggingOver(false);
-              if (!uploadingFiles && e.dataTransfer.files?.length) void handleDirectFilesUpload(e.dataTransfer.files);
+              if (!uploadingFiles && e.dataTransfer.files?.length) void handleDirectFilesUpload(e.target.files);
             }}
             className={`rounded-xl transition-all ${!readOnly && isDraggingOver ? 'ring-2 ring-blue-500 bg-blue-50/40 p-2' : ''}`}
           >
@@ -655,7 +657,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
                               trigger={['click']}
                               menu={{
                                 items: Object.entries(STATUS_META).map(([key, val]) => ({
-                                  key: key,
+                                  key,
                                   label: val.label,
                                   icon: item.status === key ? <CheckOutlined /> : <span className="w-3" />,
                                 })),
@@ -686,7 +688,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
                                 </span>
                               ))}
 
-                            {/* 🆕 CHỈ HIỂN THỊ VỚI QUIZ */}
+                            {/* CHỈ HIỂN THỊ VỚI QUIZ */}
                             {item.resourceType === 'QUIZ' && (
                               <>
                                 <label className={`inline-flex items-center gap-1 text-[11.5px] text-slate-500 select-none ${readOnly ? 'cursor-default' : 'cursor-pointer'}`}>
@@ -700,7 +702,6 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
                                 </label>
                               </>
                             )}
-                            {/* 🆕 KẾT THÚC */}
                           </div>
                         </div>
                       </div>
@@ -732,7 +733,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
                                 }}
                               >
                                 <Tooltip title={item.parentId ? 'Chuyển bài học' : 'Gắn vào bài học'}>
-                                  <Button type="text" size="small" icon={<SwapOutlined />} className="!text-indigo-600 hover:!bg-indigo-50" />
+                                  <Button type="text" size="small" icon={<SwapOutlined />} className="!text-blue-600 hover:!bg-blue-50" />
                                 </Tooltip>
                               </Dropdown>
                             )}
@@ -776,7 +777,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
         </Card>
       </div>
 
-      {/* Drawer Thêm / Sửa tách riêng */}
+      {/* Modal Thêm / Sửa tách riêng */}
       {!readOnly && (
         <ResourceFormModal
           open={modalOpen}

@@ -24,4 +24,13 @@ public interface QuestionService {
 
 
     byte[] generateImportTemplate();
+    Page<QuestionResponse> searchByLecturer(
+            Long accountId,
+            Long courseId,
+            Long lessonId,
+            String questionType,
+            String status,
+            String hashtag,
+            String search,
+            Pageable pageable);
 }
