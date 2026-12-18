@@ -219,7 +219,9 @@ export const API_ENDPOINT = {
   STUDENT_GUARDIAN_DELETE: (id: number, guardianId: number) => `/api/students/${id}/guardians/${guardianId}`,
   STUDENT_GUARDIAN_DETAIL: (id: number, guardianId: number) => `/api/students/${id}/guardians/${guardianId}`,
   STUDENT_ACADEMIC_HISTORIES: (id: number) => `/api/students/${id}/academic-histories`,
-
+STUDENT_ME: '/api/students/me',
+STUDENT_ME_DETAIL: '/api/students/me/detail',
+STUDENT_BY_ACCOUNT: (accountId: number) => `/api/students/by-account/${accountId}`,
   // ══════════════════════════════════════════════════════════════
   // TUITION
   // ══════════════════════════════════════════════════════════════
@@ -262,6 +264,9 @@ export const API_ENDPOINT = {
   ENROLLMENT_TERMINATE: (id: number) => `/api/enrollments/${id}/terminate`,
   ENROLLMENT_COMPLETE: (id: number) => `/api/enrollments/${id}/complete`,
 
+    FACE_ENROLL_STUDENT: (studentId: number) => `/api/students/${studentId}/face/enroll`,
+  FACE_RECOGNIZE_SESSION: (courseId: number, sessionId: number) =>
+    `/api/courses/${courseId}/sessions/${sessionId}/attendance/face/recognize`,
   // ══════════════════════════════════════════════════════════════
   // AI AGENT
   // ══════════════════════════════════════════════════════════════

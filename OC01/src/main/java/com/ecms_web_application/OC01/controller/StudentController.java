@@ -1,5 +1,6 @@
 package com.ecms_web_application.OC01.controller;
 
+import com.ecms_web_application.OC01.config.SecurityUtils;
 import com.ecms_web_application.OC01.dto.request.GuardianRequest;
 import com.ecms_web_application.OC01.dto.request.StudentAccountLockRequest;
 import com.ecms_web_application.OC01.dto.request.StudentConvertFromLeadRequest;
@@ -26,6 +27,7 @@ import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
+import java.util.Objects;
 
 @RestController
 @RequestMapping("/api/students")
@@ -240,5 +242,60 @@ public class StudentController {
     public ResponseEntity<RequestResponse> delete(@PathVariable Long id) {
         studentService.delete(id);
         return ResponseEntity.ok(new RequestResponse("Xóa học viên thành công"));
+    }
+    /**
+     * GET /api/students/me — Học viên hiện tại tự lấy thông tin cơ bản
+     */
+    @GetMapping("/me")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<RequestResponse> getMyProfile() {
+        Long currentAccountId = SecurityUtils.getCurrentAccountId();
+        if (currentAccountId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(new RequestResponse("Không xác định được tài khoản đăng nhập"));
+        }
+        StudentResponse data = studentService.getByAccountId(currentAccountId);
+        return ResponseEntity.ok(new RequestResponse(data, "Lấy thông tin học viên thành công"));
+    }
+
+    /**
+     * GET /api/students/me/detail — Học viên hiện tại tự lấy thông tin chi tiết 360°
+     */
+    @GetMapping("/me/detail")
+    @PreAuthorize("hasRole('STUDENT')")
+    public ResponseEntity<RequestResponse> getMyDetail() {
+        Long currentAccountId = SecurityUtils.getCurrentAccountId();
+        if (currentAccountId == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .body(new RequestResponse("Không xác định được tài khoản đăng nhập"));
+        }
+        StudentDetailResponse data = studentService.getDetailByAccountId(currentAccountId);
+        return ResponseEntity.ok(new RequestResponse(data, "Lấy chi tiết học viên thành công"));
+    }
+
+    /**
+     * GET /api/students/by-account/{accountId} — Lấy thông tin học viên theo accountId
+     * Học viên chỉ được xem chính mình; nhân sự/quản trị có thể xem theo accountId.
+     */
+    @GetMapping("/by-account/{accountId}")
+    @PreAuthorize("hasAnyRole('STUDENT', 'ADMIN', 'LEAD', 'CONSULTANT', 'CONSULTANT_MANAGER', 'INSTRUCTOR')")
+    public ResponseEntity<RequestResponse> getByAccountId(
+            @PathVariable Long accountId,
+            org.springframework.security.core.Authentication authentication
+    ) {
+        Long currentAccountId = SecurityUtils.getCurrentAccountId();
+        boolean isStaffOrAdmin = authentication != null && authentication.getAuthorities().stream()
+                .anyMatch(a -> java.util.Set.of(
+                        "ROLE_ADMIN", "ROLE_LEAD", "ROLE_CONSULTANT",
+                        "ROLE_CONSULTANT_MANAGER", "ROLE_INSTRUCTOR"
+                ).contains(a.getAuthority()));
+
+        if (!isStaffOrAdmin && !Objects.equals(currentAccountId, accountId)) {
+            return ResponseEntity.status(HttpStatus.FORBIDDEN)
+                    .body(new RequestResponse("Bạn không có quyền xem thông tin của tài khoản này"));
+        }
+
+        StudentResponse data = studentService.getByAccountId(accountId);
+        return ResponseEntity.ok(new RequestResponse(data, "Lấy thông tin học viên thành công"));
     }
 }

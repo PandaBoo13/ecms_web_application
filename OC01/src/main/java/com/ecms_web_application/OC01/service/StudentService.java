@@ -56,4 +56,7 @@ public interface StudentService {
     java.util.Map<String, Object> notifyBulkByCourse(Long courseId, String reportType, String customSubject, String customNote);
 
     void delete(Long id);
+    StudentResponse getByAccountId(Long accountId);
+
+    StudentDetailResponse getDetailByAccountId(Long accountId);
 }
