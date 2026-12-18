@@ -166,7 +166,7 @@ public class TuitionPaymentLinkService {
                 && studentRepository.findByPhone(lead.getPhone().trim()).isPresent();
     }
 
-    /** Tạo token thanh toán cho hóa đơn vừa được tạo từ checkout công khai. */
+    /** Tạo link ổn định cho hóa đơn checkout; phiên VNPAY riêng vẫn chỉ sống 15 phút. */
     @Transactional(readOnly = true)
     public String createPaymentToken(Long invoiceId) {
         Invoice invoice = invoiceRepository.findById(invoiceId)
@@ -174,16 +174,28 @@ public class TuitionPaymentLinkService {
         if (invoice.getType() != InvoiceType.TUITION_PAYMENT || invoice.getStatus() != InvoiceStatus.PENDING) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Hóa đơn không ở trạng thái có thể thanh toán");
         }
-        LocalDateTime now = LocalDateTime.now();
-        LocalDateTime expiresAt = invoice.getDueAt() != null ? invoice.getDueAt() : now.plus(DEFAULT_LINK_TTL);
-        LocalDateTime tokenExpiresAt = invoice.getDueAt() != null ? expiresAt.plus(STATUS_PAGE_GRACE) : expiresAt;
-        return generatePaymentToken(invoice.getId(), now, tokenExpiresAt);
+        if (invoice.getDueAt() != null) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Link checkout không áp dụng cho hóa đơn có hạn thanh toán cố định");
+        }
+        return generateNonExpiringPaymentToken(invoice.getId());
     }
 
     /** Tạo URL thanh toán mới cho hóa đơn vừa được gia hạn. */
     @Transactional(readOnly = true)
     public String createPaymentRedirectUrl(Long invoiceId) {
-        String token = createPaymentToken(invoiceId);
+        Invoice invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        if (invoice.getType() != InvoiceType.TUITION_PAYMENT || invoice.getStatus() != InvoiceStatus.PENDING) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ tạo link cho hóa đơn học phí đang chờ thanh toán");
+        }
+        LocalDateTime now = LocalDateTime.now();
+        LocalDateTime expiresAt = invoice.getDueAt() != null ? invoice.getDueAt() : now.plus(DEFAULT_LINK_TTL);
+        LocalDateTime tokenExpiresAt = invoice.getDueAt() != null
+                ? expiresAt.plus(STATUS_PAGE_GRACE)
+                : expiresAt;
+        String token = generatePaymentToken(invoice.getId(), now, tokenExpiresAt);
         return trimTrailingSlash(apiUrl)
                 + "/api/public/tuition/payment-links/redirect?token="
                 + URLEncoder.encode(token, StandardCharsets.UTF_8);
@@ -194,6 +206,12 @@ public class TuitionPaymentLinkService {
                 Map.of("tokenType", TOKEN_TYPE, "invoiceId", invoiceId),
                 "invoice:" + invoiceId,
                 Duration.between(now, expiresAt).toMillis());
+    }
+
+    private String generateNonExpiringPaymentToken(Long invoiceId) {
+        return jwtService.generateNonExpiringLinkToken(
+                Map.of("tokenType", TOKEN_TYPE, "invoiceId", invoiceId),
+                "invoice:" + invoiceId);
     }
 
     /** Trang /pay (công khai) đọc thông tin hoá đơn từ token. */
@@ -223,7 +241,7 @@ public class TuitionPaymentLinkService {
     private Invoice resolveToken(String token) {
         Claims claims;
         try {
-            claims = jwtService.extractAllClaimsFromToken(token);
+            claims = jwtService.extractAllClaimsFromLinkToken(token);
         } catch (Exception e) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Liên kết thanh toán không hợp lệ hoặc đã hết hạn");
         }
@@ -231,8 +249,16 @@ public class TuitionPaymentLinkService {
         if (!TOKEN_TYPE.equals(claims.get("tokenType", String.class)) || invoiceId == null) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Liên kết thanh toán không hợp lệ hoặc đã hết hạn");
         }
-        return invoiceRepository.findById(invoiceId.longValue())
+        Invoice invoice = invoiceRepository.findById(invoiceId.longValue())
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        // Keep legacy lead-payment links bounded by their invoice due date, while allowing
+        // older checkout links (dueAt = null) to work until course status blocks payment.
+        if (claims.getExpiration() != null
+                && claims.getExpiration().before(new java.util.Date())
+                && invoice.getDueAt() != null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Liên kết thanh toán không hợp lệ hoặc đã hết hạn");
+        }
+        return invoice;
     }
 
     private record Payer(String name, String email) { }

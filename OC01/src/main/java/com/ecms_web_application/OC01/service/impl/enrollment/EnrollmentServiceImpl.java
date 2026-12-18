@@ -194,6 +194,12 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         if (course.getCourseType() != CourseType.ONLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Hóa đơn này không thuộc khóa ONLINE");
         }
+        // Re-check after taking the course lock so concurrent retries cannot create two enrollments.
+        existing = enrollmentRepository.findByInvoiceId(invoiceId).orElse(null);
+        if (existing != null) {
+            ensureAccountForExistingEnrollment(existing, invoice);
+            return response(existing);
+        }
         Long actorId = invoice.getConfirmedBy() != null ? invoice.getConfirmedBy() : invoice.getCreatedBy();
         Long studentId = ensureOnlineStudentProfile(invoice, actorId);
         EnrollmentResponse enrollment = createEnrollment(
@@ -451,7 +457,8 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         enrollmentRepository.countGroupedByStatus()
                 .forEach(row -> counts.put((EnrollmentStatus) row[0], ((Number) row[1]).longValue()));
         long awaitingEnrollment = invoiceRepository.findPaidEnrollmentCandidates(
-                null, InvoiceType.TUITION_PAYMENT, InvoiceStatus.PAID, null, null,
+                null, InvoiceType.TUITION_PAYMENT, InvoiceStatus.PAID,
+                InvoiceType.REFUND, InvoiceStatus.PAID, "", null,
                 PageRequest.of(0, 1)).getTotalElements();
         return new EnrollmentSummaryResponse(
                 counts.get(EnrollmentStatus.PENDING), counts.get(EnrollmentStatus.ACTIVE),

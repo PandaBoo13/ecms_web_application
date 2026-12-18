@@ -270,6 +270,8 @@ QUESTIONS_IMPORT_TEMPLATE: (courseId: number) =>
   TUITION_INVOICES: '/api/tuition/invoices',
   TUITION_INVOICE_STATS: '/api/tuition/invoices/stats',
   TUITION_RECONCILIATION: '/api/tuition/invoices/reconciliation',
+  TUITION_ENROLLMENT_RECONCILIATION: '/api/tuition/invoices/enrollment-reconciliation',
+  TUITION_RETRY_ENROLLMENT_RECONCILIATION: (id: number) => `/api/tuition/invoices/${id}/enrollment-reconciliation`,
   REVENUE_REPORT: '/api/reports/revenue',
   REVENUE_REPORT_EXCEL: '/api/reports/revenue/excel',
   FINANCE_DASHBOARD: '/api/reports/finance-dashboard',

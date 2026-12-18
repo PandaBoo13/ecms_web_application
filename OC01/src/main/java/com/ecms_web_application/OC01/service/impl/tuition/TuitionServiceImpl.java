@@ -135,8 +135,9 @@ public class TuitionServiceImpl implements TuitionService {
     private Invoice createOrReuseOnlineCheckoutInvoice(Long courseId, OnlineCheckoutRequest request, Long accountId) {
         Course course = courseRepository.findByIdForUpdate(courseId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
-        if (course.getStatus() != CourseStatus.PUBLISHED) {
-            throw new ErrorHandler(HttpStatus.CONFLICT, "Khóa học hiện chưa được mở bán");
+        if (course.getStatus() != CourseStatus.PUBLISHED && course.getStatus() != CourseStatus.ONGOING) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ có thể mua khóa học đang mở ghi danh (PUBLISHED hoặc ONGOING)");
         }
         if (Boolean.TRUE.equals(course.getIsFree()) || course.getPrice() == null
                 || course.getPrice().compareTo(BigDecimal.ZERO) <= 0) {
@@ -548,6 +549,58 @@ public class TuitionServiceImpl implements TuitionService {
                 : paymentWebhookLogRepository.findAllByProcessingStatusOrderByReceivedAtDesc(status, pageable);
         return logs
                 .map(PaymentReconciliationResponse::from);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public Page<InvoiceResponse> getPaidInvoicesWithoutEnrollment(
+            CourseType courseType, String search, Pageable pageable) {
+        requireFinanceStaff();
+        Page<Invoice> invoices = invoiceRepository.findPaidEnrollmentCandidates(
+                null, InvoiceType.TUITION_PAYMENT, InvoiceStatus.PAID,
+                InvoiceType.REFUND, InvoiceStatus.PAID,
+                trimToNull(search) == null ? "" : trimToNull(search), courseType, pageable);
+        InvoiceResponseContext context = loadResponseContext(invoices.getContent());
+        return invoices.map(invoice -> toResponse(invoice, context));
+    }
+
+    @Override
+    @Transactional
+    public InvoiceResponse retryEnrollmentForPaidInvoice(Long invoiceId) {
+        requireFinanceStaff();
+        Invoice invoice = invoiceRepository.findById(invoiceId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Hóa đơn không tồn tại"));
+        requireTuitionInvoice(invoice);
+        if (invoice.getStatus() != InvoiceStatus.PAID) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ có thể đối soát hóa đơn học phí đã thanh toán (PAID)");
+        }
+        if (invoiceRepository.existsByOriginalInvoiceIdAndTypeAndStatus(
+                invoiceId, InvoiceType.REFUND, InvoiceStatus.PAID)) {
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Hóa đơn đã được hoàn tiền; không thể tạo ghi danh từ hóa đơn này");
+        }
+
+        // Repeated clicks are safe; an existing enrollment means the reconciliation already succeeded.
+        if (!enrollmentRepository.existsByInvoiceId(invoiceId)) {
+            Course course = courseRepository.findById(invoice.getCourseId())
+                    .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+            if (course.getStatus() != CourseStatus.PUBLISHED && course.getStatus() != CourseStatus.ONGOING) {
+                throw new ErrorHandler(HttpStatus.CONFLICT,
+                        "Khóa học không còn nhận ghi danh; cần đối soát chuyển khóa hoặc hoàn tiền trước");
+            }
+
+            if (course.getCourseType() == CourseType.ONLINE) {
+                enrollmentService.createOnlineFromPaidInvoice(invoiceId);
+            } else {
+                enrollmentService.createOfflineAfterPayment(invoiceId);
+            }
+            auditLogService.log("RETRY_PAID_INVOICE_ENROLLMENT", "Invoice", invoiceId,
+                    "Nhân viên thử lại ghi danh từ hóa đơn đã thanh toán " + invoice.getInvoiceCode());
+            // Listener notifications run after this transaction commits; enrollment commits in REQUIRES_NEW.
+            eventPublisher.publishEvent(new InvoicePaidEvent(invoiceId));
+        }
+        return toResponse(invoiceRepository.findById(invoiceId).orElse(invoice));
     }
 
     @Override

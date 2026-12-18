@@ -76,6 +76,8 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
     Optional<Invoice> findFirstByLeadIdAndCourseIdAndTypeAndStatusOrderByCreatedAtDesc(
             Long leadId, Long courseId, InvoiceType type, InvoiceStatus status);
     boolean existsByOriginalInvoiceId(Long originalInvoiceId);
+    boolean existsByOriginalInvoiceIdAndTypeAndStatus(
+            Long originalInvoiceId, InvoiceType type, InvoiceStatus status);
     Optional<Invoice> findByOriginalInvoiceId(Long originalInvoiceId);
 
     @Query(value = """
@@ -194,7 +196,7 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
     List<Object[]> aggregatePaidRevenueByCategory(@Param("fromAt") java.time.LocalDateTime fromAt,
             @Param("toAt") java.time.LocalDateTime toAt);
 
-    /** Paid ONLINE checkouts still needing automatic enrollment (including those with no Student yet). */
+    /** Paid tuition invoices of the requested course type that still need enrollment. */
     @Query("""
             SELECT i FROM Invoice i
             WHERE i.type = :type
@@ -204,11 +206,18 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
                           WHERE c.id = i.courseId AND c.courseType = :courseType
                             AND c.status IN :courseStatuses)
               AND NOT EXISTS (SELECT e.id FROM Enrollment e WHERE e.invoiceId = i.id)
+              AND NOT EXISTS (
+                  SELECT r.id FROM Invoice r
+                  WHERE r.originalInvoiceId = i.id AND r.type = :refundType
+                    AND r.status = :refundStatus
+              )
             ORDER BY i.paidAt ASC, i.id ASC
             """)
-    List<Invoice> findPaidOnlineInvoicesWithoutEnrollmentAfterId(
+    List<Invoice> findPaidInvoicesWithoutEnrollmentAfterId(
             @Param("type") InvoiceType type,
             @Param("status") InvoiceStatus status,
+            @Param("refundType") InvoiceType refundType,
+            @Param("refundStatus") InvoiceStatus refundStatus,
             @Param("courseType") CourseType courseType,
             @Param("courseStatuses") Collection<CourseStatus> courseStatuses,
             @Param("afterId") Long afterId,
@@ -327,15 +336,6 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
               AND i.status = :status
               AND (:courseType IS NULL OR EXISTS (
                   SELECT c.id FROM Course c WHERE c.id = i.courseId AND c.courseType = :courseType))
-              AND EXISTS (
-                  SELECT s.id FROM Student s
-                  WHERE s.id = i.studentId
-                     OR s.leadId = i.leadId
-                     OR EXISTS (
-                         SELECT l.id FROM Lead l WHERE l.id = i.leadId
-                           AND (l.studentId = s.id OR LOWER(l.email) = LOWER(s.email))
-                     )
-              )
               AND (:search = '' OR LOWER(i.invoiceCode) LIKE LOWER(CONCAT('%', :search, '%'))
                 OR LOWER(i.payerName) LIKE LOWER(CONCAT('%', :search, '%'))
                 OR LOWER(i.payerEmail) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -355,6 +355,11 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
               AND NOT EXISTS (
                   SELECT e.id FROM Enrollment e
                   WHERE e.invoiceId = i.id
+              )
+              AND NOT EXISTS (
+                  SELECT r.id FROM Invoice r
+                  WHERE r.originalInvoiceId = i.id AND r.type = :refundType
+                    AND r.status = :refundStatus
               )
             ORDER BY i.paidAt DESC, i.id DESC
             """,
@@ -365,15 +370,6 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
               AND i.status = :status
               AND (:courseType IS NULL OR EXISTS (
                   SELECT c.id FROM Course c WHERE c.id = i.courseId AND c.courseType = :courseType))
-              AND EXISTS (
-                  SELECT s.id FROM Student s
-                  WHERE s.id = i.studentId
-                     OR s.leadId = i.leadId
-                     OR EXISTS (
-                         SELECT l.id FROM Lead l WHERE l.id = i.leadId
-                           AND (l.studentId = s.id OR LOWER(l.email) = LOWER(s.email))
-                     )
-              )
               AND (:search = '' OR LOWER(i.invoiceCode) LIKE LOWER(CONCAT('%', :search, '%'))
                 OR LOWER(i.payerName) LIKE LOWER(CONCAT('%', :search, '%'))
                 OR LOWER(i.payerEmail) LIKE LOWER(CONCAT('%', :search, '%'))
@@ -394,9 +390,15 @@ public interface InvoiceRepository extends IRepository<Invoice, Long>, JpaSpecif
                   SELECT e.id FROM Enrollment e
                   WHERE e.invoiceId = i.id
               )
+              AND NOT EXISTS (
+                  SELECT r.id FROM Invoice r
+                  WHERE r.originalInvoiceId = i.id AND r.type = :refundType
+                    AND r.status = :refundStatus
+              )
             """)
     Page<Invoice> findPaidEnrollmentCandidates(@Param("courseId") Long courseId,
             @Param("type") InvoiceType type, @Param("status") InvoiceStatus status,
+            @Param("refundType") InvoiceType refundType, @Param("refundStatus") InvoiceStatus refundStatus,
             @Param("search") String search,
             @Param("courseType") CourseType courseType, Pageable pageable);
 
