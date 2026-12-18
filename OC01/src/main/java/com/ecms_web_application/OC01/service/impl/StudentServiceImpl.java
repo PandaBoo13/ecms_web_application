@@ -1132,4 +1132,28 @@ public class StudentServiceImpl implements StudentService {
             }
         }
     }
+
+    @Override
+    @Transactional(readOnly = true)
+    public StudentResponse getByAccountId(Long accountId) {
+        if (accountId == null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "accountId không được để trống");
+        }
+        Student student = studentRepository.findByUserId(accountId)
+                .orElseThrow(() -> new ErrorHandler(
+                        HttpStatus.NOT_FOUND, "Không tìm thấy học viên gắn với tài khoản ID: " + accountId));
+        return toResponse(student);
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public StudentDetailResponse getDetailByAccountId(Long accountId) {
+        if (accountId == null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "accountId không được để trống");
+        }
+        Student student = studentRepository.findByUserId(accountId)
+                .orElseThrow(() -> new ErrorHandler(
+                        HttpStatus.NOT_FOUND, "Không tìm thấy học viên gắn với tài khoản ID: " + accountId));
+        return getDetailById(student.getId());
+    }
 }

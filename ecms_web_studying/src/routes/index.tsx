@@ -17,7 +17,7 @@ import StudentDashboardPage from '@/pages/student/dashboard/StudentDashboardPage
 import MyCoursesPage from '@/pages/student/my-courses/MyCoursesPage';
 import CourseLearnPage from '@/pages/student/my-courses/CourseLearnPage';
 
-// 🆕 Import trang xem tài liệu chuyên dụng (Nhớ tạo file này theo hướng dẫn trước)
+// 🆕 Import trang xem tài liệu chuyên dụng
 import CourseResourceViewerPage from '@/pages/student/my-courses/CourseResourceViewerPage';
 
 import AssignmentListPage from '@/pages/student/assignments/AssignmentListPage';
@@ -33,6 +33,9 @@ import StoryDetailPage from '@/pages/landing/StoryDetailPage';
 
 // 🆕 Import trang Lịch học
 import StudentSchedulePage from '@/pages/student/schedule/StudentSchedulePage';
+
+// 🆕 Import trang Đăng ký khuôn mặt cho học viên
+import StudentFaceEnrollPage from '@/pages/student/StudentFaceEnrollPage';
 
 export default function AppRouter() {
   return (
@@ -50,26 +53,26 @@ export default function AppRouter() {
         <Route path="/payment/vnpay-return" element={<VnpayReturnPage />} />
         <Route path="/checkout/:courseId" element={<OnlineCheckoutPage />} />
       </Route>
-      
+
       <Route element={<PublicRoute redirectIfAuthenticated />}>
         <Route path="/login" element={<LoginPage />} />
         <Route path="/forgot-password" element={<ForgotPasswordPage />} />
       </Route>
-      
+
       <Route element={<StudentRoute />}>
         <Route element={<StudentLayout />}>
           <Route path="/student" element={<Navigate to="/student/dashboard" replace />} />
           <Route path="/student/dashboard" element={<StudentDashboardPage />} />
-          
+
           <Route path="/student/schedule" element={<StudentSchedulePage />} />
-          
+
           <Route path="/student/courses" element={<MyCoursesPage />} />
           <Route path="/student/tuition" element={<TuitionPage />} />
           <Route path="/student/enrollments" element={<Navigate to="/student/courses" replace />} />
-          
+
           {/* Trang tổng quan khóa học */}
           <Route path="/student/courses/:id/learn" element={<CourseLearnPage />} />
-          
+
           {/* 🆕 Trang xem tài liệu chi tiết (Full-screen) */}
           <Route path="/student/courses/:id/learn/:resourceId" element={<CourseResourceViewerPage />} />
 
@@ -77,9 +80,12 @@ export default function AppRouter() {
           <Route path="/student/assignments/:id" element={<AssignmentDetailPage />} />
           <Route path="/student/grades" element={<GradesPage />} />
           <Route path="/student/profile" element={<ProfilePage />} />
+
+          {/* 🆕 Trang Đăng ký khuôn mặt */}
+          <Route path="/student/face-enroll" element={<StudentFaceEnrollPage />} />
         </Route>
       </Route>
-      
+
       <Route path="/403" element={<ForbiddenPage />} />
       <Route path="*" element={<NotFoundPage />} />
     </Routes>

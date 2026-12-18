@@ -26,6 +26,27 @@ export const studentApi = {
     return data.data;
   },
 
+  getMe: async (): Promise<Student> => {
+    const { data } = await api.get<RequestResponse<Student>>(
+      API_ENDPOINT.STUDENT_ME
+    );
+    return data.data;
+  },
+
+  getMyDetail: async (): Promise<StudentDetail> => {
+    const { data } = await api.get<RequestResponse<StudentDetail>>(
+      API_ENDPOINT.STUDENT_ME_DETAIL
+    );
+    return data.data;
+  },
+
+  getByAccountId: async (accountId: number): Promise<Student> => {
+    const { data } = await api.get<RequestResponse<Student>>(
+      API_ENDPOINT.STUDENT_BY_ACCOUNT(accountId)
+    );
+    return data.data;
+  },
+
   getById: async (id: number): Promise<Student> => {
     const { data } = await api.get<RequestResponse<Student>>(
       API_ENDPOINT.STUDENT_DETAIL(id)
@@ -136,4 +157,3 @@ export const studentApi = {
     await api.delete<RequestResponse<void>>(API_ENDPOINT.STUDENT_DETAIL(id));
   },
 };
-
