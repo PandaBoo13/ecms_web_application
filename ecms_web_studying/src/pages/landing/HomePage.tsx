@@ -9,6 +9,7 @@ import {
 import {
   ArrowRightOutlined,
   CloseOutlined,
+  TeamOutlined,
 } from '@ant-design/icons';
 import { Link, useNavigate } from 'react-router-dom';
 import { courseApi } from '@/services/api/course';
@@ -105,6 +106,13 @@ function HomeEducationIcon({ kind }: { kind: 'book' | 'pencil' | 'cap' }) {
     </span>
   );
 }
+
+const getRemainingSeats = (course: CourseResponse): number | null => {
+  if (typeof course.maxStudents !== 'number' || course.maxStudents <= 0) {
+    return null;
+  }
+  return Math.max(0, course.maxStudents - (course.currentStudents ?? 0));
+};
 
 export default function HomePage() {
   const navigate = useNavigate();
@@ -372,7 +380,9 @@ export default function HomePage() {
           </Card>
         ) : (
           <div className="class-rail">
-            {courses.slice(0, 3).map((c) => (
+            {courses.slice(0, 3).map((c) => {
+              const remainingSeats = getRemainingSeats(c);
+              return (
               <article className="class-pass" key={c.id}>
                 <Link
                   to={`/courses/${c.id}`}
@@ -399,6 +409,16 @@ export default function HomePage() {
                   </Paragraph>
 
                   <div className="class-pass-foot">
+                    {remainingSeats !== null && (
+                      <div className={`class-pass-seats${remainingSeats === 0 ? ' is-full' : ''}`}>
+                        <TeamOutlined />
+                        <span>
+                          {remainingSeats > 0
+                            ? t('home.classes.remainingSeats', 'Còn {count} chỗ').replace('{count}', String(remainingSeats))
+                            : t('home.classes.fullSeats', 'Hết chỗ')}
+                        </span>
+                      </div>
+                    )}
                     <div className="class-pass-price">
                       <span>{t('home.classes.tuition', 'Học phí:')}</span>
                       <strong>
@@ -432,7 +452,8 @@ export default function HomePage() {
                   </Button>
                 </div>
               </article>
-            ))}
+              );
+            })}
           </div>
         )}
       </section>

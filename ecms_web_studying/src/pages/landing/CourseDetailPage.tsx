@@ -665,7 +665,15 @@ export default function CourseDetailPage() {
                 <span className="cd-fact-copy">
                   <em>{t('detail.classSize', 'Sĩ số')}</em>
                   <strong>
-                    {course.currentStudents}/{course.maxStudents || '∞'} {t('detail.students', 'học viên')}
+                    {typeof course.maxStudents === 'number' && course.maxStudents > 0 ? (() => {
+                      const remainingSeats = Math.max(0, course.maxStudents - (course.currentStudents ?? 0));
+                      const remainingText = remainingSeats > 0
+                        ? t('detail.remainingSeats', 'Còn {count} chỗ').replace('{count}', String(remainingSeats))
+                        : t('detail.fullSeats', 'Hết chỗ');
+                      return `${course.currentStudents}/${course.maxStudents} · ${remainingText}`;
+                    })() : (
+                      `${course.currentStudents}/∞ ${t('detail.students', 'học viên')}`
+                    )}
                   </strong>
                 </span>
               </div>
