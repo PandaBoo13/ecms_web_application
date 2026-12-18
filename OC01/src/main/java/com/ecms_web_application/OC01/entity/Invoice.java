@@ -94,6 +94,10 @@ public class Invoice {
     @Column(name = "created_by")
     private Long createdBy;
 
+    /** Thời điểm đã gửi nhắc hạn thanh toán (chỉ gửi 1 lần). */
+    @Column(name = "due_reminder_sent_at")
+    private LocalDateTime dueReminderSentAt;
+
     @PrePersist
     void onCreate() {
         if (createdAt == null) createdAt = LocalDateTime.now();

@@ -457,9 +457,11 @@ public class LeadServiceImpl implements LeadService {
 
         lead.setAssignedConsultantId(newConsultantId);
         lead.setClaimedAt(newConsultantId != null ? LocalDateTime.now() : null);
-        // Khi hủy phân công về null -> đưa lại hàng đợi NEW
+        // Khi hủy phân công về null -> đưa lại hàng đợi NEW; khi phân công cho TVV mà Lead đang NEW -> chuyển IN_PROGRESS
         if (newConsultantId == null && !"CONSULTED".equalsIgnoreCase(lead.getStatus())) {
             lead.setStatus("NEW");
+        } else if (newConsultantId != null && "NEW".equalsIgnoreCase(lead.getStatus())) {
+            lead.setStatus("IN_PROGRESS");
         }
         Lead saved = leadRepository.save(lead);
 

@@ -94,7 +94,7 @@ export interface ResolvedCertificatePayload {
   };
   evaluation: {
     resultStatus: 'PASSED' | 'FAILED' | 'PENDING';
-    finalScore: number | null;
+    certificateScore: number | null;
     cefrLevel?: string | null;
     gradeLabelVi: string;
     gradeLabelEn: string;
@@ -114,7 +114,7 @@ export interface ResolvedCertificatePayload {
 export const CENTER_BRANDING: CenterBrandingConfig = {
   nameVi: 'TRUNG TÂM NGOẠI NGỮ & ĐÀO TẠO KỸ NĂNG QUỐC TẾ',
   nameEn: 'INTERNATIONAL LANGUAGE & SKILLS TRAINING CENTER',
-  governingBodyVi: 'SỞ GIÁO DỤC VÀ ĐÀO TẠO TP. HỒ CHÍ MINH',
+  governingBodyVi: 'SỞ GIÁO DỤC VÀ ĐÀO TẠO TP.HCM',
   governingBodyEn: 'DEPARTMENT OF EDUCATION AND TRAINING',
   licenseNumber: 'GPĐK: 128/QĐ-SGDĐT',
   address: 'Khu Công Nghệ Cao, Phường Tăng Nhơn Phú, TP. Hồ Chí Minh',
@@ -259,7 +259,7 @@ export function buildInternalCertificatePayload(params: {
     dateOfBirth?: string | null;
   };
   scores?: Record<string, number | null | undefined>;
-  finalScore?: number | null;
+  certificateScore?: number | null;
   cefrLevel?: string | null;
   resultStatus?: 'PASSED' | 'FAILED' | 'PENDING';
 }): ResolvedCertificatePayload {
@@ -284,8 +284,8 @@ export function buildInternalCertificatePayload(params: {
     .filter((s): s is number => s !== null);
 
   const computedFinal =
-    typeof params.finalScore === 'number'
-      ? params.finalScore
+    typeof params.certificateScore === 'number'
+      ? params.certificateScore
       : validScores.length > 0
         ? Number(
             (
@@ -332,7 +332,7 @@ export function buildInternalCertificatePayload(params: {
     },
     evaluation: {
       resultStatus: resolvedStatus,
-      finalScore: computedFinal,
+      certificateScore: computedFinal,
       cefrLevel: params.cefrLevel || matchedGrade?.cefrEquivalent || null,
       gradeLabelVi: matchedGrade?.labelVi || (resolvedStatus === 'PASSED' ? 'Đạt' : 'Chưa xếp loại'),
       gradeLabelEn: matchedGrade?.labelEn || (resolvedStatus === 'PASSED' ? 'Passed' : 'Unclassified'),

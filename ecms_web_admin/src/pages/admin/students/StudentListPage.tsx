@@ -45,6 +45,8 @@ import {
   LockOutlined,
   UnlockOutlined,
   MoreOutlined,
+  WarningOutlined,
+  SendOutlined,
 } from '@ant-design/icons';
 import type { ColumnsType } from 'antd/es/table';
 import toast from 'react-hot-toast';
@@ -56,6 +58,8 @@ import StatusTag from '@/components/common/StatusTag';
 import DateDisplay from '@/components/common/DateDisplay';
 import UserAvatar from '@/components/common/UserAvatar';
 import StatsCard from '@/components/common/StatsCard';
+import { buildStudent360TabItems } from '@/components/student/Student360Tabs';
+import GuardianReportModal from '@/components/student/GuardianReportModal';
 import { useTranslation } from '@/hooks/useTranslation';
 
 import { studentApi } from '@/services/api/students';
@@ -83,6 +87,9 @@ interface StudentStats {
   inactiveCount: number;
 }
 
+const getCleanCourseName = (title?: string) =>
+  (title || '').split('-')[0].trim();
+
 const StudentListPage = () => {
   const { t } = useTranslation();
 
@@ -96,7 +103,7 @@ const StudentListPage = () => {
   const [pageSize, setPageSize] = useState(20);
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState<StudentStatus | undefined>();
-  const [courseFilter, setCourseFilter] = useState<number | undefined>();
+  const [courseFilter, setCourseFilter] = useState<string | undefined>();
   const [courses, setCourses] = useState<Array<{ id: number; title: string; code?: string }>>([]);
 
   // Load courses for course filter dropdown
@@ -138,6 +145,12 @@ const StudentListPage = () => {
   const [studentDetail, setStudentDetail] = useState<StudentDetail | null>(null);
   const [detailLoading, setDetailLoading] = useState(false);
 
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [reportModalMode, setReportModalMode] = useState<'single' | 'bulk'>('single');
+  const [reportTargetStudent, setReportTargetStudent] = useState<Student | null>(null);
+  const [codeLookup, setCodeLookup] = useState('');
+  const [codeLookupLoading, setCodeLookupLoading] = useState(false);
+
   const [createForm] = Form.useForm();
   const [updateForm] = Form.useForm();
   const [statusForm] = Form.useForm();
@@ -164,23 +177,81 @@ const StudentListPage = () => {
     }
   }, []);
 
+  const courseFilterOptions = useMemo(() => {
+    const seen = new Set<string>();
+    const opts: Array<{ value: string; label: string }> = [];
+    for (const c of courses) {
+      const name = getCleanCourseName(c.title);
+      if (name && !seen.has(name)) {
+        seen.add(name);
+        opts.push({ value: name, label: name });
+      }
+    }
+    return opts;
+  }, [courses]);
+
   // ══════════════════════════════════════════════════════════════
   // FETCH DATA
   // ══════════════════════════════════════════════════════════════
   const fetchData = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await studentApi.search({
+      const baseParams = {
         search: keyword.trim() || undefined,
         status: statusFilter,
-        courseId: courseFilter,
-        page,
-        size: pageSize,
         sortBy: 'createdAt',
-        direction: 'desc',
-      });
-      setData(res.content);
-      setTotal(res.totalElements);
+        direction: 'desc' as const,
+      };
+
+      if (!courseFilter) {
+        const res = await studentApi.search({
+          ...baseParams,
+          page,
+          size: pageSize,
+        });
+        setData(res.content);
+        setTotal(res.totalElements);
+      } else {
+        const matchedCourseIds = courses
+          .filter((c) => getCleanCourseName(c.title) === courseFilter)
+          .map((c) => c.id);
+
+        if (matchedCourseIds.length === 0) {
+          setData([]);
+          setTotal(0);
+        } else if (matchedCourseIds.length === 1) {
+          const res = await studentApi.search({
+            ...baseParams,
+            courseId: matchedCourseIds[0],
+            page,
+            size: pageSize,
+          });
+          setData(res.content);
+          setTotal(res.totalElements);
+        } else {
+          const responses = await Promise.all(
+            matchedCourseIds.map((id) =>
+              studentApi.search({
+                ...baseParams,
+                courseId: id,
+                page: 0,
+                size: 1000,
+              })
+            )
+          );
+          const mergedMap = new Map<number, Student>();
+          for (const res of responses) {
+            for (const item of res.content || []) {
+              mergedMap.set(item.id, item);
+            }
+          }
+          const merged = Array.from(mergedMap.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          setTotal(merged.length);
+          setData(merged.slice(page * pageSize, (page + 1) * pageSize));
+        }
+      }
     } catch (err) {
       const e = err as { message?: string };
       toast.error(e?.message || 'Không thể tải danh sách học viên');
@@ -189,7 +260,7 @@ const StudentListPage = () => {
     } finally {
       setLoading(false);
     }
-  }, [page, pageSize, keyword, statusFilter, courseFilter]);
+  }, [page, pageSize, keyword, statusFilter, courseFilter, courses]);
 
   useEffect(() => {
     fetchData();
@@ -209,7 +280,7 @@ const StudentListPage = () => {
     setPage(0);
   };
 
-  const handleCourseChange = (val?: number) => {
+  const handleCourseChange = (val?: string) => {
     setCourseFilter(val);
     setPage(0);
   };
@@ -244,6 +315,21 @@ const StudentListPage = () => {
     setSelectedStudent(student);
     setDetailDrawerVisible(true);
     loadStudentDetail(student.id);
+  };
+
+  const handleLookupByCode = async (rawCode: string) => {
+    const code = rawCode.trim();
+    if (!code) return;
+    setCodeLookupLoading(true);
+    try {
+      const found = await studentApi.getByCode(code);
+      handleOpenDetail(found);
+    } catch (err) {
+      const e = err as { message?: string };
+      toast.error(e?.message || 'Không tìm thấy học viên với mã này');
+    } finally {
+      setCodeLookupLoading(false);
+    }
   };
 
   // ══════════════════════════════════════════════════════════════
@@ -425,6 +511,17 @@ const StudentListPage = () => {
                     </Tag>
                   </Tooltip>
                 )}
+                {record.attendanceRisk && (
+                  <Tooltip title={record.attendanceRiskReason || 'Học viên có nguy cơ nghỉ học'}>
+                    <Tag
+                      color="error"
+                      icon={<WarningOutlined />}
+                      className="!rounded-full !px-1.5 !text-[11px] !m-0 !leading-[18px] !inline-flex !items-center !gap-1"
+                    >
+                      Nguy cơ nghỉ
+                    </Tag>
+                  </Tooltip>
+                )}
               </div>
               <div className="flex items-center gap-2.5 mt-1">
                 {record.phone && (
@@ -553,6 +650,16 @@ const StudentListPage = () => {
                     },
                   },
                   {
+                    key: 'notify-guardian',
+                    icon: <SendOutlined style={{ color: '#2563eb' }} />,
+                    label: 'Gửi báo cáo phụ huynh',
+                    onClick: () => {
+                      setReportModalMode('single');
+                      setReportTargetStudent(record);
+                      setReportModalOpen(true);
+                    },
+                  },
+                  {
                     key: 'status',
                     icon: <SyncOutlined style={{ color: '#722ed1' }} />,
                     label: t('student.tooltip.changeStatus'),
@@ -643,6 +750,17 @@ const StudentListPage = () => {
         }
         extra={
           <Space>
+            <Button
+              icon={<SendOutlined />}
+              onClick={() => {
+                setReportModalMode('bulk');
+                setReportTargetStudent(null);
+                setReportModalOpen(true);
+              }}
+              style={{ borderRadius: 8, height: 38, fontWeight: 500 }}
+            >
+              Gửi báo cáo hàng loạt
+            </Button>
             <Button
               icon={<ReloadOutlined spin={loading} />}
               onClick={handleRefresh}
@@ -744,18 +862,26 @@ const StudentListPage = () => {
           searchPlaceholder={t('student.filter.searchPlaceholder')}
           extra={
             <Space wrap size={10}>
+              <Input.Search
+                placeholder="Tra cứu theo mã HV..."
+                allowClear
+                enterButton="Tra mã"
+                loading={codeLookupLoading}
+                value={codeLookup}
+                onChange={(e) => setCodeLookup(e.target.value)}
+                onSearch={handleLookupByCode}
+                style={{ width: 230 }}
+              />
+
               <Select
                 showSearch
                 allowClear
                 placeholder="Lọc theo khóa học"
-                style={{ width: 240, height: 38 }}
+                style={{ width: 220, height: 38 }}
                 value={courseFilter}
                 onChange={handleCourseChange}
                 optionFilterProp="label"
-                options={courses.map((c) => ({
-                  value: c.id,
-                  label: `${c.title} (${c.code})`,
-                }))}
+                options={courseFilterOptions}
               />
 
               <Select
@@ -1156,21 +1282,41 @@ const StudentListPage = () => {
                   {selectedStudent?.studentCode}
                 </Tag>
                 <StatusTag status={selectedStudent?.status || 'ACTIVE'} />
-                {selectedStudent?.isAccountLocked && (
+                {(selectedStudent?.isAccountLocked || studentDetail?.isAccountLocked) && (
                   <Tag color="error" icon={<LockOutlined />}>
                     {t('user.locked')}
                   </Tag>
+                )}
+                {(selectedStudent?.attendanceRisk || studentDetail?.attendanceRisk) && (
+                  <Tooltip title={studentDetail?.attendanceRiskReason || selectedStudent?.attendanceRiskReason || 'Học viên có nguy cơ nghỉ học'}>
+                    <Tag color="error" icon={<WarningOutlined />}>
+                      Nguy cơ nghỉ học
+                    </Tag>
+                  </Tooltip>
                 )}
               </div>
             </div>
           </div>
         }
         placement="right"
-        width={720}
+        width={860}
         open={detailDrawerVisible}
         onClose={() => setDetailDrawerVisible(false)}
         extra={
           <Space>
+            {studentDetail && (
+              <Button
+                icon={<SendOutlined />}
+                className="!rounded-lg !h-9 !font-medium"
+                onClick={() => {
+                  setReportModalMode('single');
+                  setReportTargetStudent(studentDetail);
+                  setReportModalOpen(true);
+                }}
+              >
+                Gửi báo cáo
+              </Button>
+            )}
             {studentDetail && (
               studentDetail.isAccountLocked ? (
                 <Button
@@ -1336,6 +1482,7 @@ const StudentListPage = () => {
                   </div>
                 ),
               },
+              ...buildStudent360TabItems(studentDetail),
               {
                 key: 'guardians',
                 label: (
@@ -1507,6 +1654,15 @@ const StudentListPage = () => {
           />
         )}
       </Drawer>
+
+      <GuardianReportModal
+        open={reportModalOpen}
+        mode={reportModalMode}
+        student={reportTargetStudent}
+        courses={courses}
+        defaultCourseId={courses.find((c) => getCleanCourseName(c.title) === courseFilter)?.id}
+        onClose={() => setReportModalOpen(false)}
+      />
 
     </PageContainer>
   );

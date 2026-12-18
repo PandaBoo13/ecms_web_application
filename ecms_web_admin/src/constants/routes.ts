@@ -151,12 +151,6 @@ export const INSTRUCTOR_MENU: MenuItem[] = [
     path: '/instructor/courses',
   },
   {
-    key: '/instructor/students',
-    label: 'Học viên',
-    icon: 'TeamOutlined',
-    path: '/instructor/students',
-  },
-  {
     key: '/instructor/assignments',
     label: 'Bài tập',
     icon: 'ProfileOutlined',

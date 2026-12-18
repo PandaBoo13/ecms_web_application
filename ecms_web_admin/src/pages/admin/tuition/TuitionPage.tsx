@@ -224,7 +224,10 @@ export default function TuitionPage() {
   const updateOptions = selectedInvoice ? [
     ...(selectedInvoice.type === 'TUITION_PAYMENT' && ['PENDING', 'OVERDUE'].includes(selectedInvoice.status) ? [
       { value: 'cash', label: 'Xác nhận đã thu tiền mặt' }, { value: 'transfer', label: 'Xác nhận đã chuyển khoản' },
-      ...(canCancelInvoice ? [{ value: 'cancel', label: 'Hủy hóa đơn' }] : []),
+      ...(canCancelInvoice && selectedInvoice.courseType === 'OFFLINE'
+        && selectedInvoice.paymentMethod === 'BANK_TRANSFER'
+        ? [{ value: 'cancel', label: 'Hủy hóa đơn' }]
+        : []),
     ] : []),
     ...(selectedInvoice.status === 'PENDING' && selectedInvoice.type === 'TUITION_PAYMENT'
       && selectedInvoice.studentId == null

@@ -35,6 +35,8 @@ export interface CourseResponse {
 
   /** Tổng số buổi dự kiến (COURSE OFFLINE) */
   totalSessionsExpected?: number;
+  /** Tỷ lệ vắng tối đa cho khóa OFFLINE; backend dùng mặc định nếu bỏ trống. */
+  maxAbsencePercent?: number | null;
 
   learningMode?: LearningMode;
   allowedRoomIds?: number[];

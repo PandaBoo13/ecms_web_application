@@ -5,6 +5,7 @@ import com.google.zxing.EncodeHintType;
 import com.google.zxing.client.j2se.MatrixToImageWriter;
 import com.google.zxing.common.BitMatrix;
 import com.google.zxing.qrcode.QRCodeWriter;
+import com.openhtmltopdf.outputdevice.helper.BaseRendererBuilder;
 import com.openhtmltopdf.pdfboxout.PdfRendererBuilder;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
@@ -15,7 +16,10 @@ import java.io.File;
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.Base64;
+import java.util.Comparator;
 import java.util.HashMap;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 @Component
@@ -62,18 +66,44 @@ public class DocumentPdfGenerator {
     }
 
     private void registerSystemUnicodeFont(PdfRendererBuilder builder) {
-        // Ưu tiên font hệ thống hỗ trợ đầy đủ tiếng Việt Unicode trên Windows/Linux/macOS
-        String[] candidatePaths = {
+        // Ưu tiên font Serif (Times New Roman) hỗ trợ đầy đủ tiếng Việt Unicode + Bold/Italic
+        String[][] serifFonts = {
+                {"C:/Windows/Fonts/times.ttf", "400", "NORMAL"},
+                {"C:/Windows/Fonts/timesbd.ttf", "700", "NORMAL"},
+                {"C:/Windows/Fonts/timesi.ttf", "400", "ITALIC"},
+                {"C:/Windows/Fonts/timesbi.ttf", "700", "ITALIC"},
+                {"/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf", "400", "NORMAL"},
+                {"/usr/share/fonts/truetype/liberation/LiberationSerif-Bold.ttf", "700", "NORMAL"},
+                {"/usr/share/fonts/truetype/liberation/LiberationSerif-Italic.ttf", "400", "ITALIC"},
+                {"/usr/share/fonts/truetype/liberation/LiberationSerif-BoldItalic.ttf", "700", "ITALIC"},
+                {"/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf", "400", "NORMAL"},
+                {"/usr/share/fonts/truetype/dejavu/DejaVuSerif-Bold.ttf", "700", "NORMAL"},
+                {"/System/Library/Fonts/Supplemental/Times New Roman.ttf", "400", "NORMAL"}
+        };
+        boolean registered = false;
+        for (String[] entry : serifFonts) {
+            File fontFile = new File(entry[0]);
+            if (fontFile.exists() && fontFile.isFile()) {
+                int weight = Integer.parseInt(entry[1]);
+                BaseRendererBuilder.FontStyle style = "ITALIC".equals(entry[2])
+                        ? BaseRendererBuilder.FontStyle.ITALIC
+                        : BaseRendererBuilder.FontStyle.NORMAL;
+                builder.useFont(fontFile, "DocSerif", weight, style, true);
+                registered = true;
+            }
+        }
+        if (registered) return;
+
+        // Fallback sans-serif nếu hệ thống không có font Serif
+        String[] fallbackPaths = {
                 "C:/Windows/Fonts/arial.ttf",
-                "C:/Windows/Fonts/times.ttf",
                 "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf",
                 "/System/Library/Fonts/Supplemental/Arial.ttf"
         };
-        for (String path : candidatePaths) {
+        for (String path : fallbackPaths) {
             File fontFile = new File(path);
             if (fontFile.exists() && fontFile.isFile()) {
-                builder.useFont(fontFile, "DocUnicode");
+                builder.useFont(fontFile, "DocSerif");
                 return;
             }
         }
@@ -111,111 +141,161 @@ public class DocumentPdfGenerator {
         String dob = escapeXml(str(snapshot.get("studentDob")));
         String courseTitle = escapeXml(str(snapshot.get("courseTitle")));
         String courseCode = escapeXml(str(snapshot.get("courseCode")));
+        String courseTypeRaw = str(snapshot.get("courseType"));
+        String deliveryMode = "ONLINE".equalsIgnoreCase(courseTypeRaw)
+                ? "Học trực tuyến"
+                : "Trực tiếp tại Trung tâm";
         String certName = escapeXml(str(snapshot.get("certificateTypeName")));
-        String issuerName = escapeXml(StringUtils.hasText(str(snapshot.get("issuerName")))
-                ? str(snapshot.get("issuerName"))
-                : "TRUNG TÂM ĐÀO TẠO NGOẠI NGỮ ECMS");
+        String configuredIssuer = str(snapshot.get("issuerName"));
+        if (!StringUtils.hasText(configuredIssuer)
+                || configuredIssuer.equalsIgnoreCase("Bộ Giáo dục & Đào tạo / Đơn vị khảo thí được cấp phép")
+                || configuredIssuer.equalsIgnoreCase("Bộ Giáo dục và Đào tạo / Đơn vị khảo thí được cấp phép")) {
+            configuredIssuer = "TRUNG TÂM NGOẠI NGỮ & ĐÀO TẠO KỸ NĂNG QUỐC TẾ";
+        }
+        String issuerName = escapeXml(configuredIssuer);
 
         String issuedDateStr = issuedAt != null ? issuedAt.format(DATE_FMT) : "";
         String expiresDateStr = expiresAt != null ? expiresAt.format(DATE_FMT) : "Vô thời hạn";
 
-        StringBuilder scoreRows = new StringBuilder();
+        StringBuilder scoreChips = new StringBuilder();
         if (scores != null && !scores.isEmpty()) {
-            for (Map.Entry<String, Object> entry : scores.entrySet()) {
-                if (entry.getValue() != null) {
-                    scoreRows.append("<tr>")
-                            .append("<td>").append(escapeXml(formatLabel(entry.getKey()))).append("</td>")
-                            .append("<td class=\"val\">").append(escapeXml(String.valueOf(entry.getValue()))).append("</td>")
-                            .append("</tr>");
-                }
+            List<Map.Entry<String, Object>> sortedEntries = scores.entrySet().stream()
+                    .filter(e -> e.getValue() != null)
+                    .sorted(Comparator.comparingInt(e -> scoreSortOrder(e.getKey())))
+                    .toList();
+            for (Map.Entry<String, Object> entry : sortedEntries) {
+                scoreChips.append("<span class=\"score-chip\">")
+                        .append(escapeXml(formatLabel(entry.getKey())))
+                        .append(": <strong>").append(escapeXml(String.valueOf(entry.getValue())))
+                        .append("</strong></span>");
             }
         }
 
         String defaultCss = """
-                @page { size: A4 landscape; margin: 14mm; }
+                @page { size: A4 landscape; margin: 12mm; }
                 body {
-                    font-family: 'DocUnicode', sans-serif;
-                    color: #1e293b;
+                    font-family: 'DocSerif', serif;
+                    color: #0f172a;
                     margin: 0;
                     padding: 0;
                 }
                 .frame {
-                    border: 4px double #1e3a8a;
-                    padding: 24px 32px;
-                    height: 168mm;
+                    border: 6px double #1e3a8a;
+                    padding: 20px 36px;
+                    height: 172mm;
                     box-sizing: border-box;
                     position: relative;
                     background: #ffffff;
                 }
                 .header {
                     text-align: center;
-                    border-bottom: 1px solid #cbd5e1;
-                    padding-bottom: 10px;
+                }
+                .governing {
+                    font-size: 9.5pt;
+                    color: #334155;
+                    letter-spacing: .5px;
                 }
                 .issuer {
-                    font-size: 13pt;
+                    font-size: 12.5pt;
                     font-weight: bold;
                     color: #1e3a8a;
-                    letter-spacing: 1px;
+                    letter-spacing: .4px;
+                    margin-top: 2px;
+                }
+                .issuer-en {
+                    font-size: 8.5pt;
+                    color: #64748b;
+                    letter-spacing: .6px;
+                    margin-top: 2px;
+                }
+                .license {
+                    font-size: 8.5pt;
+                    font-style: italic;
+                    color: #64748b;
+                    margin-top: 2px;
+                }
+                .header-divider {
+                    width: 68px;
+                    height: 2px;
+                    background-color: #1e3a8a;
+                    margin: 8px auto 12px auto;
                 }
                 .title {
-                    font-size: 24pt;
+                    font-size: 20pt;
                     font-weight: bold;
-                    color: #b45309;
-                    margin: 10px 0 4px 0;
-                    letter-spacing: 1.5px;
+                    color: #0f172a;
+                    margin: 0 0 3px 0;
+                    letter-spacing: .6px;
                 }
                 .subtitle {
-                    font-size: 12pt;
-                    color: #475569;
+                    font-size: 10pt;
+                    color: #1e3a8a;
+                    letter-spacing: 1.8px;
+                    font-weight: normal;
                 }
                 .body-section {
                     text-align: center;
                     margin-top: 14px;
                 }
+                .certify-label {
+                    font-size: 10.5pt;
+                    font-style: italic;
+                    color: #475569;
+                    margin: 4px 0;
+                }
                 .recipient {
-                    font-size: 20pt;
+                    font-size: 22pt;
                     font-weight: bold;
                     color: #0f172a;
-                    margin: 6px 0;
+                    margin: 6px 0 4px 0;
                     text-transform: uppercase;
                 }
                 .meta {
-                    font-size: 10.5pt;
-                    color: #334155;
+                    font-size: 10pt;
+                    color: #475569;
                     margin: 4px 0;
                 }
                 .course-title {
-                    font-size: 14pt;
+                    font-size: 13.5pt;
                     font-weight: bold;
-                    color: #1e3a8a;
-                    margin: 8px 0;
+                    color: #0f172a;
+                    margin: 6px 0 4px 0;
                 }
-                .score-table {
-                    width: 62%;
-                    margin: 10px auto;
-                    border-collapse: collapse;
-                    font-size: 10pt;
+                .result-line {
+                    font-size: 10.5pt;
+                    color: #1e293b;
+                    margin: 8px 0 6px 0;
                 }
-                .score-table th, .score-table td {
+                .score-box {
+                    margin: 8px auto 0 auto;
+                    text-align: center;
+                }
+                .score-chip {
+                    display: inline-block;
                     border: 1px solid #cbd5e1;
-                    padding: 5px 10px;
-                    text-align: left;
+                    background: #f8fafc;
+                    border-radius: 4px;
+                    padding: 3px 9px;
+                    margin: 2px 4px;
+                    font-size: 9pt;
+                    color: #334155;
                 }
-                .score-table th {
-                    background-color: #f1f5f9;
-                    color: #1e3a8a;
+                .score-note {
+                    font-size: 9.5pt;
+                    color: #64748b;
+                    font-style: italic;
+                    margin-top: 8px;
                 }
-                .score-table td.val {
-                    text-align: right;
-                    font-weight: bold;
+                .rule {
+                    border-top: 1px dashed #cbd5e1;
+                    margin-top: 18px;
                 }
                 .footer {
                     position: absolute;
                     bottom: 20px;
-                    left: 32px;
-                    right: 32px;
-                    width: calc(100% - 64px);
+                    left: 36px;
+                    right: 36px;
+                    width: calc(100% - 72px);
                 }
                 .footer-table {
                     width: 100%;
@@ -224,15 +304,36 @@ public class DocumentPdfGenerator {
                 .footer-table td {
                     vertical-align: bottom;
                     font-size: 9.5pt;
-                    color: #475569;
+                    color: #334155;
+                }
+                .verify-meta {
+                    line-height: 1.55;
                 }
                 .sign-box {
-                    text-align: right;
+                    text-align: center;
+                    width: 240px;
                 }
                 .sign-title {
                     font-weight: bold;
+                    font-size: 10pt;
                     color: #0f172a;
-                    margin-bottom: 36px;
+                }
+                .sign-en {
+                    font-size: 8pt;
+                    color: #64748b;
+                    margin-top: 1px;
+                }
+                .sign-hint {
+                    font-size: 8.5pt;
+                    font-style: italic;
+                    color: #94a3b8;
+                    margin-top: 16px;
+                }
+                .sign-name {
+                    font-weight: bold;
+                    font-size: 10.5pt;
+                    color: #0f172a;
+                    margin-top: 14px;
                 }
                 """;
 
@@ -262,10 +363,10 @@ public class DocumentPdfGenerator {
                     + appliedCss + "</style></head><body>" + renderedBody + "</body></html>";
         }
 
-        String docHeading = isCert ? "CHỨNG CHỈ HOÀN THÀNH KHÓA HỌC" : "BẢNG ĐIỂM KẾT QUẢ HỌC TẬP";
-        String certLine = (isCert && StringUtils.hasText(certName))
-                ? "<div class=\"subtitle\">Chuẩn đầu ra: <strong>" + certName + "</strong></div>"
-                : "";
+        String docHeading = isCert
+                ? (StringUtils.hasText(certName) ? certName.toUpperCase(Locale.ROOT) : "CHỨNG CHỈ HOÀN THÀNH KHÓA HỌC")
+                : "BẢNG ĐIỂM KẾT QUẢ HỌC TẬP";
+        String certLine = isCert ? "<div class=\"subtitle\">CERTIFICATE OF ENGLISH PROFICIENCY</div>" : "";
         String cefrLine = StringUtils.hasText(cefrLevel)
                 ? " | Trình độ CEFR: <strong>" + escapeXml(cefrLevel) + "</strong>"
                 : "";
@@ -273,10 +374,9 @@ public class DocumentPdfGenerator {
                 ? "Kết quả: <strong>" + escapeXml(overallResult) + "</strong>" + cefrLine
                 : "";
 
-        String scoreSection = scoreRows.length() > 0
-                ? "<table class=\"score-table\"><thead><tr><th>Hạng mục / Kỹ năng</th><th style=\"text-align:right;\">Điểm số</th></tr></thead><tbody>"
-                + scoreRows + "</tbody></table>"
-                : "";
+        String scoreSection = scoreChips.length() > 0
+                ? "<div class=\"score-box\">" + scoreChips + "</div>"
+                : "<div class=\"score-note\">Chưa cập nhật bảng điểm chi tiết</div>";
 
         return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n"
                 + "<!DOCTYPE html PUBLIC \"-//W3C//DTD XHTML 1.0 Strict//EN\" \"http://www.w3.org/TR/xhtml1/DTD/xhtml1-strict.dtd\">\n"
@@ -285,33 +385,37 @@ public class DocumentPdfGenerator {
                 + "<body>\n"
                 + "<div class=\"frame\">\n"
                 + "  <div class=\"header\">\n"
+                + "    <div class=\"governing\">SỞ GIÁO DỤC VÀ ĐÀO TẠO TP. HỒ CHÍ MINH</div>\n"
                 + "    <div class=\"issuer\">" + issuerName + "</div>\n"
+                + "    <div class=\"issuer-en\">INTERNATIONAL LANGUAGE &amp; SKILLS TRAINING CENTER</div>\n"
+                + "    <div class=\"license\">GPĐK: 128/QĐ-SGDĐT</div>\n"
+                + "    <div class=\"header-divider\"></div>\n"
                 + "    <div class=\"title\">" + docHeading + "</div>\n"
                 + "    " + certLine + "\n"
                 + "  </div>\n"
                 + "  <div class=\"body-section\">\n"
-                + "    <div class=\"meta\">Chứng nhận học viên:</div>\n"
+                + "    <div class=\"certify-label\">Chứng nhận học viên:</div>\n"
                 + "    <div class=\"recipient\">" + studentName + "</div>\n"
                 + "    <div class=\"meta\">Mã học viên: <strong>" + studentCode + "</strong>"
-                + (StringUtils.hasText(dob) ? " — Ngày sinh: <strong>" + dob + "</strong>" : "") + "</div>\n"
-                + "    <div class=\"meta\">Đã hoàn thành chương trình đào tạo:</div>\n"
-                + "    <div class=\"course-title\">" + courseTitle + " (" + courseCode + ")</div>\n"
-                + "    <div class=\"meta\">" + resultLine + "</div>\n"
+                + (StringUtils.hasText(dob) ? " • Ngày sinh: <strong>" + dob + "</strong>" : "") + "</div>\n"
+                + "    <div class=\"meta\" style=\"margin-top: 8px;\">Đã hoàn thành chương trình đào tạo khóa học:</div>\n"
+                + "    <div class=\"course-title\">“" + courseTitle + "”</div>\n"
+                + "    <div class=\"meta\">Mã khóa học: <strong>" + courseCode + "</strong> • Hình thức đào tạo: <strong>" + deliveryMode + "</strong></div>\n"
+                + "    <div class=\"result-line\">" + resultLine + "</div>\n"
                 + "    " + scoreSection + "\n"
+                + "    <div class=\"rule\"></div>\n"
                 + "  </div>\n"
                 + "  <div class=\"footer\">\n"
                 + "    <table class=\"footer-table\"><tr>\n"
-                + "      <td style=\"width:110px;\"><img src=\"data:image/png;base64," + qrBase64 + "\" style=\"width:95px;height:95px;\" alt=\"QR\"/></td>\n"
-                + "      <td>\n"
+                + "      <td class=\"verify-meta\">\n"
                 + "        <div>Số hiệu văn bằng: <strong>" + escapeXml(documentNo) + "</strong></div>\n"
-                + "        <div>Mã xác thực: <strong>" + escapeXml(verificationCode) + "</strong></div>\n"
-                + "        <div>Ngày cấp: <strong>" + issuedDateStr + "</strong> — Hiệu lực: <strong>" + expiresDateStr + "</strong></div>\n"
-                + "        <div>Tra cứu trực tuyến: " + escapeXml(verificationUrl) + "</div>\n"
+                + "        <div>Ngày cấp: <strong>" + issuedDateStr + "</strong></div>\n"
                 + "      </td>\n"
                 + "      <td class=\"sign-box\">\n"
-                + "        <div>Ngày " + issuedDateStr + "</div>\n"
                 + "        <div class=\"sign-title\">GIÁM ĐỐC TRUNG TÂM</div>\n"
-                + "        <div><em>(Đã ký và đóng dấu điện tử)</em></div>\n"
+                + "        <div class=\"sign-en\">CENTER DIRECTOR</div>\n"
+                + "        <div class=\"sign-hint\">(Ký tên &amp; Đóng dấu)</div>\n"
+                + "        <div class=\"sign-name\">ThS. NGUYỄN VĂN AN</div>\n"
                 + "      </td>\n"
                 + "    </tr></table>\n"
                 + "  </div>\n"
@@ -319,14 +423,28 @@ public class DocumentPdfGenerator {
                 + "</body></html>";
     }
 
+    private int scoreSortOrder(String key) {
+        if (key == null) return 99;
+        return switch (key.trim().toLowerCase(Locale.ROOT)) {
+            case "listening" -> 1;
+            case "reading" -> 2;
+            case "writing" -> 3;
+            case "speaking" -> 4;
+            case "overall", "total", "certificatescore", "final", "finalscore" -> 5;
+            default -> 10;
+        };
+    }
+
     private String formatLabel(String key) {
-        return switch (key) {
-            case "finalScore" -> "Điểm tổng kết (Final Score)";
-            case "LISTENING", "listening" -> "Nghe (Listening)";
-            case "READING", "reading" -> "Đọc (Reading)";
-            case "SPEAKING", "speaking" -> "Nói (Speaking)";
-            case "WRITING", "writing" -> "Viết (Writing)";
-            case "TOTAL", "total" -> "Tổng điểm (Total)";
+        if (key == null) return "";
+        return switch (key.trim().toLowerCase(Locale.ROOT)) {
+            case "listening" -> "Listening";
+            case "reading" -> "Reading";
+            case "writing" -> "Writing";
+            case "speaking" -> "Speaking";
+            case "overall" -> "Overall";
+            case "total" -> "Total";
+            case "certificatescore", "finalscore" -> "Overall";
             default -> key;
         };
     }

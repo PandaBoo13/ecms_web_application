@@ -7,6 +7,7 @@ import com.ecms_web_application.OC01.entity.Enrollment;
 import com.ecms_web_application.OC01.entity.EnrollmentStatusLog;
 import com.ecms_web_application.OC01.entity.Role;
 import com.ecms_web_application.OC01.entity.Student;
+import com.ecms_web_application.OC01.entity.certificate.IssuedDocument;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.course.Session;
 import com.ecms_web_application.OC01.entity.enums.AttendanceStatus;
@@ -22,7 +23,9 @@ import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.repository.AttendanceRecordRepository;
 import com.ecms_web_application.OC01.repository.AuditLogRepository;
+import com.ecms_web_application.OC01.repository.CertificateTypeRepository;
 import com.ecms_web_application.OC01.repository.CourseRepository;
+import com.ecms_web_application.OC01.repository.IssuedDocumentRepository;
 import com.ecms_web_application.OC01.repository.CourseResourceRepository;
 import com.ecms_web_application.OC01.repository.EnrollmentRepository;
 import com.ecms_web_application.OC01.repository.EnrollmentStatusLogRepository;
@@ -97,6 +100,8 @@ class CourseCompletionTest {
     @Mock ApplicationEventPublisher eventPublisher;
     @Mock RequestRepository requestRepository;
     @Mock RequestService requestService;
+    @Mock IssuedDocumentRepository issuedDocumentRepository;
+    @Mock CertificateTypeRepository certificateTypeRepository;
     @InjectMocks EnrollmentServiceImpl service;
 
     private Course course;
@@ -121,7 +126,6 @@ class CourseCompletionTest {
         enrollment.setStudentId(STUDENT_ID);
         enrollment.setStatus(EnrollmentStatus.ACTIVE);
         enrollment.setEnrolledAt(LocalDateTime.now().minusDays(30));
-        enrollment.setFinalScore(new BigDecimal("85"));
 
         Student student = new Student();
         student.setId(STUDENT_ID);
@@ -132,7 +136,10 @@ class CourseCompletionTest {
         Request approvedGrade = new Request();
         approvedGrade.setId(77L);
         approvedGrade.setStatus(RequestStatus.APPROVED);
-        approvedGrade.setPayload(Map.of("passScore", new BigDecimal("50")));
+        approvedGrade.setPayload(Map.of("maxCertificateScore", 100));
+
+        lenient().when(issuedDocumentRepository.findByEnrollmentIdOrderByCreatedAtDesc(ENROLLMENT_ID))
+                .thenReturn(List.of(certDoc(ENROLLMENT_ID, new BigDecimal("85"))));
 
         lenient().when(courseRepository.findById(COURSE_ID)).thenReturn(Optional.of(course));
         lenient().when(enrollmentRepository.findByIdForUpdate(ENROLLMENT_ID)).thenReturn(Optional.of(enrollment));
@@ -177,19 +184,20 @@ class CourseCompletionTest {
                 () -> service.complete(ENROLLMENT_ID, new CompleteEnrollmentRequest(CompletionResult.PASSED)));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatus());
-        assertEquals("Bảng điểm chưa được duyệt, chưa thể xét hoàn thành", error.getMessage());
+        assertEquals("Bảng điểm chứng chỉ chưa được duyệt, chưa thể xét hoàn thành", error.getMessage());
         verify(enrollmentRepository, never()).save(any(Enrollment.class));
     }
 
     @Test
-    void completionBlockedWhenFinalScoreMissing() {
-        enrollment.setFinalScore(null);
+    void completionBlockedWhenCertificateScoreMissing() {
+        when(issuedDocumentRepository.findByEnrollmentIdOrderByCreatedAtDesc(ENROLLMENT_ID))
+                .thenReturn(List.of());
 
         ErrorHandler error = assertThrows(ErrorHandler.class,
                 () -> service.complete(ENROLLMENT_ID, new CompleteEnrollmentRequest(CompletionResult.PASSED)));
 
         assertEquals(HttpStatus.CONFLICT, error.getStatus());
-        assertEquals("Cần ghi nhận điểm cuối khóa trước khi xét hoàn thành", error.getMessage());
+        assertEquals("Cần nhập điểm chứng chỉ trước khi xét hoàn thành", error.getMessage());
         verify(enrollmentRepository, never()).save(any(Enrollment.class));
     }
 
@@ -210,26 +218,38 @@ class CourseCompletionTest {
     }
 
     @Test
-    void passedBelowApprovedPassScoreIsBlocked() {
-        enrollment.setFinalScore(new BigDecimal("40"));
+    void manualPassedAllowedForCustomCourseThreshold() {
+        when(issuedDocumentRepository.findByEnrollmentIdOrderByCreatedAtDesc(ENROLLMENT_ID))
+                .thenReturn(List.of(certDoc(ENROLLMENT_ID, new BigDecimal("40"))));
 
-        ErrorHandler error = assertThrows(ErrorHandler.class,
-                () -> service.complete(ENROLLMENT_ID, new CompleteEnrollmentRequest(CompletionResult.PASSED)));
+        service.complete(ENROLLMENT_ID, new CompleteEnrollmentRequest(CompletionResult.PASSED));
 
-        assertEquals(HttpStatus.CONFLICT, error.getStatus());
-        assertTrue(error.getMessage().contains("thấp hơn điểm chuẩn đạt 50"));
-        verify(enrollmentRepository, never()).save(any(Enrollment.class));
+        assertEquals(EnrollmentStatus.COMPLETED, enrollment.getStatus());
+        assertEquals(CompletionResult.PASSED, enrollment.getCompletionResult());
+        assertLog("Hoàn thành khóa học (Đạt)");
     }
 
     @Test
     void failedResultIsAllowedForLowScore() {
-        enrollment.setFinalScore(new BigDecimal("40"));
+        when(issuedDocumentRepository.findByEnrollmentIdOrderByCreatedAtDesc(ENROLLMENT_ID))
+                .thenReturn(List.of(certDoc(ENROLLMENT_ID, new BigDecimal("40"))));
 
         service.complete(ENROLLMENT_ID, new CompleteEnrollmentRequest(CompletionResult.FAILED));
 
         assertEquals(EnrollmentStatus.COMPLETED, enrollment.getStatus());
         assertEquals(CompletionResult.FAILED, enrollment.getCompletionResult());
         assertLog("Hoàn thành khóa học (Không đạt)");
+    }
+
+    private IssuedDocument certDoc(Long enrollmentId, BigDecimal score) {
+        IssuedDocument doc = new IssuedDocument();
+        doc.setId(enrollmentId + 1000L);
+        doc.setEnrollmentId(enrollmentId);
+        doc.setCourseId(COURSE_ID);
+        doc.setDocumentKind("TRANSCRIPT");
+        doc.setStatus("DRAFT");
+        doc.setScores(Map.of("certificateScore", score));
+        return doc;
     }
 
     @Test

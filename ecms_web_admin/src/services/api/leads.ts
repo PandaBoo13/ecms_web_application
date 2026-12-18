@@ -14,6 +14,7 @@ import type {
   LeadPlacementTestCreatePayload,
   LeadStatisticsResponse,
   LeadAIInsights,
+  LeadImportResult,
 } from '../types/lead';
 
 export const leadApi = {
@@ -140,6 +141,24 @@ export const leadApi = {
   getAIInsights: async (id: number): Promise<LeadAIInsights> => {
     const { data } = await api.get<RequestResponse<LeadAIInsights>>(
       API_ENDPOINT.LEAD_AI_INSIGHTS(id)
+    );
+    return data.data;
+  },
+
+  downloadImportTemplate: async (): Promise<Blob> => {
+    const { data } = await api.get<Blob>(API_ENDPOINT.LEAD_IMPORT_TEMPLATE, {
+      responseType: 'blob',
+    });
+    return data;
+  },
+
+  importExcel: async (file: File): Promise<LeadImportResult> => {
+    const formData = new FormData();
+    formData.append('file', file);
+    const { data } = await api.post<RequestResponse<LeadImportResult>>(
+      API_ENDPOINT.LEAD_IMPORT,
+      formData,
+      { headers: { 'Content-Type': 'multipart/form-data' } }
     );
     return data.data;
   },

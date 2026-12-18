@@ -9,6 +9,7 @@ import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.entity.Enrollment;
 import com.ecms_web_application.OC01.entity.EnrollmentStatusLog;
 import com.ecms_web_application.OC01.entity.Role;
+import com.ecms_web_application.OC01.entity.certificate.IssuedDocument;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.enums.CompletionResult;
 import com.ecms_web_application.OC01.entity.enums.CourseStatus;
@@ -20,7 +21,9 @@ import com.ecms_web_application.OC01.entity.request.Request;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.repository.AttendanceRecordRepository;
+import com.ecms_web_application.OC01.repository.CertificateTypeRepository;
 import com.ecms_web_application.OC01.repository.CourseRepository;
+import com.ecms_web_application.OC01.repository.IssuedDocumentRepository;
 import com.ecms_web_application.OC01.repository.CourseResourceRepository;
 import com.ecms_web_application.OC01.repository.EnrollmentRepository;
 import com.ecms_web_application.OC01.repository.EnrollmentStatusLogRepository;
@@ -90,6 +93,8 @@ class EnrollmentStatusTransitionTest {
     @Mock PlatformTransactionManager transactionManager;
     @Mock RequestRepository requestRepository;
     @Mock ApplicationEventPublisher eventPublisher;
+    @Mock IssuedDocumentRepository issuedDocumentRepository;
+    @Mock CertificateTypeRepository certificateTypeRepository;
     @InjectMocks EnrollmentServiceImpl service;
 
     @BeforeEach
@@ -227,13 +232,18 @@ class EnrollmentStatusTransitionTest {
     void activeBecomesCompletedWithAuditLog() {
         setCurrentAccount("INSTRUCTOR");
         Enrollment enrollment = enrollment(EnrollmentStatus.ACTIVE);
-        enrollment.setFinalScore(BigDecimal.valueOf(80));
         Course course = course(CourseType.OFFLINE, CourseStatus.FINISHED);
         course.setTeacher(currentAccount());
         stubBase(enrollment, course);
+        IssuedDocument doc = new IssuedDocument();
+        doc.setEnrollmentId(1L);
+        doc.setDocumentKind("TRANSCRIPT");
+        doc.setStatus("DRAFT");
+        doc.setScores(Map.of("certificateScore", BigDecimal.valueOf(80)));
+        when(issuedDocumentRepository.findByEnrollmentIdOrderByCreatedAtDesc(1L)).thenReturn(List.of(doc));
         Request approved = new Request();
         approved.setStatus(RequestStatus.APPROVED);
-        approved.setPayload(Map.of("passScore", 50));
+        approved.setPayload(Map.of("maxCertificateScore", 100));
         when(requestRepository.findLatestByTargetAndType("COURSE", 10L, RequestType.COURSE_GRADE_APPROVAL))
                 .thenReturn(Optional.of(approved));
         when(sessionRepository.findConductedSessions(eq(10L))).thenReturn(List.of());

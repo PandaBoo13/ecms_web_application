@@ -62,6 +62,7 @@ export interface CourseResponse {
   classStatus?: ClassStatus;
 
   totalSessionsExpected?: number;
+  maxAbsencePercent?: number;
 
   learningMode?: LearningMode;
   allowedRoomIds?: number[];
@@ -83,8 +84,8 @@ export interface CourseResponse {
   copiedFromCourseId?: number;
   createdAt: string;
   updatedAt: string;
-  /** Thang điểm cuối khóa: 100 mặc định, 990 với khóa TOEIC. */
-  maxFinalScore?: number;
+  /** Thang điểm chứng chỉ: 100 mặc định, 990 với khóa TOEIC. */
+  maxCertificateScore?: number;
   certificateTypeId?: number | null;
   certificateTypeCode?: string | null;
   certificateTypeName?: string | null;
@@ -357,6 +358,7 @@ export interface CourseCreateRequest {
   learningMode?: LearningMode;
   allowedRoomIds?: number[];
   totalSessionsExpected?: number;
+  maxAbsencePercent?: number;
   certificateTypeId?: number | null;
   certificateConfig?: Record<string, unknown> | null;
 }
@@ -380,6 +382,7 @@ export interface CourseUpdateRequest {
   learningMode?: LearningMode;
   allowedRoomIds?: number[];
   totalSessionsExpected?: number;
+  maxAbsencePercent?: number;
   certificateTypeId?: number | null;
   certificateConfig?: Record<string, unknown> | null;
 }

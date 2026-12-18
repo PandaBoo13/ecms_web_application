@@ -1,8 +1,8 @@
 package com.ecms_web_application.OC01.controller;
 
 import com.ecms_web_application.OC01.dto.request.enrollment.CompleteEnrollmentRequest;
-import com.ecms_web_application.OC01.dto.request.enrollment.RecordFinalScoreRequest;
 import com.ecms_web_application.OC01.dto.request.enrollment.ReopenCompletionRequest;
+import com.ecms_web_application.OC01.dto.request.enrollment.RestoreEnrollmentRequest;
 import com.ecms_web_application.OC01.dto.request.enrollment.ReopenGradeSheetRequest;
 import com.ecms_web_application.OC01.dto.request.enrollment.ReserveEnrollmentRequest;
 import com.ecms_web_application.OC01.dto.request.enrollment.TerminateEnrollmentRequest;
@@ -16,11 +16,13 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
-import org.springframework.web.multipart.MultipartFile;
+
+import java.nio.charset.StandardCharsets;
 
 @RestController
 @RequestMapping("/api/enrollments")
@@ -31,36 +33,32 @@ public class EnrollmentController {
     @GetMapping("/course/{courseId}/roster/export")
     public ResponseEntity<byte[]> exportCourseRoster(@PathVariable Long courseId) {
         byte[] file = enrollmentService.exportCourseRoster(courseId);
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename("danh-sach-hoc-vien-khoa-" + courseId + ".xlsx", StandardCharsets.UTF_8)
+                .build();
         return ResponseEntity.ok()
-                .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=course-" + courseId + "-roster.xlsx")
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
                 .contentType(MediaType.parseMediaType("application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"))
                 .body(file);
-    }
-
-    @PostMapping(value = "/course/{courseId}/final-scores/import", consumes = MediaType.MULTIPART_FORM_DATA_VALUE)
-    public ResponseEntity<RequestResponse> importFinalScores(@PathVariable Long courseId,
-            @RequestParam("file") MultipartFile file) {
-        return ResponseEntity.ok(new RequestResponse(enrollmentService.importFinalScores(courseId, file),
-                "Đã xử lý nhập điểm cuối khóa"));
     }
 
     @GetMapping("/course/{courseId}/grade-review-status")
     public ResponseEntity<RequestResponse> getGradeReviewStatus(@PathVariable Long courseId) {
         return ResponseEntity.ok(new RequestResponse(enrollmentService.getGradeReviewStatus(courseId),
-                "Lấy trạng thái duyệt bảng điểm thành công"));
+                "Lấy trạng thái duyệt bảng điểm chứng chỉ thành công"));
     }
 
     @PostMapping("/course/{courseId}/grade-review/submit")
     public ResponseEntity<RequestResponse> submitGradeReview(@PathVariable Long courseId) {
         return ResponseEntity.ok(new RequestResponse(enrollmentService.submitGradeReview(courseId),
-                "Đã gửi yêu cầu phê duyệt bảng điểm"));
+                "Đã gửi yêu cầu phê duyệt bảng điểm chứng chỉ"));
     }
 
     @PostMapping("/course/{courseId}/grade-review/reopen")
     public ResponseEntity<RequestResponse> reopenGradeSheet(@PathVariable Long courseId,
             @Valid @RequestBody ReopenGradeSheetRequest request) {
         return ResponseEntity.ok(new RequestResponse(enrollmentService.reopenGradeSheet(courseId, request),
-                "Đã mở lại bảng điểm để chỉnh sửa"));
+                "Đã mở lại bảng điểm chứng chỉ để chỉnh sửa"));
     }
 
     @GetMapping("/summary")
@@ -120,11 +118,11 @@ public class EnrollmentController {
                 "Kết thúc ghi danh thành công"));
     }
 
-    @PutMapping("/{enrollmentId}/final-score")
-    public ResponseEntity<RequestResponse> recordFinalScore(@PathVariable Long enrollmentId,
-            @Valid @RequestBody RecordFinalScoreRequest request) {
-        return ResponseEntity.ok(new RequestResponse(enrollmentService.recordFinalScore(enrollmentId, request),
-                "Lưu điểm cuối khóa thành công"));
+    @PostMapping("/{enrollmentId}/restore-status")
+    public ResponseEntity<RequestResponse> restoreStatus(@PathVariable Long enrollmentId,
+            @Valid @RequestBody RestoreEnrollmentRequest request) {
+        return ResponseEntity.ok(new RequestResponse(enrollmentService.restoreStatus(enrollmentId, request),
+                "Khôi phục trạng thái ghi danh thành công"));
     }
 
     @PostMapping("/{enrollmentId}/complete")
