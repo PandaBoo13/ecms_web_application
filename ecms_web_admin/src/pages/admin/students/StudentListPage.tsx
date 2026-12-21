@@ -1,4 +1,5 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Button,
   Space,
@@ -92,6 +93,7 @@ const getCleanCourseName = (title?: string) =>
 
 const StudentListPage = () => {
   const { t } = useTranslation();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   // ══════════════════════════════════════════════════════════════
   // STATE
@@ -104,7 +106,9 @@ const StudentListPage = () => {
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState<StudentStatus | undefined>();
   const [courseFilter, setCourseFilter] = useState<string | undefined>();
+  const [riskOnlyFilter, setRiskOnlyFilter] = useState(false);
   const [courses, setCourses] = useState<Array<{ id: number; title: string; code?: string }>>([]);
+  const fetchSeqRef = useRef(0);
 
   // Load courses for course filter dropdown
   useEffect(() => {
@@ -194,6 +198,7 @@ const StudentListPage = () => {
   // FETCH DATA
   // ══════════════════════════════════════════════════════════════
   const fetchData = useCallback(async () => {
+    const reqSeq = ++fetchSeqRef.current;
     setLoading(true);
     try {
       const baseParams = {
@@ -204,28 +209,43 @@ const StudentListPage = () => {
       };
 
       if (!courseFilter) {
-        const res = await studentApi.search({
-          ...baseParams,
-          page,
-          size: pageSize,
-        });
-        setData(res.content);
-        setTotal(res.totalElements);
+        if (!riskOnlyFilter) {
+          const res = await studentApi.search({
+            ...baseParams,
+            page,
+            size: pageSize,
+          });
+          if (reqSeq !== fetchSeqRef.current) return;
+          setData(res.content);
+          setTotal(res.totalElements);
+        } else {
+          const res = await studentApi.search({
+            ...baseParams,
+            page: 0,
+            size: 1000,
+          });
+          if (reqSeq !== fetchSeqRef.current) return;
+          const riskList = (res.content || []).filter((s) => Boolean(s.attendanceRisk));
+          setTotal(riskList.length);
+          setData(riskList.slice(page * pageSize, (page + 1) * pageSize));
+        }
       } else {
         const matchedCourseIds = courses
           .filter((c) => getCleanCourseName(c.title) === courseFilter)
           .map((c) => c.id);
 
         if (matchedCourseIds.length === 0) {
+          if (reqSeq !== fetchSeqRef.current) return;
           setData([]);
           setTotal(0);
-        } else if (matchedCourseIds.length === 1) {
+        } else if (matchedCourseIds.length === 1 && !riskOnlyFilter) {
           const res = await studentApi.search({
             ...baseParams,
             courseId: matchedCourseIds[0],
             page,
             size: pageSize,
           });
+          if (reqSeq !== fetchSeqRef.current) return;
           setData(res.content);
           setTotal(res.totalElements);
         } else {
@@ -239,10 +259,13 @@ const StudentListPage = () => {
               })
             )
           );
+          if (reqSeq !== fetchSeqRef.current) return;
           const mergedMap = new Map<number, Student>();
           for (const res of responses) {
             for (const item of res.content || []) {
-              mergedMap.set(item.id, item);
+              if (!riskOnlyFilter || item.attendanceRisk) {
+                mergedMap.set(item.id, item);
+              }
             }
           }
           const merged = Array.from(mergedMap.values()).sort(
@@ -253,14 +276,17 @@ const StudentListPage = () => {
         }
       }
     } catch (err) {
+      if (reqSeq !== fetchSeqRef.current) return;
       const e = err as { message?: string };
       toast.error(e?.message || 'Không thể tải danh sách học viên');
       setData([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (reqSeq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
-  }, [page, pageSize, keyword, statusFilter, courseFilter, courses]);
+  }, [page, pageSize, keyword, statusFilter, courseFilter, riskOnlyFilter, courses]);
 
   useEffect(() => {
     fetchData();
@@ -270,10 +296,12 @@ const StudentListPage = () => {
     fetchStats();
   }, [fetchStats]);
 
-  const handleKeywordChange = (kw: string) => {
-    setKeyword(kw);
-    setPage(0);
-  };
+  const handleKeywordChange = useCallback((kw: string) => {
+    setKeyword((prev) => {
+      if (prev !== kw) setPage(0);
+      return kw;
+    });
+  }, []);
 
   const handleStatusChange = (val?: StudentStatus) => {
     setStatusFilter(val);
@@ -295,21 +323,39 @@ const StudentListPage = () => {
     setKeyword('');
     setStatusFilter(undefined);
     setCourseFilter(undefined);
+    setRiskOnlyFilter(false);
     setPage(0);
   };
 
-  const loadStudentDetail = async (id: number) => {
+  const loadStudentDetail = useCallback(async (id: number) => {
     setDetailLoading(true);
     try {
       const detail = await studentApi.getDetailById(id);
       setStudentDetail(detail);
+      setSelectedStudent(detail);
     } catch (err) {
       const e = err as { message?: string };
       toast.error(e?.message || 'Không thể tải chi tiết học viên');
     } finally {
       setDetailLoading(false);
     }
-  };
+  }, []);
+
+  // Deep-link từ thông báo (?studentId=123 hoặc ?id=123)
+  useEffect(() => {
+    const rawId = searchParams.get('studentId') || searchParams.get('id');
+    if (rawId) {
+      const studentIdNum = Number(rawId);
+      if (!Number.isNaN(studentIdNum) && studentIdNum > 0) {
+        setDetailDrawerVisible(true);
+        void loadStudentDetail(studentIdNum);
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('studentId');
+        nextParams.delete('id');
+        setSearchParams(nextParams, { replace: true });
+      }
+    }
+  }, [searchParams, setSearchParams, loadStudentDetail]);
 
   const handleOpenDetail = (student: Student) => {
     setSelectedStudent(student);
@@ -725,7 +771,9 @@ const StudentListPage = () => {
     [t, updateForm, statusForm, guardianForm, accountLockForm]
   );
 
-  const hasActiveFilters = Boolean(keyword || statusFilter || courseFilter !== undefined);
+  const hasActiveFilters = Boolean(
+    keyword || statusFilter || courseFilter !== undefined || riskOnlyFilter
+  );
 
   return (
     <PageContainer>
@@ -795,10 +843,11 @@ const StudentListPage = () => {
             icon={<UserOutlined />}
             color="#2563eb"
             bgColor="#eff6ff"
-            active={!statusFilter && !courseFilter}
+            active={!statusFilter && !courseFilter && !riskOnlyFilter}
             onClick={() => {
               setStatusFilter(undefined);
               setCourseFilter(undefined);
+              setRiskOnlyFilter(false);
               setPage(0);
             }}
             tooltip={t('student.stats.allTooltip')}
@@ -863,9 +912,9 @@ const StudentListPage = () => {
           extra={
             <Space wrap size={10}>
               <Input.Search
-                placeholder="Tra cứu theo mã HV..."
+                placeholder={t('student.codeLookupPlaceholder')}
                 allowClear
-                enterButton="Tra mã"
+                enterButton={t('student.codeLookupBtn')}
                 loading={codeLookupLoading}
                 value={codeLookup}
                 onChange={(e) => setCodeLookup(e.target.value)}
@@ -876,7 +925,7 @@ const StudentListPage = () => {
               <Select
                 showSearch
                 allowClear
-                placeholder="Lọc theo khóa học"
+                placeholder={t('student.filter.course')}
                 style={{ width: 220, height: 38 }}
                 value={courseFilter}
                 onChange={handleCourseChange}
@@ -898,6 +947,21 @@ const StudentListPage = () => {
                   <Badge status="error" text={t('student.filter.inactive')} />
                 </Option>
               </Select>
+
+              <Tooltip title={t('student.filter.attendanceRiskTooltip')}>
+                <Button
+                  danger={riskOnlyFilter}
+                  type={riskOnlyFilter ? 'primary' : 'default'}
+                  icon={<WarningOutlined />}
+                  onClick={() => {
+                    setRiskOnlyFilter((prev) => !prev);
+                    setPage(0);
+                  }}
+                  className="!rounded-lg !h-[38px]"
+                >
+                  {t('student.filter.attendanceRisk')}
+                </Button>
+              </Tooltip>
 
               {hasActiveFilters && (
                 <Button

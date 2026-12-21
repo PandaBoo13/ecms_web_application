@@ -35,6 +35,7 @@ import PageHeader from '@/components/common/PageHeader';
 import DataTable from '@/components/common/DataTable';
 import DateDisplay from '@/components/common/DateDisplay';
 import UserAvatar from '@/components/common/UserAvatar';
+import { useTranslation } from '@/hooks/useTranslation';
 
 import { auditLogApi, adminUserApi } from '@/services/api/admin';
 import type { AuditLogResponse } from '@/services/types/admin';
@@ -120,6 +121,7 @@ const formatJson = (value: unknown): string => {
 };
 
 const SystemLogPage = () => {
+  const { t } = useTranslation();
   const [data, setData] = useState<AuditLogResponse[]>([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(0);
@@ -402,8 +404,8 @@ const SystemLogPage = () => {
   return (
     <PageContainer>
       <PageHeader
-        title="Nhật ký hệ thống"
-        subtitle="Theo dõi lịch sử thao tác, thay đổi dữ liệu và truy vết hoạt động quản trị"
+        title={t('page.systemLog.title')}
+        subtitle={t('page.systemLog.subtitle')}
         extra={
           <Space size={8}>
             <Tag className="!m-0 !rounded-full !text-xs !font-medium !bg-slate-50 !border-slate-200 !text-slate-600 px-2.5 py-0.5">

@@ -6,6 +6,7 @@ import dayjs from 'dayjs';
 import toast from 'react-hot-toast';
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
+import { useTranslation } from '@/hooks/useTranslation';
 import { tuitionApi } from '@/services/api/tuition';
 import type { PaymentReconciliationResponse } from '@/services/types/tuition';
 
@@ -18,6 +19,7 @@ const statusColor: Record<PaymentReconciliationResponse['processingStatus'], str
 };
 
 export default function PaymentReconciliationPage() {
+  const { t } = useTranslation();
   const [rows, setRows] = useState<PaymentReconciliationResponse[]>([]);
   const [loading, setLoading] = useState(false);
   const [status, setStatus] = useState<string>();
@@ -35,7 +37,7 @@ export default function PaymentReconciliationPage() {
   const onChange = (p: TablePaginationConfig) => { void load(p.current ?? 1, p.pageSize ?? 20); };
   return (
     <PageContainer>
-      <PageHeader title="Đối soát thanh toán" subtitle="Kiểm tra các lần callback từ cổng thanh toán và trạng thái xử lý" />
+      <PageHeader title={t('page.reconciliation.title')} subtitle={t('page.reconciliation.subtitle')} />
       <Card extra={<Space><Select allowClear placeholder="Tất cả trạng thái" value={status} onChange={setStatus} style={{ width: 190 }} options={Object.entries(statusText).map(([value, label]) => ({ value, label }))} /><Button icon={<ReloadOutlined />} onClick={() => void load()}>Tải lại</Button></Space>}>
         <Table<PaymentReconciliationResponse> rowKey="id" loading={loading} dataSource={rows} onChange={onChange} pagination={{ current: pagination.current, pageSize: pagination.pageSize, total: pagination.total, showSizeChanger: true }} scroll={{ x: 950 }} columns={[
           { title: 'Thời gian nhận', dataIndex: 'receivedAt', width: 170, render: (v: string) => dayjs(v).format('DD/MM/YYYY HH:mm:ss') },

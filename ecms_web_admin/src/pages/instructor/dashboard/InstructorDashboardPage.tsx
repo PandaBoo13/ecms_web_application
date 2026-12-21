@@ -18,6 +18,7 @@ import toast from 'react-hot-toast';
 
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
+import { useTranslation } from '@/hooks/useTranslation';
 import StatusTag from '@/components/common/StatusTag';
 import DateDisplay from '@/components/common/DateDisplay';
 import MoneyDisplay from '@/components/common/MoneyDisplay';
@@ -49,6 +50,7 @@ const extractErrorMessage = (err: unknown, fallback: string): string => {
 };
 
 const InstructorDashboardPage = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
 
@@ -221,8 +223,8 @@ const InstructorDashboardPage = () => {
   return (
     <PageContainer>
       <PageHeader
-        title={`Xin chào, ${user?.fullName || 'Giảng viên'}`}
-        subtitle="Tổng quan hiệu suất giảng dạy, khóa học và tình hình học viên của bạn"
+        title={t('page.instructorDashboard.title')}
+        subtitle={t('page.instructorDashboard.subtitle')}
         extra={
           <Space size={8} wrap>
             <Button

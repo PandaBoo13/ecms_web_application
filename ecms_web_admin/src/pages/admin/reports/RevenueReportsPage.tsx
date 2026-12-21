@@ -5,6 +5,7 @@ import dayjs from 'dayjs';
 import toast from 'react-hot-toast';
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
+import { useTranslation } from '@/hooks/useTranslation';
 import { tuitionApi } from '@/services/api/tuition';
 import type { RevenueReport } from '@/services/types/tuition';
 
@@ -14,6 +15,7 @@ const methodNames: Record<string, string> = { CASH: 'Tiền mặt', BANK_TRANSFE
 const currentYear = dayjs().year();
 
 export default function RevenueReportsPage() {
+  const { t } = useTranslation();
   const [period, setPeriod] = useState<'MONTH' | 'QUARTER' | 'YEAR'>('MONTH');
   const [year, setYear] = useState(currentYear);
   const [periodIndex, setPeriodIndex] = useState(dayjs().month() + 1);
@@ -67,7 +69,7 @@ export default function RevenueReportsPage() {
     <PageContainer>
       <style>{`@media print { .revenue-no-print { display: none !important; } .revenue-print-card { break-inside: avoid; box-shadow: none !important; } @page { size: A4 landscape; margin: 12mm; } }`}</style>
       <div className="revenue-no-print">
-        <PageHeader title="Báo cáo doanh thu" subtitle="Tổng hợp khoản thu đã thanh toán và khoản hoàn trong kỳ" />
+        <PageHeader title={t('page.revenueReport.title')} subtitle={t('page.revenueReport.subtitle')} />
         <Card className="mb-5">
           <Row gutter={[16, 16]} align="middle">
             <Col xs={24} md={8}><Segmented block value={period} onChange={changePeriod} options={[
