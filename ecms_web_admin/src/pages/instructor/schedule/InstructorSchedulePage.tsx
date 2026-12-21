@@ -37,6 +37,7 @@ import toast from 'react-hot-toast';
 
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
+import { useTranslation } from '@/hooks/useTranslation';
 import StatusTag from '@/components/common/StatusTag';
 import { sessionApi } from '@/services/api/course';
 import type { SessionResponse } from '@/services/types/course';
@@ -178,6 +179,7 @@ const getStatusStyle = (status?: string, isSubstitute?: boolean) => {
 // MAIN PAGE
 // ════════════════════════════════════════════════════════════════════
 const InstructorSchedulePage = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const [searchParams, setSearchParams] = useSearchParams();
 
@@ -543,7 +545,7 @@ const InstructorSchedulePage = () => {
       `}</style>
 
       <PageHeader
-        title="Lịch giảng dạy"
+        title={t('page.instructorSchedule.title')}
         subtitle={
           <div className="flex flex-wrap items-center gap-2 mt-0.5">
             <span>Theo dõi lịch đứng lớp, ca dạy và phòng học theo tháng</span>

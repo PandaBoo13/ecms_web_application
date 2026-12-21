@@ -8,6 +8,7 @@ import dayjs from 'dayjs';
 import toast from 'react-hot-toast';
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
+import { useTranslation } from '@/hooks/useTranslation';
 import { tuitionApi } from '@/services/api/tuition';
 import type { FinancialDashboard, InvoiceResponse } from '@/services/types/tuition';
 
@@ -16,6 +17,7 @@ const money = (amount: number) => `${Number(amount || 0).toLocaleString('vi-VN')
 
 export default function FinanceOverviewPage() {
   const navigate = useNavigate();
+  const { t } = useTranslation();
   const [dashboard, setDashboard] = useState<FinancialDashboard>();
   const [recent, setRecent] = useState<InvoiceResponse[]>([]);
   const [loading, setLoading] = useState(false);
@@ -43,9 +45,9 @@ export default function FinanceOverviewPage() {
 
   return (
     <PageContainer>
-      <PageHeader title="Tổng quan tài chính" subtitle={`Cập nhật ${dayjs().format('DD/MM/YYYY')}`} />
+      <PageHeader title={t('page.financeOverview.title')} subtitle={`${t('page.financeOverview.subtitle')} · ${dayjs().format('DD/MM/YYYY')}`} />
       <div className="mb-5 flex justify-end">
-        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>Làm mới</Button>
+        <Button icon={<ReloadOutlined />} loading={loading} onClick={() => void load()}>{t('common.refresh')}</Button>
       </div>
 
       <Typography.Title level={5} className="!mb-3">Doanh thu thực thu</Typography.Title>

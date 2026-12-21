@@ -8,6 +8,7 @@ import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
 import { ROLE } from '@/constants/roles';
 import { useAuth } from '@/hooks/useAuth';
+import { useTranslation } from '@/hooks/useTranslation';
 import { tuitionApi } from '@/services/api/tuition';
 import type { RevenueReport } from '@/services/types/tuition';
 
@@ -24,6 +25,7 @@ const currentYear = dayjs().year();
 export default function ReportsPage() {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { t } = useTranslation();
   const isAdmin = user?.roleCode === ROLE.ADMIN;
   const [period, setPeriod] = useState<Period>('MONTH');
   const [year, setYear] = useState(currentYear);
@@ -64,7 +66,7 @@ export default function ReportsPage() {
 
   return (
     <PageContainer>
-      <PageHeader title="Báo cáo chung" subtitle="Tổng hợp báo cáo vận hành, học viên, khóa học và tài chính trên toàn hệ thống" />
+      <PageHeader title={t('page.reports.title')} subtitle={t('page.reports.subtitle')} />
 
       <Card className="mb-5">
         <Row gutter={[16, 16]} align="middle">

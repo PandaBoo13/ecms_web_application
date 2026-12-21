@@ -12,6 +12,7 @@ import {
 import toast from 'react-hot-toast';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { useAuth } from '@/hooks/useAuth';
+import { useTranslation } from '@/hooks/useTranslation';
 import { leadApi } from '@/services/api/leads';
 import type { FastClaimLeadPayload } from '@/services/types/lead';
 
@@ -26,6 +27,7 @@ interface Props {
 export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange }: Props) => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { t } = useTranslation();
   const { subscribe } = useWebSocket();
   const [claimLead, setClaimLead] = useState<FastClaimLeadPayload | null>(null);
   const [claiming, setClaiming] = useState(false);
@@ -211,12 +213,10 @@ export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange 
           />
         </div>
         <Title level={4} style={{ margin: 0, fontWeight: 700, color: '#0f172a' }}>
-          {isBuyNow ? '⚡ ĐƠN MUA NGAY CẦN HỖ TRỢ!' : '📞 CÓ KHÁCH HÀNG MỚI ĐĂNG KÝ!'}
+          {isBuyNow ? t('fastClaim.buyNowTitle') : t('fastClaim.newLeadTitle')}
         </Title>
         <Text type="secondary" style={{ fontSize: 13 }}>
-          {isBuyNow
-            ? 'Khách đặt mua khóa học nhưng chưa hoàn tất thanh toán. Hãy nhận ngay để hỗ trợ!'
-            : 'Khách hàng vừa để lại thông tin quan tâm tư vấn. TVV nhanh tay bấm nhận!'}
+          {isBuyNow ? t('fastClaim.buyNowDesc') : t('fastClaim.newLeadDesc')}
         </Text>
       </div>
 
@@ -233,7 +233,7 @@ export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange 
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ color: '#64748b', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <UserOutlined /> Khách hàng:
+              <UserOutlined /> {t('fastClaim.customer')}
             </span>
             <Text strong style={{ fontSize: 14, color: '#0f172a' }}>
               {claimLead.fullName}
@@ -242,16 +242,16 @@ export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange 
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ color: '#64748b', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <PhoneOutlined /> Số điện thoại:
+              <PhoneOutlined /> {t('fastClaim.phone')}
             </span>
             <Text strong style={{ fontSize: 14, color: '#0f172a' }}>
-              {claimLead.phone || 'Chưa cung cấp'}
+              {claimLead.phone || t('fastClaim.notProvided')}
             </Text>
           </div>
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ color: '#64748b', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <BookOutlined /> Khóa quan tâm:
+              <BookOutlined /> {t('fastClaim.courseInterest')}
             </span>
             <Text strong style={{ fontSize: 13, color: '#2563eb', maxWidth: 240 }} ellipsis>
               {claimLead.courseTitle}
@@ -260,10 +260,10 @@ export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange 
 
           <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
             <span style={{ color: '#64748b', fontSize: 13, display: 'flex', alignItems: 'center', gap: 6 }}>
-              <ClockCircleOutlined /> Loại yêu cầu:
+              <ClockCircleOutlined /> {t('fastClaim.demandType')}
             </span>
             <Tag color={isBuyNow ? 'warning' : 'blue'} style={{ borderRadius: 6, fontWeight: 600, margin: 0 }}>
-              {isBuyNow ? '⚠️ Mua ngay · Chờ thanh toán' : '📞 Đăng ký tư vấn'}
+              {isBuyNow ? t('fastClaim.buyNowTag') : t('fastClaim.consultTag')}
             </Tag>
           </div>
         </div>
@@ -275,7 +275,7 @@ export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange 
           onClick={handleDismiss}
           disabled={claiming}
         >
-          Bỏ qua
+          {t('fastClaim.dismiss')}
         </Button>
         <Button
           type="primary"
@@ -294,7 +294,7 @@ export const FastClaimModal = ({ onClaimSuccess, workStatus, onWorkStatusChange 
           }}
           onClick={handleClaim}
         >
-          ⚡ NHẬN TƯ VẤN NGAY
+          {t('fastClaim.claimBtn')}
         </Button>
       </div>
     </Modal>

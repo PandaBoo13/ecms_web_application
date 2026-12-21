@@ -13,6 +13,7 @@ import toast from 'react-hot-toast';
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
 import DateDisplay from '@/components/common/DateDisplay';
+import { useTranslation } from '@/hooks/useTranslation';
 import { adminPermissionApi } from '@/services/api/admin';
 import type { Permission, PermissionRequest } from '@/services/types/user';
 
@@ -23,6 +24,7 @@ const METHOD_COLOR: Record<string, string> = {
 };
 
 const PermissionListPage = () => {
+  const { t } = useTranslation();
   const [data, setData] = useState<Permission[]>([]);
   const [loading, setLoading] = useState(false);
   const [total, setTotal] = useState(0);
@@ -131,32 +133,32 @@ const PermissionListPage = () => {
   const columns: ColumnsType<Permission> = useMemo(() => [
     { title: 'ID', dataIndex: 'id', width: 70, align: 'center' },
     {
-      title: 'Method', dataIndex: 'method', width: 100, align: 'center',
+      title: t('perm.colMethod'), dataIndex: 'method', width: 100, align: 'center',
       render: (m: string) => <Tag color={METHOD_COLOR[m] || 'default'}>{m}</Tag>,
     },
     {
-      title: 'Endpoint', dataIndex: 'endpointPattern',
+      title: t('perm.colEndpoint'), dataIndex: 'endpointPattern',
       render: (v: string) => <Text code copyable={{ text: v }}>{v}</Text>,
     },
     {
-      title: 'Module', dataIndex: 'module', width: 160,
+      title: t('perm.colModule'), dataIndex: 'module', width: 160,
       render: (v?: string) => v ? <Tag color="geekblue">{v}</Tag> : <Text type="secondary">—</Text>,
     },
     {
-      title: 'Mô tả', dataIndex: 'description', ellipsis: true,
+      title: t('perm.colDesc'), dataIndex: 'description', ellipsis: true,
       render: (v?: string) => v || <Text type="secondary">—</Text>,
     },
     {
-      title: 'Ngày tạo', dataIndex: 'createdAt', width: 140,
+      title: t('common.createdAt'), dataIndex: 'createdAt', width: 140,
       render: (v: string) => <DateDisplay value={v} />,
     },
     {
-      title: 'Thao tác', key: 'actions', width: 110, align: 'center', fixed: 'right',
+      title: t('common.actions'), key: 'actions', width: 110, align: 'center', fixed: 'right',
       render: (_, r) => (
         <Space size={2}>
-          <Tooltip title="Sửa"><Button type="text" icon={<EditOutlined />} onClick={() => openEdit(r)} /></Tooltip>
-          <Popconfirm title="Xoá quyền này?" description={r.endpointPattern}
-            onConfirm={() => handleDelete(r.id)} okText="Xoá" cancelText="Huỷ"
+          <Tooltip title={t('common.edit')}><Button type="text" icon={<EditOutlined />} onClick={() => openEdit(r)} /></Tooltip>
+          <Popconfirm title={`${t('common.delete')}?`} description={r.endpointPattern}
+            onConfirm={() => handleDelete(r.id)} okText={t('common.delete')} cancelText={t('common.cancel')}
             okButtonProps={{ danger: true }}>
             <Button type="text" danger icon={<DeleteOutlined />} />
           </Popconfirm>
@@ -164,24 +166,24 @@ const PermissionListPage = () => {
       ),
     },
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  ], []);
+  ], [t]);
 
   return (
     <PageContainer>
       <PageHeader
-        title="Quản lý Quyền hạn (Permission)"
-        subtitle={`Tổng ${total} quyền trong hệ thống`}
+        title={t('perm.title')}
+        subtitle={`${total} ${t('role.permCount')}`}
         backButton backTo="/admin/roles"
         extra={
           <Space wrap>
             <Button icon={<SyncOutlined spin={syncing} />} onClick={handleSync} loading={syncing}>
-              Đồng bộ từ code
+              {t('perm.syncCode')}
             </Button>
-            <Button icon={<ReloadOutlined />} onClick={() => { fetchModules(); fetchData(); toast.success('Đã làm mới'); }}>
-              Làm mới
+            <Button icon={<ReloadOutlined />} onClick={() => { fetchModules(); fetchData(); toast.success(t('common.refresh')); }}>
+              {t('common.refresh')}
             </Button>
             <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-              Thêm quyền
+              {t('perm.addBtn')}
             </Button>
           </Space>
         }
@@ -190,18 +192,18 @@ const PermissionListPage = () => {
       <Alert
         type="info" showIcon icon={<ApiOutlined />}
         style={{ marginBottom: 16, borderRadius: 8 }}
-        message="Permissions được scan từ @PreAuthorize của BE. Nút 'Đồng bộ' gọi POST /api/rbac/permissions/sync — tự thêm/sửa permission khi BE có endpoint mới."
+        message={t('perm.infoAlert')}
       />
 
       <Card bodyStyle={{ padding: 18 }}>
         <div style={{ display: 'flex', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
           <Select
-            placeholder="Lọc theo module" allowClear style={{ width: 220 }}
+            placeholder={t('perm.filterModule')} allowClear style={{ width: 220 }}
             value={moduleFilter} onChange={setModuleFilter} showSearch
             options={modules.map((m) => ({ value: m, label: m }))}
           />
           <Input.Search
-            placeholder="Tìm theo endpoint / mô tả..." style={{ width: 340 }}
+            placeholder={t('perm.searchPlaceholder')} style={{ width: 340 }}
             allowClear onSearch={setKeyword} enterButton
           />
         </div>
@@ -210,18 +212,18 @@ const PermissionListPage = () => {
           scroll={{ x: 'max-content' }}
           pagination={{
             current: page + 1, pageSize: size, total, showSizeChanger: true,
-            showTotal: (t) => `Tổng ${t} quyền`,
+            showTotal: (tot) => `${tot} ${t('role.permCount')}`,
             onChange: (p, s) => { setPage(p - 1); setSize(s); },
             pageSizeOptions: ['10', '20', '50', '100'],
           }}
-          locale={{ emptyText: 'Chưa có quyền nào' }}
+          locale={{ emptyText: t('perm.empty') }}
         />
       </Card>
 
       <Modal
-        title={editing ? `Sửa quyền #${editing.id}` : 'Thêm quyền mới'}
+        title={editing ? `${t('perm.editTitle')} #${editing.id}` : t('perm.createTitle')}
         open={modalOpen} onCancel={() => setModalOpen(false)} onOk={handleSubmit}
-        confirmLoading={saving} okText={editing ? 'Cập nhật' : 'Tạo mới'} cancelText="Huỷ"
+        confirmLoading={saving} okText={editing ? t('perm.updateBtn') : t('perm.createSubmit')} cancelText={t('common.cancel')}
         destroyOnClose
       >
         <Form form={form} layout="vertical" style={{ marginTop: 16 }}>

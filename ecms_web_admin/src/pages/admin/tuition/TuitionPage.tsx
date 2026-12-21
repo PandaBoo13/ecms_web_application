@@ -21,6 +21,7 @@ import type {
 import { printTuitionInvoice } from '@/utils/printTuitionInvoice';
 import { showError } from '@/utils/errorHelper';
 import { useAuth } from '@/hooks/useAuth';
+import { useTranslation } from '@/hooks/useTranslation';
 
 type InvoiceAction = 'update' | 'cash' | 'transfer' | 'extend' | 'cancel' | 'link' | null;
 const { Text } = Typography;
@@ -37,6 +38,7 @@ const moneyText = (value?: number | null) => value == null ? 'Chưa cập nhật
 
 export default function TuitionPage() {
   const { user } = useAuth();
+  const { t } = useTranslation();
   const canCancelInvoice = user?.roleCode === 'ADMIN' || user?.roleCode === 'ACCOUNTANT';
   const canReconcileEnrollment = canCancelInvoice;
   // ===== Hóa đơn =====
@@ -411,7 +413,7 @@ export default function TuitionPage() {
 
   return (
     <PageContainer>
-      <PageHeader title="Quản lý hóa đơn" subtitle="Theo dõi, cập nhật và xác nhận thanh toán hóa đơn học phí của học viên." />
+      <PageHeader title={t('page.tuition.title')} subtitle={t('page.tuition.subtitle')} />
       {invoiceTab}
       {canReconcileEnrollment && (
         <Card

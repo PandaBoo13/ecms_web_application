@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Button,
@@ -220,10 +220,13 @@ const LeadListPage = () => {
     return opts;
   }, [courses]);
 
+  const fetchSeqRef = useRef(0);
+
   // ══════════════════════════════════════════════════════════════
   // FETCH DATA
   // ══════════════════════════════════════════════════════════════
   const fetchData = useCallback(async () => {
+    const reqSeq = ++fetchSeqRef.current;
     setLoading(true);
     try {
       const effectiveConsultantId = isTvv && user?.accountId ? user.accountId : consultantFilter;
@@ -243,6 +246,7 @@ const LeadListPage = () => {
           page,
           size: pageSize,
         });
+        if (reqSeq !== fetchSeqRef.current) return;
         setData(res.content);
         setTotal(res.totalElements);
       } else {
@@ -251,6 +255,7 @@ const LeadListPage = () => {
           .map((c) => c.id);
 
         if (matchedCourseIds.length === 0) {
+          if (reqSeq !== fetchSeqRef.current) return;
           setData([]);
           setTotal(0);
         } else if (matchedCourseIds.length === 1) {
@@ -260,6 +265,7 @@ const LeadListPage = () => {
             page,
             size: pageSize,
           });
+          if (reqSeq !== fetchSeqRef.current) return;
           setData(res.content);
           setTotal(res.totalElements);
         } else {
@@ -273,6 +279,7 @@ const LeadListPage = () => {
               })
             )
           );
+          if (reqSeq !== fetchSeqRef.current) return;
           const mergedMap = new Map<number, Lead>();
           for (const res of responses) {
             for (const item of res.content || []) {
@@ -287,12 +294,15 @@ const LeadListPage = () => {
         }
       }
     } catch (err) {
+      if (reqSeq !== fetchSeqRef.current) return;
       const e = err as { message?: string };
       toast.error(e?.message || 'Không thể tải danh sách Lead');
       setData([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (reqSeq === fetchSeqRef.current) {
+        setLoading(false);
+      }
     }
   }, [page, pageSize, keyword, statusFilter, courseFilter, courses, consultantFilter, inQueueFilter, invoiceFilter, isTvv, user?.accountId]);
 
@@ -304,10 +314,12 @@ const LeadListPage = () => {
     fetchStats();
   }, [fetchStats]);
 
-  const handleKeywordChange = (kw: string) => {
-    setKeyword(kw);
-    setPage(0);
-  };
+  const handleKeywordChange = useCallback((kw: string) => {
+    setKeyword((prev) => {
+      if (prev !== kw) setPage(0);
+      return kw;
+    });
+  }, []);
 
   const handleStatusChange = (val?: LeadStatus) => {
     setStatusFilter(val);
@@ -338,6 +350,23 @@ const LeadListPage = () => {
     setInvoiceLead(lead);
     setInvoiceModalVisible(true);
   };
+
+  // Đồng bộ điểm tiềm năng giữa Drawer chi tiết và bảng danh sách
+  useEffect(() => {
+    if (!selectedLead) return;
+    setData((prev) =>
+      prev.map((item) =>
+        item.id === selectedLead.id &&
+        (item.leadScore !== selectedLead.leadScore || item.leadScoreTier !== selectedLead.leadScoreTier)
+          ? {
+              ...item,
+              leadScore: selectedLead.leadScore,
+              leadScoreTier: selectedLead.leadScoreTier,
+            }
+          : item
+      )
+    );
+  }, [selectedLead]);
 
   const handleRefresh = () => {
     fetchData();
@@ -628,7 +657,7 @@ const LeadListPage = () => {
         ),
       },
       {
-        title: 'Tiềm năng',
+        title: t('lead.scoreCol'),
         key: 'leadScore',
         width: 85,
         align: 'center',
@@ -971,7 +1000,7 @@ const LeadListPage = () => {
   return (
     <PageContainer>
       <PageHeader
-        title={isTvv ? 'Khách hàng của tôi (Lead)' : t('lead.title')}
+        title={isTvv ? t('lead.myTitle') : t('lead.title')}
         subtitle={
           isTvv
             ? `Danh sách khách hàng tiềm năng được phân công cho tư vấn viên ${user?.fullName || ''}`
@@ -1162,7 +1191,7 @@ const LeadListPage = () => {
           extra={
             <Space wrap size={10}>
               <Select
-                placeholder="Loại yêu cầu"
+                placeholder={t('lead.filter.demandType')}
                 allowClear
                 style={{ width: 220, height: 38 }}
                 value={demandFilter}
@@ -1171,16 +1200,16 @@ const LeadListPage = () => {
                   setPage(0);
                 }}
                 options={[
-                  { value: 'BUY_NOW_PENDING', label: '⚠️ Mua ngay (Chờ thanh toán)' },
-                  { value: 'BUY_NOW_PAID', label: '⚡ Mua ngay (Đã thanh toán)' },
-                  { value: 'CONSULTATION', label: '📞 Đăng ký tư vấn' },
+                  { value: 'BUY_NOW_PENDING', label: t('lead.filter.buyNowPending') },
+                  { value: 'BUY_NOW_PAID', label: t('lead.filter.buyNowPaid') },
+                  { value: 'CONSULTATION', label: t('lead.filter.consultation') },
                 ]}
               />
 
               <Select
                 showSearch
                 allowClear
-                placeholder="Lọc theo khóa học"
+                placeholder={t('lead.filter.course')}
                 style={{ width: 220, height: 38 }}
                 value={courseFilter}
                 onChange={handleCourseChange}
@@ -1769,13 +1798,30 @@ const LeadListPage = () => {
       {/* ── Drawer Chi tiết Lead & Lịch sử tương tác ── */}
       <Drawer
         title={
-          <div style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
-            <UserAvatar name={selectedLead?.fullName} size={46} />
-            <div>
-              <div style={{ fontSize: 17, fontWeight: 700, color: '#0f172a', letterSpacing: '-0.01em' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, minWidth: 0 }}>
+            <UserAvatar name={selectedLead?.fullName} size={42} />
+            <div style={{ minWidth: 0 }}>
+              <div
+                style={{
+                  fontSize: 16,
+                  fontWeight: 700,
+                  color: '#0f172a',
+                  letterSpacing: '-0.01em',
+                  lineHeight: 1.3,
+                  wordBreak: 'break-word',
+                }}
+              >
                 {selectedLead?.fullName}
               </div>
-              <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 3 }}>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: 6,
+                  flexWrap: 'wrap',
+                  marginTop: 4,
+                }}
+              >
                 <Tag
                   color="blue"
                   style={{
@@ -1783,6 +1829,7 @@ const LeadListPage = () => {
                     fontWeight: 600,
                     fontSize: 12,
                     borderRadius: 4,
+                    margin: 0,
                   }}
                 >
                   #{selectedLead?.id}
@@ -1797,7 +1844,7 @@ const LeadListPage = () => {
                           ? 'orange'
                           : 'default'
                     }
-                    style={{ fontWeight: 600, borderRadius: 4 }}
+                    style={{ fontWeight: 600, borderRadius: 4, margin: 0 }}
                   >
                     {selectedLead.leadScoreTier === 'HOT'
                       ? '🔥 Nóng'
@@ -1812,12 +1859,19 @@ const LeadListPage = () => {
           </div>
         }
         placement="right"
-        width={720}
+        width={780}
+        styles={{
+          header: {
+            alignItems: 'flex-start',
+            gap: 12,
+          },
+        }}
         open={detailDrawerVisible}
         onClose={() => setDetailDrawerVisible(false)}
         extra={
-          <Space>
+          <Space wrap size={[6, 6]} style={{ justifyContent: 'flex-end' }}>
             <Button
+              size="small"
               icon={<CommentOutlined />}
               onClick={() => {
                 interactionForm.resetFields();
@@ -1828,6 +1882,7 @@ const LeadListPage = () => {
               {t('lead.interactBtn')}
             </Button>
             <Button
+              size="small"
               icon={<FormOutlined />}
               onClick={() => {
                 placementTestForm.resetFields();
@@ -1839,6 +1894,7 @@ const LeadListPage = () => {
             </Button>
             {leadDetail && !leadDetail.studentId ? (
               <Button
+                size="small"
                 type="primary"
                 icon={<CheckCircleOutlined />}
                 className="btn-success-gradient"
@@ -1855,7 +1911,7 @@ const LeadListPage = () => {
                 <Tag
                   color="cyan"
                   icon={<CheckCircleOutlined />}
-                  style={{ borderRadius: 8, padding: '4px 10px', fontWeight: 600 }}
+                  style={{ borderRadius: 8, padding: '2px 8px', fontWeight: 600, margin: 0 }}
                 >
                   Học viên #{leadDetail.studentId}
                 </Tag>
@@ -1894,7 +1950,7 @@ const LeadListPage = () => {
                         <Space>
                           <RobotOutlined style={{ color: '#2563eb' }} />
                           <span style={{ fontWeight: 600, color: '#1e3a8a' }}>
-                            Trợ lý AI: Tóm tắt & Kịch bản gọi lại
+                            {t('lead.ai.title')}
                           </span>
                         </Space>
                       }
@@ -1906,7 +1962,7 @@ const LeadListPage = () => {
                           loading={aiInsightsLoading}
                           onClick={() => handleFetchAIInsights(leadDetail.id)}
                         >
-                          {aiInsights ? 'Phân tích lại' : 'Phân tích AI'}
+                          {aiInsights ? t('lead.ai.reanalyze') : t('lead.ai.analyze')}
                         </Button>
                       }
                     >
@@ -1998,7 +2054,7 @@ const LeadListPage = () => {
                         </div>
                       ) : (
                         <Text type="secondary" style={{ fontSize: 13 }}>
-                          Bấm <strong>Phân tích AI</strong> để tóm tắt lịch sử tương tác, chấm điểm tiềm năng và gợi ý kịch bản gọi lại + khóa học phù hợp.
+                          {t('lead.ai.emptyHint')}
                         </Text>
                       )}
                     </Card>
@@ -2101,12 +2157,23 @@ const LeadListPage = () => {
                       }}
                     >
                       <Descriptions column={{ xs: 1, sm: 2 }} size="small">
-                        <Descriptions.Item label={<Space><BookOutlined /> {t('lead.courseInterest')}</Space>}>
+                        <Descriptions.Item
+                          span={2}
+                          label={<Space><BookOutlined /> {t('lead.courseInterest')}</Space>}
+                        >
                           {leadDetail.courseId ? (
                             (() => {
                               const matchedCourse = courses.find((c) => c.id === leadDetail.courseId);
                               return (
-                                <Tag color="processing">
+                                <Tag
+                                  color="processing"
+                                  style={{
+                                    whiteSpace: 'normal',
+                                    wordBreak: 'break-word',
+                                    maxWidth: '100%',
+                                    margin: 0,
+                                  }}
+                                >
                                   {matchedCourse ? `${matchedCourse.title} (${matchedCourse.code})` : `Khóa #${leadDetail.courseId}`}
                                 </Tag>
                               );
@@ -2115,7 +2182,10 @@ const LeadListPage = () => {
                             'Chưa xác định'
                           )}
                         </Descriptions.Item>
-                        <Descriptions.Item label={<Space><UserSwitchOutlined /> {t('lead.consultant')}</Space>}>
+                        <Descriptions.Item
+                          span={2}
+                          label={<Space><UserSwitchOutlined /> {t('lead.consultant')}</Space>}
+                        >
                           {leadDetail.assignedConsultantId ? (
                             (() => {
                               const matched = consultants.find((c) => c.id === leadDetail.assignedConsultantId);
@@ -2123,13 +2193,21 @@ const LeadListPage = () => {
                                 leadDetail.assignedConsultantName || matched?.name || `Tư vấn viên #${leadDetail.assignedConsultantId}`;
                               const consultantEmail = leadDetail.assignedConsultantEmail || matched?.email;
                               return (
-                                <Tag color="cyan">
+                                <Tag
+                                  color="cyan"
+                                  style={{
+                                    whiteSpace: 'normal',
+                                    wordBreak: 'break-word',
+                                    maxWidth: '100%',
+                                    margin: 0,
+                                  }}
+                                >
                                   {consultantName} {consultantEmail ? `(${consultantEmail})` : ''}
                                 </Tag>
                               );
                             })()
                           ) : (
-                            <Tag color="warning">{t('lead.inQueue')}</Tag>
+                            <Tag color="warning" style={{ margin: 0 }}>{t('lead.inQueue')}</Tag>
                           )}
                         </Descriptions.Item>
                         <Descriptions.Item label={<Space><CheckCircleOutlined /> {t('lead.converted')}</Space>}>
