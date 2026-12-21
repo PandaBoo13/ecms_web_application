@@ -1,16 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Card,
+  Col,
   Form,
   Input,
   Button,
-  Tabs,
+  Modal,
+  Row,
   Space,
   Avatar,
   Typography,
   Tag,
-  Divider,
-  Descriptions,
   Table,
   Empty,
   Spin,
@@ -25,6 +25,7 @@ import {
   MailOutlined,
   PhoneOutlined,
   HomeOutlined,
+  CalendarOutlined,
   IdcardOutlined,
   TeamOutlined,
   BookOutlined,
@@ -49,6 +50,7 @@ const ProfilePage = () => {
   const [passwordForm] = Form.useForm<ChangePasswordRequest>();
   const [loadingProfile, setLoadingProfile] = useState(false);
   const [loadingPassword, setLoadingPassword] = useState(false);
+  const [passwordModalOpen, setPasswordModalOpen] = useState(false);
 
   const [studentDetail, setStudentDetail] = useState<StudentDetail | null>(null);
   const [loadingStudent, setLoadingStudent] = useState(false);
@@ -101,9 +103,6 @@ const ProfilePage = () => {
     }
   }, [isStudent, accountId, fetchStudentProfile]);
 
-  // ══════════════════════════════════════════════════════════════
-  // Update profile
-  // ══════════════════════════════════════════════════════════════
   const handleUpdateProfile = async (values: UpdateProfileRequest) => {
     setLoadingProfile(true);
     try {
@@ -118,9 +117,11 @@ const ProfilePage = () => {
     }
   };
 
-  // ══════════════════════════════════════════════════════════════
-  // Change password
-  // ══════════════════════════════════════════════════════════════
+  const handleClosePasswordModal = () => {
+    setPasswordModalOpen(false);
+    passwordForm.resetFields();
+  };
+
   const handleChangePassword = async (values: ChangePasswordRequest) => {
     if (values.newPassword !== values.confirmPassword) {
       message.error('Mật khẩu xác nhận không khớp');
@@ -130,8 +131,7 @@ const ProfilePage = () => {
     try {
       await authApi.changePassword(values);
       toast.success('Đổi mật khẩu thành công. Vui lòng đăng nhập lại.');
-      passwordForm.resetFields();
-      // Backend revoke all sessions → redirect login sau 2s
+      handleClosePasswordModal();
       setTimeout(() => {
         window.location.href = '/login';
       }, 2000);
@@ -145,15 +145,15 @@ const ProfilePage = () => {
 
   const guardianColumns: ColumnsType<Guardian> = [
     { title: 'Họ tên', dataIndex: 'fullName', key: 'fullName' },
-    { title: 'Mối quan hệ', dataIndex: 'relationship', key: 'relationship' },
+    { title: 'Quan hệ', dataIndex: 'relationship', key: 'relationship' },
     { title: 'SĐT', dataIndex: 'phone', key: 'phone' },
     { title: 'Email', dataIndex: 'email', key: 'email', render: (v?: string) => v || '—' },
   ];
 
   const historyColumns: ColumnsType<AcademicHistory> = [
-    { title: 'Khóa học ID', dataIndex: 'courseId', key: 'courseId', render: (v?: number) => v ?? '—' },
-    { title: 'Lớp ID', dataIndex: 'classId', key: 'classId', render: (v?: number) => v ?? '—' },
-    { title: 'Điểm tổng kết', dataIndex: 'finalGrade', key: 'finalGrade', render: (v?: number) => v ?? '—' },
+    { title: 'Khóa học', dataIndex: 'courseId', key: 'courseId', render: (v?: number) => v ?? '—' },
+    { title: 'Lớp', dataIndex: 'classId', key: 'classId', render: (v?: number) => v ?? '—' },
+    { title: 'Điểm', dataIndex: 'finalGrade', key: 'finalGrade', render: (v?: number) => v ?? '—' },
     {
       title: 'Ngày tạo',
       dataIndex: 'createdAt',
@@ -162,15 +162,90 @@ const ProfilePage = () => {
     },
   ];
 
-  const tabItems = [
-    {
-      key: 'profile',
-      label: (
-        <span>
-          <UserOutlined /> Thông tin cá nhân
-        </span>
-      ),
-      children: (
+  return (
+    <PageContainer>
+      <PageHeader
+        title="Hồ sơ cá nhân"
+        subtitle="Quản lý thông tin tài khoản, hồ sơ học viên và bảo mật"
+      />
+
+      {/* Header tóm tắt + nút Đổi mật khẩu */}
+      <Card styles={{ body: { padding: '20px 24px' } }} style={{ marginBottom: 16 }}>
+        <div
+          style={{
+            display: 'flex',
+            alignItems: 'center',
+            justifyContent: 'space-between',
+            gap: 16,
+            flexWrap: 'wrap',
+          }}
+        >
+          <Space size={16} align="center" wrap>
+            <Avatar
+              size={64}
+              src={user?.avatarUrl || undefined}
+              icon={!user?.avatarUrl ? <UserOutlined /> : undefined}
+              style={{ backgroundColor: '#1677ff', flexShrink: 0 }}
+            />
+            <div>
+              <Space size={8} align="center" wrap>
+                <Title level={4} style={{ margin: 0 }}>
+                  {user?.fullName || 'Chưa cập nhật'}
+                </Title>
+                <Tag color="blue" style={{ marginInlineEnd: 0 }}>
+                  {user?.roleCode ? ROLE_LABEL[user.roleCode] : ''}
+                </Tag>
+                {isStudent && studentDetail?.studentCode && (
+                  <Tag color="geekblue" style={{ marginInlineEnd: 0 }}>
+                    {studentDetail.studentCode}
+                  </Tag>
+                )}
+                {isStudent && studentDetail?.status && (
+                  <Tag
+                    color={studentDetail.status === 'ACTIVE' ? 'success' : 'default'}
+                    style={{ marginInlineEnd: 0 }}
+                  >
+                    {studentDetail.status === 'ACTIVE' ? 'Đang học' : 'Ngừng hoạt động'}
+                  </Tag>
+                )}
+              </Space>
+
+              <Space size={16} wrap style={{ marginTop: 6 }}>
+                <Text type="secondary">
+                  <MailOutlined style={{ marginRight: 6 }} />
+                  {user?.email}
+                </Text>
+                {isStudent && studentDetail?.dateOfBirth && (
+                  <Text type="secondary">
+                    <CalendarOutlined style={{ marginRight: 6 }} />
+                    {new Date(studentDetail.dateOfBirth).toLocaleDateString('vi-VN')}
+                  </Text>
+                )}
+              </Space>
+            </div>
+          </Space>
+
+          <Button
+            icon={<LockOutlined />}
+            onClick={() => setPasswordModalOpen(true)}
+          >
+            Đổi mật khẩu
+          </Button>
+        </div>
+      </Card>
+
+      {/* Form Thông tin cá nhân gọn 2x2 */}
+      <Card
+        size="small"
+        title={
+          <Space>
+            <UserOutlined />
+            <span>Thông tin cá nhân</span>
+          </Space>
+        }
+        style={{ marginBottom: isStudent ? 16 : 0 }}
+        styles={{ body: { padding: '20px 24px 8px' } }}
+      >
         <Form
           form={profileForm}
           layout="vertical"
@@ -181,46 +256,55 @@ const ProfilePage = () => {
             avatarUrl: user?.avatarUrl,
           }}
           onFinish={handleUpdateProfile}
-          style={{ maxWidth: 600 }}
         >
-          <Form.Item
-            name="fullName"
-            label="Họ và tên"
-            rules={[
-              { required: true, message: 'Vui lòng nhập họ tên' },
-              { max: 150, message: 'Tối đa 150 ký tự' },
-            ]}
-          >
-            <Input prefix={<UserOutlined />} placeholder="Nguyễn Văn A" />
-          </Form.Item>
+          <Row gutter={16}>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="fullName"
+                label="Họ và tên"
+                rules={[
+                  { required: true, message: 'Vui lòng nhập họ tên' },
+                  { max: 150, message: 'Tối đa 150 ký tự' },
+                ]}
+              >
+                <Input prefix={<UserOutlined />} placeholder="Nguyễn Văn A" />
+              </Form.Item>
+            </Col>
 
-          <Form.Item
-            name="phone"
-            label="Số điện thoại"
-            rules={[
-              { pattern: /^\d{10,11}$/, message: 'SĐT phải 10-11 chữ số' },
-            ]}
-          >
-            <Input prefix={<PhoneOutlined />} placeholder="0901234567" />
-          </Form.Item>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="phone"
+                label="Số điện thoại"
+                rules={[
+                  { pattern: /^\d{10,11}$/, message: 'SĐT phải 10-11 chữ số' },
+                ]}
+              >
+                <Input prefix={<PhoneOutlined />} placeholder="0901234567" />
+              </Form.Item>
+            </Col>
 
-          <Form.Item
-            name="address"
-            label="Địa chỉ"
-            rules={[{ max: 255, message: 'Tối đa 255 ký tự' }]}
-          >
-            <Input prefix={<HomeOutlined />} placeholder="Hà Nội" />
-          </Form.Item>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="address"
+                label="Địa chỉ"
+                rules={[{ max: 255, message: 'Tối đa 255 ký tự' }]}
+              >
+                <Input prefix={<HomeOutlined />} placeholder="Hà Nội" />
+              </Form.Item>
+            </Col>
 
-          <Form.Item
-            name="avatarUrl"
-            label="URL ảnh đại diện"
-            rules={[{ max: 500, message: 'Tối đa 500 ký tự' }]}
-          >
-            <Input placeholder="https://..." />
-          </Form.Item>
+            <Col xs={24} md={12}>
+              <Form.Item
+                name="avatarUrl"
+                label="URL ảnh đại diện"
+                rules={[{ max: 500, message: 'Tối đa 500 ký tự' }]}
+              >
+                <Input placeholder="https://..." />
+              </Form.Item>
+            </Col>
+          </Row>
 
-          <Form.Item>
+          <Form.Item style={{ marginBottom: 12 }}>
             <Button
               type="primary"
               htmlType="submit"
@@ -231,107 +315,98 @@ const ProfilePage = () => {
             </Button>
           </Form.Item>
         </Form>
-      ),
-    },
-    ...(isStudent
-      ? [
-          {
-            key: 'student',
-            label: (
-              <span>
-                <IdcardOutlined /> Hồ sơ học viên
-              </span>
-            ),
-            children: loadingStudent ? (
-              <div style={{ padding: '24px 0', textAlign: 'center' }}>
-                <Spin />
-              </div>
-            ) : studentError ? (
-              <Alert
-                type="warning"
-                showIcon
-                message={studentError}
-                action={
-                  <Button
-                    size="small"
-                    icon={<ReloadOutlined />}
-                    onClick={() => void fetchStudentProfile()}
-                  >
-                    Thử lại
-                  </Button>
-                }
-              />
-            ) : !studentDetail ? (
-              <Empty description="Chưa có hồ sơ học viên gắn với tài khoản này" />
-            ) : (
-              <Space direction="vertical" size={20} style={{ width: '100%' }}>
-                <Descriptions bordered column={{ xs: 1, sm: 2 }} size="small">
-                  <Descriptions.Item label="Mã học viên">
-                    <Tag color="geekblue">{studentDetail.studentCode}</Tag>
-                  </Descriptions.Item>
-                  <Descriptions.Item label="Trạng thái">
-                    <Tag color={studentDetail.status === 'ACTIVE' ? 'success' : 'default'}>
-                      {studentDetail.status === 'ACTIVE' ? 'Đang học' : 'Ngừng hoạt động'}
-                    </Tag>
-                  </Descriptions.Item>
-                  <Descriptions.Item label="Họ và tên">{studentDetail.fullName}</Descriptions.Item>
-                  <Descriptions.Item label="Email">{studentDetail.email || '—'}</Descriptions.Item>
-                  <Descriptions.Item label="Số điện thoại">{studentDetail.phone || '—'}</Descriptions.Item>
-                  <Descriptions.Item label="Ngày sinh">
-                    {studentDetail.dateOfBirth
-                      ? new Date(studentDetail.dateOfBirth).toLocaleDateString('vi-VN')
-                      : '—'}
-                  </Descriptions.Item>
-                  <Descriptions.Item label="Địa chỉ" span={2}>
-                    {studentDetail.address || '—'}
-                  </Descriptions.Item>
-                </Descriptions>
+      </Card>
 
-                <div>
-                  <Title level={5} style={{ marginBottom: 8 }}>
-                    <TeamOutlined /> Người giám hộ
-                  </Title>
-                  <Table
-                    rowKey="id"
-                    size="small"
-                    pagination={false}
-                    dataSource={studentDetail.guardians || []}
-                    columns={guardianColumns}
-                    locale={{ emptyText: 'Chưa có thông tin người giám hộ' }}
-                  />
-                </div>
+      {/* Hồ sơ học viên: Người giám hộ & Lịch sử học tập */}
+      {isStudent && (
+        <Card
+          size="small"
+          title={
+            <Space>
+              <IdcardOutlined />
+              <span>Hồ sơ học viên</span>
+            </Space>
+          }
+          styles={{ body: { padding: '20px 24px' } }}
+        >
+          {loadingStudent ? (
+            <div style={{ padding: '20px 0', textAlign: 'center' }}>
+              <Spin />
+            </div>
+          ) : studentError ? (
+            <Alert
+              type="warning"
+              showIcon
+              message={studentError}
+              action={
+                <Button
+                  size="small"
+                  icon={<ReloadOutlined />}
+                  onClick={() => void fetchStudentProfile()}
+                >
+                  Thử lại
+                </Button>
+              }
+            />
+          ) : !studentDetail ? (
+            <Empty description="Chưa có hồ sơ học viên gắn với tài khoản này" />
+          ) : (
+            <Row gutter={[20, 20]}>
+              <Col xs={24} xl={12}>
+                <Text strong style={{ display: 'block', marginBottom: 8 }}>
+                  <TeamOutlined style={{ marginRight: 6 }} />
+                  Người giám hộ
+                </Text>
+                <Table
+                  rowKey="id"
+                  size="small"
+                  pagination={false}
+                  scroll={{ x: 'max-content' }}
+                  dataSource={studentDetail.guardians || []}
+                  columns={guardianColumns}
+                  locale={{ emptyText: 'Chưa có thông tin người giám hộ' }}
+                />
+              </Col>
 
-                <div>
-                  <Title level={5} style={{ marginBottom: 8 }}>
-                    <BookOutlined /> Lịch sử học tập
-                  </Title>
-                  <Table
-                    rowKey="id"
-                    size="small"
-                    pagination={false}
-                    dataSource={studentDetail.academicHistories || []}
-                    columns={historyColumns}
-                    locale={{ emptyText: 'Chưa có lịch sử học tập' }}
-                  />
-                </div>
-              </Space>
-            ),
-          },
-        ]
-      : []),
-    {
-      key: 'password',
-      label: (
-        <span>
-          <LockOutlined /> Đổi mật khẩu
-        </span>
-      ),
-      children: (
+              <Col xs={24} xl={12}>
+                <Text strong style={{ display: 'block', marginBottom: 8 }}>
+                  <BookOutlined style={{ marginRight: 6 }} />
+                  Lịch sử học tập
+                </Text>
+                <Table
+                  rowKey="id"
+                  size="small"
+                  pagination={false}
+                  scroll={{ x: 'max-content' }}
+                  dataSource={studentDetail.academicHistories || []}
+                  columns={historyColumns}
+                  locale={{ emptyText: 'Chưa có lịch sử học tập' }}
+                />
+              </Col>
+            </Row>
+          )}
+        </Card>
+      )}
+
+      {/* Modal Đổi mật khẩu */}
+      <Modal
+        title={
+          <Space>
+            <LockOutlined />
+            <span>Đổi mật khẩu</span>
+          </Space>
+        }
+        open={passwordModalOpen}
+        onCancel={handleClosePasswordModal}
+        footer={null}
+        destroyOnHidden
+        width={440}
+      >
         <Form
           form={passwordForm}
           layout="vertical"
           onFinish={handleChangePassword}
-          style={{ maxWidth: 600 }}
+          style={{ marginTop: 12 }}
         >
           <Form.Item
             name="oldPassword"
@@ -372,9 +447,12 @@ const ProfilePage = () => {
             <Input.Password prefix={<LockOutlined />} placeholder="••••••" />
           </Form.Item>
 
-          <Divider />
+          <Text type="secondary" style={{ display: 'block', fontSize: 12, marginBottom: 16 }}>
+            Sau khi đổi mật khẩu, bạn sẽ bị đăng xuất khỏi tất cả thiết bị.
+          </Text>
 
-          <Form.Item>
+          <Space style={{ width: '100%', justifyContent: 'flex-end' }}>
+            <Button onClick={handleClosePasswordModal}>Hủy</Button>
             <Button
               type="primary"
               htmlType="submit"
@@ -384,55 +462,9 @@ const ProfilePage = () => {
             >
               Đổi mật khẩu
             </Button>
-            <Text type="secondary" style={{ marginLeft: 12, fontSize: 12 }}>
-              Sau khi đổi, bạn sẽ bị đăng xuất khỏi tất cả thiết bị.
-            </Text>
-          </Form.Item>
+          </Space>
         </Form>
-      ),
-    },
-  ];
-
-  // ══════════════════════════════════════════════════════════════
-  // Render
-  // ══════════════════════════════════════════════════════════════
-  return (
-    <PageContainer>
-      <PageHeader
-        title="Hồ sơ cá nhân"
-        subtitle="Xem và cập nhật thông tin tài khoản của bạn"
-      />
-
-      {/* Info card */}
-      <Card style={{ marginBottom: 24 }}>
-        <Space size={24} align="center">
-          <Avatar
-            size={80}
-            src={user?.avatarUrl || undefined}
-            icon={!user?.avatarUrl ? <UserOutlined /> : undefined}
-            style={{ backgroundColor: '#1677ff' }}
-          />
-          <div>
-            <Title level={4} style={{ margin: 0 }}>
-              {user?.fullName || 'Chưa cập nhật'}
-            </Title>
-            <Space style={{ marginTop: 4 }}>
-              <MailOutlined /> <Text>{user?.email}</Text>
-            </Space>
-            <div style={{ marginTop: 8, display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-              <Tag color="blue">{user?.roleCode ? ROLE_LABEL[user.roleCode] : ''}</Tag>
-              {isStudent && studentDetail?.studentCode && (
-                <Tag color="geekblue">Mã HV: {studentDetail.studentCode}</Tag>
-              )}
-            </div>
-          </div>
-        </Space>
-      </Card>
-
-      {/* Tabs */}
-      <Card>
-        <Tabs defaultActiveKey="profile" items={tabItems} />
-      </Card>
+      </Modal>
     </PageContainer>
   );
 };

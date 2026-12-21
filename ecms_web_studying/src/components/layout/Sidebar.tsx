@@ -64,10 +64,17 @@ const Sidebar = ({ collapsed }: { collapsed: boolean }) => {
             navigate('/');
           }
         }}
-        style={{ height: 64, display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontSize: collapsed ? 16 : 18, fontWeight: 700, letterSpacing: 1, borderBottom: '1px solid rgba(255,255,255,.1)', cursor: 'pointer' }}
+        style={{
+          height: 64,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: collapsed ? 'center' : 'flex-start',
+          paddingLeft: collapsed ? 0 : 16,
+          borderBottom: '1px solid rgba(255,255,255,.1)',
+          cursor: 'pointer',
+        }}
       >
         <img src={ecmsLogo} alt="ECMS" style={{ height: 42, width: 42, objectFit: 'contain', background: '#fff', borderRadius: 8, padding: 3, flexShrink: 0 }} />
-        {!collapsed && <span>ECMS</span>}
       </div>
       <Menu 
         theme="dark" 
