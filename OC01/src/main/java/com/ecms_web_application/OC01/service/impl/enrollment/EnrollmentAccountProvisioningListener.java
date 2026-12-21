@@ -17,6 +17,7 @@ import com.ecms_web_application.OC01.repository.InvoiceRepository;
 import com.ecms_web_application.OC01.repository.RoleRepository;
 import com.ecms_web_application.OC01.repository.StudentRepository;
 import com.ecms_web_application.OC01.service.EmailService;
+import com.ecms_web_application.OC01.service.impl.TemporaryCredentialStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,6 +41,7 @@ public class EnrollmentAccountProvisioningListener {
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
+    private final TemporaryCredentialStore temporaryCredentialStore;
 
     @Value("${app.frontend.login-url:http://localhost:5174/login}")
     private String loginUrl;
@@ -93,7 +95,10 @@ public class EnrollmentAccountProvisioningListener {
             if (account == null) {
                 // HỌC VIÊN CHƯA CÓ TÀI KHOẢN -> CẤP TÀI KHOẢN MỚI
                 Role studentRole = roleRepository.findByCode("STUDENT").orElse(null);
-                String rawPassword = "Password123@"; // Mật khẩu khởi tạo chuẩn
+                String rawPassword = temporaryCredentialStore.issue(studentEmail);
+                if (rawPassword == null || rawPassword.isBlank()) {
+                    rawPassword = "Password123@";
+                }
 
                 Account newAcc = new Account();
                 newAcc.setEmail(studentEmail);
