@@ -131,12 +131,10 @@ const NotificationDropdown = () => {
   const isConsultant = user?.roleCode === 'LEAD' || user?.roleCode === 'CONSULTANT';
 
   // ═══ Xác định đường dẫn điều hướng khi click thông báo ═══
+  // ═══ Xác định đường dẫn điều hướng khi click thông báo ═══
   const resolveTargetUrl = useCallback(
     (item: NotificationResponse): string | null => {
       const extra = (item.extraData || {}) as Record<string, unknown>;
-      if (typeof extra.targetUrl === 'string' && extra.targetUrl) {
-        return extra.targetUrl;
-      }
 
       const authUser = user as {
         role?: string;
@@ -155,25 +153,35 @@ const NotificationDropdown = () => {
       const isAdmin = roleList.some((r) => r.includes('ADMIN'));
       const isInstructor = roleList.some((r) => r.includes('INSTRUCTOR') || r.includes('TEACHER'));
 
+      if (typeof extra.targetUrl === 'string' && extra.targetUrl) {
+        if (!isAdmin && isInstructor) {
+          return extra.targetUrl.replace(
+            /^\/(?:instructor|admin)\/courses\/(\d+)\/?([?#].*)?$/,
+            (_, id: string, suffix = '') => `/instructor/courses/${id}/edit${suffix}`
+          );
+        }
+        return extra.targetUrl;
+      }
+
       const refType = item.referenceType?.toUpperCase();
       const refId = item.referenceId ?? (extra.courseId as number | undefined);
 
       if (refType === 'COURSE' && refId) {
         if (isAdmin) return `/admin/courses/${refId}`;
-        if (isInstructor) return `/instructor/courses/${refId}`;
+        if (isInstructor) return `/instructor/courses/${refId}/edit`;
         return `/courses/${refId}`;
       }
 
       if (refType === 'SESSION' && extra.courseId) {
         const query = item.notificationType === 'SESSION_RESCHEDULED' ? '?tab=sessions' : '';
         if (isAdmin) return `/admin/courses/${extra.courseId}${query}`;
-        if (isInstructor) return `/instructor/courses/${extra.courseId}${query}`;
+        if (isInstructor) return `/instructor/courses/${extra.courseId}/edit${query}`;
       }
 
       if (refType === 'REQUEST') {
         if (extra.courseId) {
           if (isAdmin) return `/admin/courses/${extra.courseId}`;
-          if (isInstructor) return `/instructor/courses/${extra.courseId}`;
+          if (isInstructor) return `/instructor/courses/${extra.courseId}/edit`;
         }
         if (isAdmin) return '/admin/requests';
         if (isInstructor) return '/instructor/requests';

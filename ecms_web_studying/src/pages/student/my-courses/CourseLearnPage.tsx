@@ -41,10 +41,12 @@ import CourseResourceTree from '@/components/course/CourseResourceTree';
 
 import { enrollmentApi } from '@/services/api/enrollment';
 import { courseApi } from '@/services/api/course';
+import { progressApi } from '@/services/api/course/progressApi';
 import { requestApi } from '@/services/api/request';
 import api from '@/services/api/axiosConfig';
 import { API_ENDPOINT } from '@/constants/api-endpoint';
 import type { CourseDetailResponse, CourseResourceResponse } from '@/services/types/course';
+import type { ProgressResponse } from '@/services/types/course/progress';
 import type {
   AttendanceRecordResponse,
   EnrollmentResponse,
@@ -72,6 +74,7 @@ const CourseLearnPage = () => {
 
   const [course, setCourse] = useState<CourseDetailResponse | null>(null);
   const [enrollment, setEnrollment] = useState<EnrollmentResponse | null>(null);
+  const [courseProgress, setCourseProgress] = useState<ProgressResponse | null>(null);
   const [attendance, setAttendance] = useState<AttendanceRecordResponse[]>([]);
   const [documents, setDocuments] = useState<StudentIssuedDocument[]>([]);
   const [loading, setLoading] = useState(true);
@@ -96,9 +99,13 @@ const CourseLearnPage = () => {
       enrollmentApi
         .myEnrollments({ courseId, page: 0, size: 10 })
         .catch(() => null),
+      progressApi
+        .getMyCourseProgress(courseId)
+        .catch(() => null),
     ])
-      .then(async ([courseData, issuedDocs, enrollments]) => {
+      .then(async ([courseData, issuedDocs, enrollments, progressData]) => {
         setCourse(courseData);
+        setCourseProgress(progressData);
         setDocuments(issuedDocs.filter((doc) => doc.courseId === courseId && (doc.status === 'ISSUED' || doc.status === 'REVOKED')));
         const rows = enrollments?.content ?? [];
         const matchedEnrollment =
@@ -122,11 +129,9 @@ const CourseLearnPage = () => {
       .finally(() => setLoading(false));
   }, [courseId]);
 
-  // 🆕 Hàm điều hướng sang trang xem tài liệu
+  // Hàm điều hướng sang trang xem tài liệu
   const handleSelectResource = (resource: CourseResourceResponse) => {
-    // Nếu là Chương (CHAPTER) thì không chuyển trang
     if (resource.resourceType === 'CHAPTER') return;
-    // Chuyển sang trang Viewer
     navigate(`/student/courses/${courseId}/learn/${resource.id}`);
   };
 
@@ -249,11 +254,17 @@ const CourseLearnPage = () => {
   }
 
   const progressPercent = Math.round(
-    (enrollment as { progressPercentage?: number } | null)
-      ?.progressPercentage ?? 0,
+    Number(
+      courseProgress?.progressPercentage
+        ?? (enrollment as { progressPercentage?: number } | null)
+          ?.progressPercentage
+        ?? 0,
+    ),
   );
   const isCompleted =
-    enrollment?.status === 'COMPLETED' || progressPercent === 100;
+    courseProgress?.status === 'COMPLETED'
+    || enrollment?.status === 'COMPLETED'
+    || progressPercent === 100;
 
   const statusHint = isCompleted
     ? {
@@ -342,11 +353,10 @@ const CourseLearnPage = () => {
           Nội dung ({course.resources?.length || 0})
         </span>
       ),
-      // 🆕 Truyền sự kiện onSelectResource vào Tree
       children: (
-        <CourseResourceTree 
-          resources={course.resources || []} 
-          onSelectResource={handleSelectResource} 
+        <CourseResourceTree
+          resources={course.resources || []}
+          onSelectResource={handleSelectResource}
         />
       ),
     },
@@ -455,7 +465,7 @@ const CourseLearnPage = () => {
                     ? 'Buổi học đã kết thúc — không thể tạo đơn xin nghỉ'
                     : absenceThresholdReached
                       ? `Bạn đã đạt ngưỡng vắng tối đa ${course?.maxAbsencePercent ?? 20}%, không thể tạo đơn xin nghỉ phép`
-                    : null;
+                      : null;
 
                 if (row.leaveRequestStatus === 'PENDING') {
                   return (

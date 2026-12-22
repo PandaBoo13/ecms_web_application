@@ -150,12 +150,12 @@ public class QuizServiceImpl implements QuizService {
     public List<QuizResponse> listQuizzes(Long courseId) {
         Course course = loadCourse(courseId);
         Account current = SecurityUtils.requireCurrentAccount();
-        boolean staff = isInstructorOrAdmin(current, course);
-
-        List<CourseResource> quizzes = resourceRepository.findByCourse_IdAndResourceTypeOrderByOrderIndexAsc(courseId, ResourceType.QUIZ);
-        if (!staff) {
-            quizzes = quizzes.stream().filter(q -> q.getStatus() == ResourceStatus.PUBLISHED).toList();
+        if (!isInstructorOrAdmin(current, course)) {
+            throw new ErrorHandler(HttpStatus.FORBIDDEN, "Chỉ chủ khóa học mới có quyền xem danh sách quiz");
         }
+
+        List<CourseResource> quizzes = resourceRepository
+                .findByCourse_IdAndResourceTypeOrderByOrderIndexAsc(courseId, ResourceType.QUIZ);
         return quizzes.stream().map(mapper::toQuizResponse).toList();
     }
 
