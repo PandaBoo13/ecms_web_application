@@ -51,6 +51,8 @@ export interface Lead {
   hasOpenInvoice?: boolean;
   leadScore?: number;
   leadScoreTier?: 'HOT' | 'WARM' | 'COLD';
+  nextFollowUpAt?: string;
+  followUpNotifiedAt?: string;
   createdAt: string;
   updatedAt: string;
 }
@@ -138,6 +140,7 @@ export interface LeadCreatePayload {
   assignedConsultantId?: number;
   status?: LeadStatus;
   note?: string;
+  nextFollowUpAt?: string;
 }
 
 export interface LeadUpdatePayload {
@@ -152,6 +155,7 @@ export interface LeadUpdatePayload {
   assignedConsultantId?: number;
   status?: LeadStatus;
   note?: string;
+  nextFollowUpAt?: string | null;
 }
 
 export interface LeadAssignPayload {
@@ -164,6 +168,7 @@ export interface LeadInteractionCreatePayload {
   notes?: string;
   result: InteractionResult;
   rejectReason?: string;
+  nextFollowUpAt?: string;
 }
 
 export interface LeadPlacementTestCreatePayload {
