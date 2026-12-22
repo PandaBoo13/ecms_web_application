@@ -555,7 +555,7 @@ export default function AssignmentListPage() {
             return (
               <Col xs={24} md={12} xl={8} key={quiz.id}>
                 <div
-                  onClick={() => handleStartQuiz(quiz)}
+                  onClick={() => handleCardClick(quiz, isReadOnlyDone)}
                   className={`group h-full rounded-xl border bg-white p-5 flex flex-col transition-all duration-150 ${isLocked
                       ? 'border-slate-200/80 opacity-80 cursor-not-allowed'
                       : 'border-slate-200/90 hover:border-blue-300 hover:shadow-sm cursor-pointer'

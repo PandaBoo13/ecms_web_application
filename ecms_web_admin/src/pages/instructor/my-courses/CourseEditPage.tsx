@@ -93,6 +93,25 @@ const CourseEditPage = () => {
 
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [isWithdrawingReview, setIsWithdrawingReview] = useState(false);
+  const [isCopyModalOpen, setIsCopyModalOpen] = useState(false);
+
+  useEffect(() => {
+    setActiveTab(requestedTab && COURSE_TAB_KEYS.includes(requestedTab) ? requestedTab : 'info');
+  }, [courseId, requestedTab]);
+
+  const handleTabChange = (key: string) => {
+    setActiveTab(key);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', key);
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleInitialAttendanceSessionOpened = () => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('sessionId');
+    nextParams.delete('enrollmentId');
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const fetchCourse = useCallback(
     async (isSilent = false) => {

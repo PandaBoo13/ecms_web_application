@@ -338,7 +338,36 @@ const CourseLearnPage = () => {
     ),
   );
   const isCompleted =
-    enrollment?.status === 'COMPLETED' || progressPercent === 100;
+    courseProgress?.status === 'COMPLETED'
+    || enrollment?.status === 'COMPLETED'
+    || progressPercent === 100;
+
+  const enrollmentStatusMeta: Record<
+    EnrollmentResponse['status'],
+    { label: string; color: string }
+  > = {
+    PENDING: { label: 'Chờ khai giảng', color: 'warning' },
+    ACTIVE: { label: 'Đang học', color: 'processing' },
+    COMPLETED: { label: 'Hoàn thành', color: 'success' },
+    RESERVED: { label: 'Bảo lưu', color: 'purple' },
+    TERMINATED: { label: 'Chấm dứt ghi danh', color: 'error' },
+  };
+  const completedStatusLabel = `Hoàn thành (${enrollment?.completionResult === 'PASSED'
+    ? 'Đạt'
+    : enrollment?.completionResult === 'FAILED'
+      ? 'Không đạt'
+      : 'Chưa có kết quả'})`;
+  const enrollmentStatusLabel = enrollment?.status === 'COMPLETED'
+    ? completedStatusLabel
+    : enrollment?.status
+      ? enrollmentStatusMeta[enrollment.status].label
+      : 'Đã ghi danh';
+  const enrollmentStatusColor = enrollment?.status === 'COMPLETED'
+    && enrollment.completionResult === 'FAILED'
+    ? 'error'
+    : enrollment?.status
+      ? enrollmentStatusMeta[enrollment.status].color
+      : 'default';
 
   const statusHint = isCompleted
     ? {
@@ -562,7 +591,6 @@ const CourseLearnPage = () => {
                 const sessionEnded = row.sessionEndTime
                   ? dayjs(row.sessionEndTime).isBefore(dayjs())
                   : false;
-                const attendanceTaken = !!row.status && row.status !== 'NOT_MARKED';
                 const leaveBlockedReason = enrollment?.status !== 'ACTIVE'
                   ? 'Chỉ học viên đang học mới có thể tạo đơn xin nghỉ phép'
                   : sessionEnded

@@ -104,7 +104,13 @@ public class EnrollmentAccountProvisioningListener {
             if (account == null) {
                 // HỌC VIÊN CHƯA CÓ TÀI KHOẢN -> CẤP TÀI KHOẢN MỚI
                 Role studentRole = roleRepository.findByCode("STUDENT").orElse(null);
-                String rawPassword = "Password123@"; // Mật khẩu khởi tạo chuẩn
+                String rawPassword = paidTuitionInvoice
+                        ? temporaryCredentialStore.issue(studentEmail)
+                        : "Password123@";
+                if (rawPassword == null || rawPassword.isBlank()) {
+                    log.warn("[EnrollmentListener] Không tạo được mật khẩu cho học viên id={}", student.getId());
+                    return;
+                }
 
                 Account newAcc = new Account();
                 newAcc.setEmail(studentEmail);
