@@ -278,12 +278,12 @@ export function buildInternalCertificatePayload(params: {
     };
   });
 
-  // Tự động tính điểm tổng nếu chưa truyền finalScore nhưng đã có điểm thành phần
+  // Tự động tính điểm tổng nếu chưa truyền certificateScore nhưng đã có điểm thành phần
   const validScores = componentScores
     .map((c) => c.score)
     .filter((s): s is number => s !== null);
 
-  const computedFinal =
+  const computedScore =
     typeof params.certificateScore === 'number'
       ? params.certificateScore
       : validScores.length > 0
@@ -295,15 +295,15 @@ export function buildInternalCertificatePayload(params: {
         : null;
 
   const matchedGrade =
-    computedFinal !== null
-      ? preset.gradeRules.find((r) => computedFinal >= r.minScore)
+    computedScore !== null
+      ? preset.gradeRules.find((r) => computedScore >= r.minScore)
       : undefined;
 
   const resolvedStatus: 'PASSED' | 'FAILED' | 'PENDING' =
     params.resultStatus ||
-    (computedFinal === null
+    (computedScore === null
       ? 'PENDING'
-      : computedFinal >= preset.scoreScale.passingScore
+      : computedScore >= preset.scoreScale.passingScore
         ? 'PASSED'
         : 'FAILED');
 
@@ -332,7 +332,7 @@ export function buildInternalCertificatePayload(params: {
     },
     evaluation: {
       resultStatus: resolvedStatus,
-      certificateScore: computedFinal,
+      certificateScore: computedScore,
       cefrLevel: params.cefrLevel || matchedGrade?.cefrEquivalent || null,
       gradeLabelVi: matchedGrade?.labelVi || (resolvedStatus === 'PASSED' ? 'Đạt' : 'Chưa xếp loại'),
       gradeLabelEn: matchedGrade?.labelEn || (resolvedStatus === 'PASSED' ? 'Passed' : 'Unclassified'),

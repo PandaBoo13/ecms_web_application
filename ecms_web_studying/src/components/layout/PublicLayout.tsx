@@ -8041,11 +8041,7 @@ a.lp-btn-ghost.ant-btn:hover {
 }
 
 .cc-rail-options--cats {
-  max-height: 340px;
   padding-right: 2px;
-  overflow-y: auto;
-  scrollbar-width: thin;
-  scrollbar-color: #d5e2f2 transparent;
 }
 
 /* ------------------------------------------------------------------ */
@@ -8895,9 +8891,7 @@ a.lp-btn-ghost.ant-btn:hover {
   }
 
   .cc-rail-options--cats {
-    max-height: 168px;
     padding-right: 4px;
-    overflow-y: auto;
   }
 }
 

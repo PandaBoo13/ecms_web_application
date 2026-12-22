@@ -32,8 +32,9 @@ interface Props {
 
 const MAX_LENGTH = 10000;
 const MAX_FILES = 10;
-const SINGLE_LINE_HEIGHT = 36;
-const MAX_HEIGHT = 96;
+const CONTROL_SIZE = 36;
+const TEXT_LINE_HEIGHT = 20;
+const MAX_TEXT_HEIGHT = 80; // tối đa 4 dòng (4 * 20px)
 
 const detectMessageType = (
   attachments: SendMessageAttachmentInput[],
@@ -86,6 +87,8 @@ const ChatMessageInput = ({
 }: Props) => {
   const [text, setText] = useState('');
   const [isExpanded, setIsExpanded] = useState(false);
+  const [isFocused, setIsFocused] = useState(false);
+  const [hoveredBtn, setHoveredBtn] = useState<'attach' | 'send' | null>(null);
   const [attachments, setAttachments] = useState<SendMessageAttachmentInput[]>([]);
   const [uploading, setUploading] = useState(false);
   const [uploadError, setUploadError] = useState<string | null>(null);
@@ -99,18 +102,21 @@ const ChatMessageInput = ({
     if (!el) return;
 
     if (!el.value) {
-      el.style.height = `${SINGLE_LINE_HEIGHT}px`;
+      el.style.height = `${TEXT_LINE_HEIGHT}px`;
+      el.style.overflowY = 'hidden';
       setIsExpanded(false);
       return;
     }
 
-    el.style.height = `${SINGLE_LINE_HEIGHT}px`;
+    el.style.height = `${TEXT_LINE_HEIGHT}px`;
+    const scrollH = el.scrollHeight;
     const nextHeight = Math.min(
-      Math.max(el.scrollHeight, SINGLE_LINE_HEIGHT),
-      MAX_HEIGHT,
+      Math.max(scrollH, TEXT_LINE_HEIGHT),
+      MAX_TEXT_HEIGHT,
     );
     el.style.height = `${nextHeight}px`;
-    setIsExpanded(nextHeight > SINGLE_LINE_HEIGHT + 4);
+    el.style.overflowY = scrollH > MAX_TEXT_HEIGHT + 1 ? 'auto' : 'hidden';
+    setIsExpanded(nextHeight > TEXT_LINE_HEIGHT + 4);
   }, []);
 
   useEffect(() => {
@@ -160,6 +166,8 @@ const ChatMessageInput = ({
     setAttachments((prev) => prev.filter((_, idx) => idx !== index));
   };
 
+  const attachDisabled =
+    disabled || sending || uploading || attachments.length >= MAX_FILES;
   const canSubmit =
     !disabled &&
     !sending &&
@@ -192,7 +200,8 @@ const ChatMessageInput = ({
       setAttachments([]);
       setUploadError(null);
       if (areaRef.current) {
-        areaRef.current.style.height = `${SINGLE_LINE_HEIGHT}px`;
+        areaRef.current.style.height = `${TEXT_LINE_HEIGHT}px`;
+        areaRef.current.style.overflowY = 'hidden';
       }
       setIsExpanded(false);
       onCancelReply?.();
@@ -220,7 +229,16 @@ const ChatMessageInput = ({
         e.preventDefault();
         void submit();
       }}
-      className="flex shrink-0 flex-col border-t border-slate-100 bg-white px-3 py-2"
+      style={{
+        boxSizing: 'border-box',
+        display: 'flex',
+        flexDirection: 'column',
+        flexShrink: 0,
+        margin: 0,
+        padding: '8px 12px',
+        backgroundColor: '#ffffff',
+        borderTop: '1px solid #f1f5f9',
+      }}
     >
       {replyingTo && (
         <div className="mb-1.5 flex items-center gap-2 rounded-xl border-l-2 border-blue-600 bg-slate-50 px-2.5 py-1.5">
@@ -240,7 +258,23 @@ const ChatMessageInput = ({
           <button
             type="button"
             onClick={onCancelReply}
-            className="inline-flex h-5 w-5 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-slate-400 transition-colors hover:bg-slate-200/70 hover:text-rose-600"
+            style={{
+              boxSizing: 'border-box',
+              display: 'inline-flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+              flexShrink: 0,
+              width: 20,
+              height: 20,
+              padding: 0,
+              margin: 0,
+              border: 0,
+              borderRadius: 9999,
+              backgroundColor: 'transparent',
+              color: '#94a3b8',
+              cursor: 'pointer',
+            }}
+            className="transition-colors hover:bg-slate-200/70 hover:text-rose-600"
             title="Huỷ trả lời"
             aria-label="Huỷ trả lời"
           >
@@ -270,7 +304,23 @@ const ChatMessageInput = ({
                 <button
                   type="button"
                   onClick={() => removeAttachment(idx)}
-                  className="inline-flex h-4 w-4 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent p-0 text-slate-400 transition-colors hover:bg-slate-200 hover:text-rose-600"
+                  style={{
+                    boxSizing: 'border-box',
+                    display: 'inline-flex',
+                    alignItems: 'center',
+                    justifyContent: 'center',
+                    flexShrink: 0,
+                    width: 16,
+                    height: 16,
+                    padding: 0,
+                    margin: 0,
+                    border: 0,
+                    borderRadius: 9999,
+                    backgroundColor: 'transparent',
+                    color: '#94a3b8',
+                    cursor: 'pointer',
+                  }}
+                  className="transition-colors hover:bg-slate-200 hover:text-rose-600"
                   title="Gỡ tệp"
                   aria-label={`Gỡ ${fileLabel}`}
                 >
@@ -301,7 +351,15 @@ const ChatMessageInput = ({
         </div>
       )}
 
-      <div className="flex items-end gap-1.5">
+      <div
+        style={{
+          boxSizing: 'border-box',
+          display: 'flex',
+          alignItems: 'flex-end',
+          gap: 6,
+          width: '100%',
+        }}
+      >
         <input
           ref={fileInputRef}
           type="file"
@@ -314,49 +372,140 @@ const ChatMessageInput = ({
         <button
           type="button"
           onClick={() => fileInputRef.current?.click()}
-          disabled={
-            disabled || sending || uploading || attachments.length >= MAX_FILES
-          }
-          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-transparent text-slate-500 transition-colors hover:bg-blue-50 hover:text-blue-600 disabled:cursor-not-allowed disabled:opacity-40"
+          onMouseEnter={() => setHoveredBtn('attach')}
+          onMouseLeave={() => setHoveredBtn(null)}
+          disabled={attachDisabled}
+          style={{
+            boxSizing: 'border-box',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+            width: CONTROL_SIZE,
+            height: CONTROL_SIZE,
+            padding: 0,
+            margin: 0,
+            border: 0,
+            borderRadius: 9999,
+            backgroundColor:
+              !attachDisabled && hoveredBtn === 'attach'
+                ? '#eff6ff'
+                : 'transparent',
+            color: attachDisabled
+              ? '#94a3b8'
+              : hoveredBtn === 'attach'
+                ? '#2563eb'
+                : '#64748b',
+            opacity: attachDisabled ? 0.45 : 1,
+            cursor: attachDisabled ? 'not-allowed' : 'pointer',
+            transition: 'background-color 0.15s ease, color 0.15s ease',
+          }}
           title="Đính kèm tệp hoặc hình ảnh"
           aria-label="Đính kèm tệp hoặc hình ảnh"
         >
           {uploading ? (
-            <FaSpinner className="animate-spin" size={13} />
+            <FaSpinner className="animate-spin" size={14} />
           ) : (
-            <FaPaperclip size={13} />
+            <FaPaperclip size={14} />
           )}
         </button>
 
-        <textarea
-          ref={areaRef}
-          rows={1}
-          value={text}
-          onChange={(e) => {
-            setText(e.target.value);
-            onTyping?.();
+        <div
+          onClick={() => {
+            if (!disabled && !sending) areaRef.current?.focus();
           }}
-          onKeyDown={handleKeyDown}
-          disabled={disabled || sending}
-          maxLength={MAX_LENGTH}
-          placeholder={disabled ? 'Không thể gửi tin nhắn' : 'Tin nhắn...'}
-          style={{ height: `${SINGLE_LINE_HEIGHT}px` }}
-          className={`max-h-24 min-h-9 flex-1 resize-none overflow-y-hidden border border-transparent bg-slate-100 px-3.5 py-2 text-[13px] leading-5 text-slate-800 outline-none transition-[border-color,background-color,border-radius] [scrollbar-width:none] placeholder:text-slate-400 focus:border-blue-500/40 disabled:cursor-not-allowed disabled:opacity-60 [&::-webkit-scrollbar]:hidden ${
-            isExpanded ? 'rounded-2xl' : 'rounded-full'
-          }`}
-        />
+          style={{
+            boxSizing: 'border-box',
+            display: 'flex',
+            alignItems: 'center',
+            flex: 1,
+            minWidth: 0,
+            minHeight: CONTROL_SIZE,
+            padding: '7px 14px',
+            borderRadius: isExpanded ? 18 : 9999,
+            borderWidth: 1,
+            borderStyle: 'solid',
+            borderColor: isFocused && !disabled ? '#93c5fd' : 'transparent',
+            backgroundColor: '#f1f5f9',
+            opacity: disabled || sending ? 0.65 : 1,
+            cursor: disabled || sending ? 'not-allowed' : 'text',
+            transition: 'border-color 0.15s ease, border-radius 0.15s ease',
+          }}
+        >
+          <textarea
+            ref={areaRef}
+            rows={1}
+            value={text}
+            onChange={(e) => {
+              setText(e.target.value);
+              onTyping?.();
+            }}
+            onFocus={() => setIsFocused(true)}
+            onBlur={() => setIsFocused(false)}
+            onKeyDown={handleKeyDown}
+            disabled={disabled || sending}
+            maxLength={MAX_LENGTH}
+            placeholder={disabled ? 'Không thể gửi tin nhắn' : 'Tin nhắn...'}
+            className="placeholder:text-slate-400 [&::-webkit-scrollbar]:hidden"
+            style={{
+              boxSizing: 'border-box',
+              display: 'block',
+              width: '100%',
+              height: `${TEXT_LINE_HEIGHT}px`,
+              minHeight: `${TEXT_LINE_HEIGHT}px`,
+              maxHeight: `${MAX_TEXT_HEIGHT}px`,
+              margin: 0,
+              padding: 0,
+              border: 0,
+              outline: 'none',
+              boxShadow: 'none',
+              backgroundColor: 'transparent',
+              resize: 'none',
+              overflowY: 'hidden',
+              fontFamily: 'inherit',
+              fontSize: '13px',
+              lineHeight: `${TEXT_LINE_HEIGHT}px`,
+              color: '#1e293b',
+              WebkitAppearance: 'none',
+              scrollbarWidth: 'none',
+              cursor: disabled || sending ? 'not-allowed' : 'text',
+            }}
+          />
+        </div>
 
         <button
           type="submit"
           disabled={!canSubmit}
-          className="inline-flex h-9 w-9 shrink-0 cursor-pointer items-center justify-center rounded-full border-0 bg-blue-600 text-white transition-colors hover:bg-blue-700 disabled:cursor-not-allowed disabled:bg-slate-200 disabled:text-slate-400"
+          onMouseEnter={() => setHoveredBtn('send')}
+          onMouseLeave={() => setHoveredBtn(null)}
+          style={{
+            boxSizing: 'border-box',
+            display: 'inline-flex',
+            alignItems: 'center',
+            justifyContent: 'center',
+            flexShrink: 0,
+            width: CONTROL_SIZE,
+            height: CONTROL_SIZE,
+            padding: 0,
+            margin: 0,
+            border: 0,
+            borderRadius: 9999,
+            backgroundColor: !canSubmit
+              ? '#e2e8f0'
+              : hoveredBtn === 'send'
+                ? '#1d4ed8'
+                : '#2563eb',
+            color: !canSubmit ? '#94a3b8' : '#ffffff',
+            cursor: canSubmit ? 'pointer' : 'not-allowed',
+            transition: 'background-color 0.15s ease, color 0.15s ease',
+          }}
           title="Gửi tin nhắn"
           aria-label="Gửi tin nhắn"
         >
           {sending ? (
-            <FaSpinner className="animate-spin" size={12} />
+            <FaSpinner className="animate-spin" size={13} />
           ) : (
-            <FaPaperPlane size={12} />
+            <FaPaperPlane size={13} style={{ transform: 'translate(-0.5px, 0.5px)' }} />
           )}
         </button>
       </div>

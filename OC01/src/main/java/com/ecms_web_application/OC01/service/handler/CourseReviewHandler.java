@@ -152,7 +152,7 @@ public class CourseReviewHandler implements RequestHandler {
     }
 
     // ============================================================
-    // onCreate — DRAFT → PENDING_REVIEW + Lưu & gửi thông báo ADMIN
+    // onCreate — DRAFT → PENDING_REVIEW + Lưu & gửi thông báo ACADEMIC_ADMIN
     // ============================================================
     @Override
     public void onCreate(Request request, RequestCreateRequest req) {
@@ -170,21 +170,21 @@ public class CourseReviewHandler implements RequestHandler {
         log.info("[CourseReviewHandler] DRAFT → PENDING_REVIEW, courseId={}", savedCourse.getId());
 
         // Chạy trực tiếp trong transaction của RequestServiceImpl.create() để commit xuống DB
-        notifyAdminsOnCourseSubmitted(request, savedCourse);
+        notifyAcademicAdminsOnCourseSubmitted(request, savedCourse);
     }
 
-    private void notifyAdminsOnCourseSubmitted(Request request, Course course) {
+    private void notifyAcademicAdminsOnCourseSubmitted(Request request, Course course) {
         try {
             Long requesterId = request.getRequesterId();
-            List<Long> adminIds = accountRepository.findByRoleCode("ADMIN").stream()
+            List<Long> academicAdminIds = accountRepository.findByRoleCode("ACADEMIC_ADMIN").stream()
                     .filter(a -> Boolean.TRUE.equals(a.getIsActive()) && a.getDeletedAt() == null)
                     .map(Account::getId)
                     .filter(id -> !Objects.equals(id, requesterId))
                     .distinct()
                     .toList();
 
-            if (adminIds.isEmpty()) {
-                log.warn("[CourseReviewHandler] Không tìm thấy tài khoản ADMIN nào để gửi thông báo cho courseId={}",
+            if (academicAdminIds.isEmpty()) {
+                log.warn("[CourseReviewHandler] Không tìm thấy tài khoản ACADEMIC_ADMIN nào để gửi thông báo cho courseId={}",
                         course.getId());
                 return;
             }
@@ -200,7 +200,7 @@ public class CourseReviewHandler implements RequestHandler {
 
             NotificationRequest noti = NotificationRequest.builder()
                     .senderAccountId(requesterId)
-                    .receiverAccountIds(adminIds)
+                    .receiverAccountIds(academicAdminIds)
                     .notificationType("COURSE_SUBMITTED")
                     .title("Yêu cầu kiểm duyệt khóa học mới")
                     .content(String.format("Khóa học %s \"%s\" (%s) vừa được gửi yêu cầu kiểm duyệt (%s).",
@@ -214,7 +214,7 @@ public class CourseReviewHandler implements RequestHandler {
 
             notificationService.sendNotification(noti);
         } catch (Exception e) {
-            log.warn("[CourseReviewHandler] Gửi thông báo cho ADMIN thất bại (courseId={}): {}",
+            log.warn("[CourseReviewHandler] Gửi thông báo cho ACADEMIC_ADMIN thất bại (courseId={}): {}",
                     course.getId(), e.getMessage());
         }
     }
@@ -342,6 +342,7 @@ public class CourseReviewHandler implements RequestHandler {
                     course.getId(), e.getMessage());
         }
     }
+
     // ============================================================
     // onCancel — PENDING_REVIEW → DRAFT
     // ============================================================

@@ -8,7 +8,9 @@ import { useAuth } from '@/hooks/useAuth';
 import { useTranslation } from '@/hooks/useTranslation';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { notificationApi } from '@/services/api/notification';
+import { enrollmentApi } from '@/services/api/enrollment';
 import { leadApi } from '@/services/api/leads';
+import { requestApi } from '@/services/api/request/requestApi';
 import type { NotificationResponse } from '@/services/types/notification';
 import type { FastClaimLeadPayload } from '@/services/types/lead';
 
@@ -97,6 +99,8 @@ const NotificationDropdown = () => {
   const autoOpenedRef = useRef(false);
   const autoCloseTimerRef = useRef<number | null>(null);
   const mountedRef = useRef(true);
+  const realtimeNotificationIdsRef = useRef(new Set<number>());
+  const knownNotificationIdsRef = useRef(new Set<number>());
 
   const clearAutoCloseTimer = useCallback(() => {
     if (autoCloseTimerRef.current !== null) {
@@ -131,12 +135,10 @@ const NotificationDropdown = () => {
   const isConsultant = user?.roleCode === 'LEAD' || user?.roleCode === 'CONSULTANT';
 
   // ═══ Xác định đường dẫn điều hướng khi click thông báo ═══
+  // ═══ Xác định đường dẫn điều hướng khi click thông báo ═══
   const resolveTargetUrl = useCallback(
     (item: NotificationResponse): string | null => {
       const extra = (item.extraData || {}) as Record<string, unknown>;
-      if (typeof extra.targetUrl === 'string' && extra.targetUrl) {
-        return extra.targetUrl;
-      }
 
       const authUser = user as {
         role?: string;
@@ -155,25 +157,43 @@ const NotificationDropdown = () => {
       const isAdmin = roleList.some((r) => r.includes('ADMIN'));
       const isInstructor = roleList.some((r) => r.includes('INSTRUCTOR') || r.includes('TEACHER'));
 
+      if (typeof extra.targetUrl === 'string' && extra.targetUrl) {
+        if (!isAdmin && isInstructor) {
+          return extra.targetUrl.replace(
+            /^\/(?:instructor|admin)\/courses\/(\d+)\/?([?#].*)?$/,
+            (_, id: string, suffix = '') => `/instructor/courses/${id}/edit${suffix}`
+          );
+        }
+        return extra.targetUrl;
+      }
+
       const refType = item.referenceType?.toUpperCase();
       const refId = item.referenceId ?? (extra.courseId as number | undefined);
 
       if (refType === 'COURSE' && refId) {
         if (isAdmin) return `/admin/courses/${refId}`;
-        if (isInstructor) return `/instructor/courses/${refId}`;
+        if (isInstructor) {
+          // Thông báo mở lại bảng điểm: mở thẳng bảng điểm trong tab ghi danh.
+          if (item.notificationType?.toUpperCase() === 'GRADE_SHEET') {
+            return `/instructor/courses/${refId}/edit?tab=enrollments&showGradeSheet=1`;
+          }
+          return `/instructor/courses/${refId}/edit`;
+        }
         return `/courses/${refId}`;
       }
 
       if (refType === 'SESSION' && extra.courseId) {
         const query = item.notificationType === 'SESSION_RESCHEDULED' ? '?tab=sessions' : '';
         if (isAdmin) return `/admin/courses/${extra.courseId}${query}`;
-        if (isInstructor) return `/instructor/courses/${extra.courseId}${query}`;
+        if (isInstructor) return `/instructor/courses/${extra.courseId}/edit${query}`;
+        if (isInstructor) return `/instructor/courses/${extra.courseId}/edit${query}`;
       }
 
       if (refType === 'REQUEST') {
         if (extra.courseId) {
           if (isAdmin) return `/admin/courses/${extra.courseId}`;
-          if (isInstructor) return `/instructor/courses/${extra.courseId}`;
+          if (isInstructor) return `/instructor/courses/${extra.courseId}/edit`;
+          if (isInstructor) return `/instructor/courses/${extra.courseId}/edit`;
         }
         if (isAdmin) return '/admin/requests';
         if (isInstructor) return '/instructor/requests';
@@ -285,6 +305,7 @@ const NotificationDropdown = () => {
         if (!mountedRef.current) return;
 
         const items = res.content || [];
+        items.forEach((item) => knownNotificationIdsRef.current.add(item.notificationId));
         setPage(targetPage);
         setHasMore(items.length >= PAGE_SIZE);
 
@@ -341,8 +362,8 @@ const NotificationDropdown = () => {
             tab === 'unread'
               ? prev.filter((n) => n.notificationId !== payload.notificationId)
               : prev.map((n) =>
-                  n.notificationId === payload.notificationId ? { ...n, isRead: true } : n
-                )
+                n.notificationId === payload.notificationId ? { ...n, isRead: true } : n
+              )
           );
           fetchUnreadCount();
           return;
@@ -357,6 +378,11 @@ const NotificationDropdown = () => {
 
         // Notification mới
         const notifId = payload.notificationId ?? 0;
+        if (notifId > 0 && realtimeNotificationIdsRef.current.has(notifId)) return;
+        if (notifId > 0) realtimeNotificationIdsRef.current.add(notifId);
+        const isNewNotification = notifId <= 0 || !knownNotificationIdsRef.current.has(notifId);
+        if (notifId > 0) knownNotificationIdsRef.current.add(notifId);
+
         const newNotif: NotificationResponse = {
           id: payload.id ?? notifId,
           notificationId: notifId,
@@ -377,9 +403,9 @@ const NotificationDropdown = () => {
           if (notifId && prev.some((n) => n.notificationId === notifId)) {
             return prev;
           }
-          setUnreadCount((c) => c + 1);
           return [newNotif, ...prev];
         });
+        if (isNewNotification) setUnreadCount((c) => c + 1);
 
         if (isConsultant && extractLeadId(newNotif) !== null) {
           void syncLeadClaimStatuses([newNotif], true);
@@ -765,7 +791,7 @@ const NotificationDropdown = () => {
             },
           }));
         })
-        .catch(() => {});
+        .catch(() => { });
       toast.error(errObj?.message || 'Khách hàng này đã được tư vấn viên khác tiếp nhận!');
     } finally {
       if (mountedRef.current) {

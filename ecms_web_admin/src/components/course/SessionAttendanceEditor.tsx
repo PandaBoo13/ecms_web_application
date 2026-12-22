@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert, Button, Empty, Input, Modal, Select, Space, Table, Tag, Timeline, Typography,
 } from 'antd';
@@ -50,6 +50,7 @@ interface SessionAttendanceEditorProps {
   open: boolean;
   courseId: number;
   session: AttendanceMatrixSession | null;
+  targetEnrollmentId?: number;
   readOnly?: boolean;
   onClose: () => void;
   onSaved?: () => void;
@@ -57,7 +58,7 @@ interface SessionAttendanceEditorProps {
 
 /** Modal sửa điểm danh một buổi, dùng lại API session attendance + audit history. */
 export default function SessionAttendanceEditor({
-  open, courseId, session, readOnly = false, onClose, onSaved,
+  open, courseId, session, targetEnrollmentId, readOnly = false, onClose, onSaved,
 }: SessionAttendanceEditorProps) {
   const [attendance, setAttendance] = useState<SessionAttendanceResponse | null>(null);
   const [baseline, setBaseline] = useState<Record<number, AttendanceStatus>>({});
@@ -70,6 +71,10 @@ export default function SessionAttendanceEditor({
   const [history, setHistory] = useState<AttendanceAuditLogResponse[]>([]);
   const [rejectLeaveId, setRejectLeaveId] = useState<number | null>(null);
   const [rejectReason, setRejectReason] = useState('');
+  const [rejectReasonError, setRejectReasonError] = useState(false);
+  const tableContainerRef = useRef<HTMLDivElement | null>(null);
+  const autoScrolledTargetRef = useRef<string | null>(null);
+  const [highlightedEnrollmentId, setHighlightedEnrollmentId] = useState<number | null>(null);
 
   useEffect(() => {
     if (!open || !session) return;
@@ -101,13 +106,58 @@ export default function SessionAttendanceEditor({
       `${record.studentName ?? ''} ${record.studentCode ?? ''}`.toLocaleLowerCase().includes(query));
   }, [records, search]);
 
+  useEffect(() => {
+    if (!open) {
+      autoScrolledTargetRef.current = null;
+      setHighlightedEnrollmentId(null);
+      return;
+    }
+    setHighlightedEnrollmentId(targetEnrollmentId ?? null);
+  }, [open, session?.sessionId, targetEnrollmentId]);
+
+  useEffect(() => {
+    if (!open) {
+      autoScrolledTargetRef.current = null;
+      return;
+    }
+    if (loading || !attendance || !session || !targetEnrollmentId) return;
+    if (!records.some((record) => record.enrollmentId === targetEnrollmentId)) return;
+    const targetKey = `${session.sessionId}:${targetEnrollmentId}`;
+    if (autoScrolledTargetRef.current === targetKey) return;
+
+    const timer = window.setTimeout(() => {
+      const row = tableContainerRef.current?.querySelector<HTMLElement>(
+        `tr[data-row-key="${targetEnrollmentId}"]`,
+      );
+      if (!row) return;
+      autoScrolledTargetRef.current = targetKey;
+      row.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 80);
+    return () => window.clearTimeout(timer);
+  }, [open, loading, attendance, records, session, targetEnrollmentId]);
+
   const unmarked = records.filter((record) => record.status === 'NOT_MARKED').length;
 
   const updateRecord = (enrollmentId: number, update: Partial<AttendanceRecordResponse>) => {
+    if (enrollmentId !== highlightedEnrollmentId) {
+      setHighlightedEnrollmentId(null);
+    }
     setAttendance((current) => current ? ({
       ...current,
       records: current.records.map((record) => record.enrollmentId === enrollmentId
-        ? { ...record, ...update } : record),
+        ? {
+          ...record,
+          ...update,
+          ...(record.leaveRequestStatus === 'APPROVED'
+            && update.status != null && update.status !== 'EXCUSED'
+            ? {
+              note: null,
+              leaveRequestId: null,
+              leaveRequestStatus: null,
+              leaveRequestReason: null,
+            }
+            : {}),
+        } : record),
     }) : current);
     setDirty(true);
   };
@@ -128,6 +178,7 @@ export default function SessionAttendanceEditor({
       setDirty(false);
       toast.success('Đã lưu trạng thái điểm danh');
       onSaved?.();
+      onClose();
     } catch (err) {
       showError(err, 'Không lưu được điểm danh');
     } finally {
@@ -135,20 +186,25 @@ export default function SessionAttendanceEditor({
     }
   };
 
-  const save = () => {
-    if (!attendance || !dirty) return;
-    const excusedToPresent = attendance.records.filter((record) =>
-      baseline[record.enrollmentId] === 'EXCUSED' && record.status === 'PRESENT');
-    if (excusedToPresent.length > 0) {
+  const handleStatusChange = (row: AttendanceRecordResponse, value: AttendanceStatus) => {
+    const isRevokingApprovedLeave = row.status === 'EXCUSED'
+      && row.leaveRequestStatus === 'APPROVED'
+      && value !== 'EXCUSED';
+    if (isRevokingApprovedLeave) {
       Modal.confirm({
-        title: 'Xác nhận chuyển sang Có mặt',
-        content: `${excusedToPresent.length} học viên đang ở trạng thái "${ATTENDANCE_STATUS_LABEL.EXCUSED}" sẽ chuyển sang "${ATTENDANCE_STATUS_LABEL.PRESENT}". Tiếp tục lưu?`,
+        title: `Xác nhận chuyển sang ${ATTENDANCE_STATUS_LABEL[value]}`,
+        content: 'Ghi chú điểm danh sẽ bị xóa và đơn nghỉ phép đã duyệt sẽ được thu hồi khỏi buổi học này. Bạn có muốn tiếp tục?',
         okText: 'Xác nhận',
         cancelText: 'Hủy',
-        onOk: () => persistSave(),
+        onOk: () => updateRecord(row.enrollmentId, { status: value }),
       });
       return;
     }
+    updateRecord(row.enrollmentId, { status: value });
+  };
+
+  const save = () => {
+    if (!attendance || !dirty) return;
     void persistSave();
   };
 
@@ -183,6 +239,7 @@ export default function SessionAttendanceEditor({
     setLeaveActionLoading(requestId);
     try {
       await requestApi.review(requestId, { approved: true });
+      setHighlightedEnrollmentId(null);
       toast.success('Đã duyệt đơn nghỉ phép');
       reloadAttendance();
       onSaved?.();
@@ -195,12 +252,19 @@ export default function SessionAttendanceEditor({
 
   const submitRejectLeave = async () => {
     if (rejectLeaveId == null) return;
+    const reason = rejectReason.trim();
+    if (!reason) {
+      setRejectReasonError(true);
+      return;
+    }
     setLeaveActionLoading(rejectLeaveId);
     try {
-      await requestApi.review(rejectLeaveId, { approved: false, note: rejectReason || undefined });
+      await requestApi.review(rejectLeaveId, { approved: false, note: reason });
+      setHighlightedEnrollmentId(null);
       toast.success('Đã từ chối đơn nghỉ phép');
       setRejectLeaveId(null);
       setRejectReason('');
+      setRejectReasonError(false);
       reloadAttendance();
       onSaved?.();
     } catch (err) {
@@ -231,13 +295,11 @@ export default function SessionAttendanceEditor({
           disabled={!editable}
           options={statusOptions.map((option) => ({
             ...option,
-            disabled: (option.value === 'EXCUSED' && row.leaveRequestStatus !== 'APPROVED')
-              || (option.value === 'ABSENT' && row.leaveRequestStatus === 'PENDING')
-              || (row.leaveRequestStatus === 'APPROVED' && option.value !== 'EXCUSED'),
+            disabled: (option.value === 'EXCUSED'
+              && (row.status !== 'EXCUSED' || row.leaveRequestStatus !== 'APPROVED'))
+              || (option.value === 'ABSENT' && row.leaveRequestStatus === 'PENDING'),
           }))}
-          onChange={(value: AttendanceStatus) => updateRecord(row.enrollmentId, {
-            status: value,
-          })}
+          onChange={(value: AttendanceStatus) => handleStatusChange(row, value)}
         />
       ),
     },
@@ -280,7 +342,11 @@ export default function SessionAttendanceEditor({
                   <Button
                     size="small"
                     danger
-                    onClick={() => { setRejectLeaveId(lid); setRejectReason(''); }}
+                    onClick={() => {
+                      setRejectLeaveId(lid);
+                      setRejectReason('');
+                      setRejectReasonError(false);
+                    }}
                   >Từ chối</Button>
                 </Space>
               )}
@@ -389,16 +455,23 @@ export default function SessionAttendanceEditor({
           </Space>
         </div>
 
-        <Table
-          rowKey="enrollmentId"
-          size="small"
-          loading={loading}
-          columns={columns}
-          dataSource={visibleRecords}
-          pagination={false}
-          scroll={{ x: 780, y: 420 }}
-          locale={{ emptyText: 'Không có học viên trong danh sách buổi học này.' }}
-        />
+        <div ref={tableContainerRef}>
+          <Table
+            rowKey="enrollmentId"
+            size="small"
+            loading={loading}
+            columns={columns}
+            dataSource={visibleRecords}
+            pagination={false}
+            scroll={{ x: 780, y: 420 }}
+            rowClassName={(record) => record.enrollmentId === highlightedEnrollmentId
+              ? 'attendance-request-target' : ''}
+            onRow={(record) => record.enrollmentId === highlightedEnrollmentId
+              ? { style: { backgroundColor: '#fff7d6' } }
+              : {}}
+            locale={{ emptyText: 'Không có học viên trong danh sách buổi học này.' }}
+          />
+        </div>
       </Modal>
 
       <Modal
@@ -415,20 +488,32 @@ export default function SessionAttendanceEditor({
       <Modal
         open={rejectLeaveId != null}
         title="Từ chối đơn xin nghỉ phép"
-        onCancel={() => { setRejectLeaveId(null); setRejectReason(''); }}
+        onCancel={() => {
+          setRejectLeaveId(null);
+          setRejectReason('');
+          setRejectReasonError(false);
+        }}
         onOk={() => void submitRejectLeave()}
         okText="Xác nhận từ chối"
         okButtonProps={{ danger: true, loading: leaveActionLoading === rejectLeaveId }}
         cancelText="Hủy"
       >
-        <p className="mb-2">Lý do từ chối (nếu có):</p>
+        <p className="mb-2">Lý do từ chối <Text type="danger">*</Text>:</p>
         <Input.TextArea
           rows={3}
           value={rejectReason}
-          onChange={(e) => setRejectReason(e.target.value)}
+          status={rejectReasonError ? 'error' : undefined}
+          onChange={(e) => {
+            const value = e.target.value;
+            setRejectReason(value);
+            if (value.trim()) setRejectReasonError(false);
+          }}
           placeholder="Nhập lý do..."
           maxLength={500}
         />
+        {rejectReasonError && (
+          <Text type="danger">Vui lòng nhập lý do từ chối.</Text>
+        )}
       </Modal>
     </>
   );

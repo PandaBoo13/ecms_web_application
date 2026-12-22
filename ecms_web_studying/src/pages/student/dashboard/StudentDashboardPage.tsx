@@ -94,7 +94,7 @@ export default function StudentDashboardPage() {
     switch (status) {
       case 'ACTIVE': return <Tag color="processing">Đang học</Tag>;
       case 'COMPLETED': return <Tag color="success">Hoàn thành</Tag>;
-      case 'PENDING': return <Tag color="warning">Chờ thanh toán</Tag>;
+      case 'PENDING': return <Tag color="warning">Chờ khai giảng</Tag>;
       case 'RESERVED': return <Tag color="default">Bảo lưu</Tag>;
       case 'TERMINATED': return <Tag color="error">Chấm dứt ghi danh</Tag>;
       default: return <Tag>{status}</Tag>;

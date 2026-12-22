@@ -1,6 +1,6 @@
 // src/pages/student/CourseLearnPage.tsx
 import { useEffect, useMemo, useState } from 'react';
-import { useNavigate, useParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Button,
   Card,
@@ -41,10 +41,12 @@ import CourseResourceTree from '@/components/course/CourseResourceTree';
 
 import { enrollmentApi } from '@/services/api/enrollment';
 import { courseApi } from '@/services/api/course';
+import { progressApi } from '@/services/api/course/progressApi';
 import { requestApi } from '@/services/api/request';
 import api from '@/services/api/axiosConfig';
 import { API_ENDPOINT } from '@/constants/api-endpoint';
 import type { CourseDetailResponse, CourseResourceResponse } from '@/services/types/course';
+import type { ProgressResponse } from '@/services/types/course/progress';
 import type {
   AttendanceRecordResponse,
   EnrollmentResponse,
@@ -65,13 +67,28 @@ interface StudentIssuedDocument {
   scores?: Record<string, number | string | null>;
 }
 
+const resolveCourseTab = (tab: string | null) =>
+  tab === 'certificate' || tab === 'info' || tab === 'attendance' || tab === 'resources'
+    ? tab
+    : 'resources';
+
 const CourseLearnPage = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
   const courseId = Number(id);
+  const requestedTab = searchParams.get('tab');
+  const requestedSessionId = Number(searchParams.get('sessionId'));
+  const requestedDocumentId = Number(searchParams.get('documentId'));
+  const requestedResubmitLeave = searchParams.get('resubmitLeave') === '1';
+  const refreshToken = searchParams.get('_t');
+  const [activeTab, setActiveTab] = useState(
+    resolveCourseTab(requestedTab),
+  );
 
   const [course, setCourse] = useState<CourseDetailResponse | null>(null);
   const [enrollment, setEnrollment] = useState<EnrollmentResponse | null>(null);
+  const [courseProgress, setCourseProgress] = useState<ProgressResponse | null>(null);
   const [attendance, setAttendance] = useState<AttendanceRecordResponse[]>([]);
   const [documents, setDocuments] = useState<StudentIssuedDocument[]>([]);
   const [loading, setLoading] = useState(true);
@@ -81,6 +98,65 @@ const CourseLearnPage = () => {
   const [leaveSubmitting, setLeaveSubmitting] = useState(false);
   const [cancellingLeaveId, setCancellingLeaveId] = useState<number | null>(null);
   const [leaveForm] = Form.useForm();
+
+  useEffect(() => {
+    setActiveTab(resolveCourseTab(requestedTab));
+  }, [courseId, requestedTab]);
+
+  useEffect(() => {
+    if (activeTab !== 'attendance' || !Number.isFinite(requestedSessionId) || requestedSessionId <= 0
+      || !attendance.some((record) => record.sessionId === requestedSessionId)) return;
+    const timer = window.setTimeout(() => {
+      const row = document.querySelector(`[data-row-key="${requestedSessionId}"]`);
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 100);
+    return () => window.clearTimeout(timer);
+  }, [activeTab, attendance, requestedSessionId]);
+
+  useEffect(() => {
+    if (!requestedResubmitLeave || activeTab !== 'attendance'
+      || !Number.isFinite(requestedSessionId) || requestedSessionId <= 0) return;
+    const rejectedRequest = attendance.find((record) =>
+      record.sessionId === requestedSessionId && record.leaveRequestStatus === 'REJECTED');
+    if (!rejectedRequest) return;
+
+    setLeaveTarget(rejectedRequest);
+    leaveForm.resetFields();
+    leaveForm.setFieldsValue({ reason: rejectedRequest.leaveRequestReason ?? '' });
+
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('resubmitLeave');
+    setSearchParams(nextParams, { replace: true });
+  }, [
+    activeTab, attendance, leaveForm, requestedResubmitLeave,
+    requestedSessionId, searchParams, setSearchParams,
+  ]);
+
+  useEffect(() => {
+    if (activeTab !== 'certificate' || !Number.isFinite(requestedDocumentId) || requestedDocumentId <= 0) return;
+    let active = true;
+    void api.get<StudentIssuedDocument[]>(API_ENDPOINT.ISSUED_DOCUMENTS_MY)
+      .then(({ data }) => {
+        if (!active) return;
+        const courseDocuments = data.filter((doc) =>
+          doc.courseId === courseId && (doc.status === 'ISSUED' || doc.status === 'REVOKED'));
+        setDocuments(courseDocuments);
+        const nextParams = new URLSearchParams(searchParams);
+        nextParams.delete('documentId');
+        setSearchParams(nextParams, { replace: true });
+      })
+      .catch(() => {
+        if (active) toast.error('Không tải được chứng chỉ mới nhất.');
+      });
+    return () => { active = false; };
+  }, [activeTab, courseId, requestedDocumentId, searchParams, setSearchParams]);
+
+  const handleTabChange = (key: string) => {
+    setActiveTab(key);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', key);
+    setSearchParams(nextParams, { replace: true });
+  };
 
   useEffect(() => {
     if (!courseId || Number.isNaN(courseId)) {
@@ -96,9 +172,13 @@ const CourseLearnPage = () => {
       enrollmentApi
         .myEnrollments({ courseId, page: 0, size: 10 })
         .catch(() => null),
+      progressApi
+        .getMyCourseProgress(courseId)
+        .catch(() => null),
     ])
-      .then(async ([courseData, issuedDocs, enrollments]) => {
+      .then(async ([courseData, issuedDocs, enrollments, progressData]) => {
         setCourse(courseData);
+        setCourseProgress(progressData);
         setDocuments(issuedDocs.filter((doc) => doc.courseId === courseId && (doc.status === 'ISSUED' || doc.status === 'REVOKED')));
         const rows = enrollments?.content ?? [];
         const matchedEnrollment =
@@ -120,17 +200,18 @@ const CourseLearnPage = () => {
         toast.error('Không thể tải khóa học');
       })
       .finally(() => setLoading(false));
-  }, [courseId]);
+  }, [courseId, refreshToken]);
 
-  // 🆕 Hàm điều hướng sang trang xem tài liệu
+  // Hàm điều hướng sang trang xem tài liệu
   const handleSelectResource = (resource: CourseResourceResponse) => {
-    // Nếu là Chương (CHAPTER) thì không chuyển trang
     if (resource.resourceType === 'CHAPTER') return;
-    // Chuyển sang trang Viewer
     navigate(`/student/courses/${courseId}/learn/${resource.id}`);
   };
 
   const downloadDocument = async (documentId: number) => {
+    const document = documents.find((item) => item.id === documentId);
+    if (!document || document.status !== 'ISSUED') return;
+
     try {
       const { data } = await api.get<Blob>(API_ENDPOINT.ISSUED_DOCUMENT_DOWNLOAD(documentId), { responseType: 'blob' });
       const url = URL.createObjectURL(data);
@@ -249,34 +330,88 @@ const CourseLearnPage = () => {
   }
 
   const progressPercent = Math.round(
-    (enrollment as { progressPercentage?: number } | null)
-      ?.progressPercentage ?? 0,
+    Number(
+      courseProgress?.progressPercentage
+      ?? (enrollment as { progressPercentage?: number } | null)
+        ?.progressPercentage
+      ?? 0,
+    ),
   );
   const isCompleted =
-    enrollment?.status === 'COMPLETED' || progressPercent === 100;
+    courseProgress?.status === 'COMPLETED'
+    || enrollment?.status === 'COMPLETED'
+    || progressPercent === 100;
+
+  const enrollmentStatusMeta: Record<
+    EnrollmentResponse['status'],
+    { label: string; color: string }
+  > = {
+    PENDING: { label: 'Chờ khai giảng', color: 'warning' },
+    ACTIVE: { label: 'Đang học', color: 'processing' },
+    COMPLETED: { label: 'Hoàn thành', color: 'success' },
+    RESERVED: { label: 'Bảo lưu', color: 'purple' },
+    TERMINATED: { label: 'Chấm dứt ghi danh', color: 'error' },
+  };
+  const completedStatusLabel = `Hoàn thành (${enrollment?.completionResult === 'PASSED'
+    ? 'Đạt'
+    : enrollment?.completionResult === 'FAILED'
+      ? 'Không đạt'
+      : 'Chưa có kết quả'})`;
+  const enrollmentStatusLabel = enrollment?.status === 'COMPLETED'
+    ? completedStatusLabel
+    : enrollment?.status
+      ? enrollmentStatusMeta[enrollment.status].label
+      : 'Đã ghi danh';
+  const enrollmentStatusColor = enrollment?.status === 'COMPLETED'
+    && enrollment.completionResult === 'FAILED'
+    ? 'error'
+    : enrollment?.status
+      ? enrollmentStatusMeta[enrollment.status].color
+      : 'default';
 
   const statusHint = isCompleted
     ? {
-        icon: <CheckCircleOutlined className="text-emerald-600" />,
-        text: 'Đã hoàn thành khóa học • Có thể xem lại toàn bộ học liệu',
-        tooltip: 'Bạn đã hoàn thành chương trình học của khóa này.',
-        className: 'text-emerald-800 bg-emerald-50/90 border-emerald-200/80',
-      }
+      icon: <CheckCircleOutlined className="text-emerald-600" />,
+      text: 'Đã hoàn thành khóa học • Có thể xem lại toàn bộ học liệu',
+      tooltip: 'Bạn đã hoàn thành chương trình học của khóa này.',
+      className: 'text-emerald-800 bg-emerald-50/90 border-emerald-200/80',
+    }
     : enrollment?.status === 'ACTIVE'
       ? {
-          icon: <PlayCircleOutlined className="text-blue-600" />,
-          text: isOffline
-            ? 'Đang theo học • Theo dõi học liệu & lịch buổi học bên dưới'
-            : 'Đang theo học • Chọn bài giảng bên dưới để tiếp tục',
-          tooltip: 'Tài khoản của bạn đã được kích hoạt đầy đủ quyền học tập.',
-          className: 'text-slate-600 bg-slate-100/90 border-slate-200/80',
-        }
-      : {
+        icon: <PlayCircleOutlined className="text-blue-600" />,
+        text: isOffline
+          ? 'Đang theo học • Theo dõi học liệu & lịch buổi học bên dưới'
+          : 'Đang theo học • Chọn bài giảng bên dưới để tiếp tục',
+        tooltip: 'Tài khoản của bạn đã được kích hoạt đầy đủ quyền học tập.',
+        className: 'text-slate-600 bg-slate-100/90 border-slate-200/80',
+      }
+      : enrollment?.status === 'PENDING'
+        ? {
           icon: <ClockCircleOutlined className="text-amber-600" />,
-          text: 'Ghi danh đang chờ xử lý',
-          tooltip: 'Trạng thái ghi danh hiện tại chưa ở mức ACTIVE.',
+          text: 'Chờ khai giảng',
+          tooltip: 'Ghi danh đã được tạo. Khóa học sẽ chuyển sang trạng thái đang học khi đến ngày khai giảng.',
           className: 'text-amber-800 bg-amber-50/90 border-amber-200/80',
-        };
+        }
+        : enrollment?.status === 'RESERVED'
+          ? {
+            icon: <ClockCircleOutlined className="text-purple-600" />,
+            text: 'Ghi danh bảo lưu',
+            tooltip: 'Ghi danh của bạn đang được bảo lưu.',
+            className: 'text-purple-800 bg-purple-50/90 border-purple-200/80',
+          }
+          : enrollment?.status === 'TERMINATED'
+            ? {
+              icon: <InfoCircleOutlined className="text-red-600" />,
+              text: 'Ghi danh đã chấm dứt',
+              tooltip: 'Ghi danh của bạn tại khóa học này đã chấm dứt.',
+              className: 'text-red-800 bg-red-50/90 border-red-200/80',
+            }
+            : {
+              icon: <ClockCircleOutlined className="text-amber-600" />,
+              text: 'Ghi danh đang chờ xử lý',
+              tooltip: 'Trạng thái ghi danh hiện tại chưa ở mức ACTIVE.',
+              className: 'text-amber-800 bg-amber-50/90 border-amber-200/80',
+            };
 
   const statItems = [
     {
@@ -324,10 +459,8 @@ const CourseLearnPage = () => {
       value: (
         <span className="text-base font-semibold">
           {isCompleted
-            ? 'Hoàn thành'
-            : enrollment?.status === 'ACTIVE'
-              ? 'Đang học'
-              : enrollment?.status || 'Đã ghi danh'}
+            ? completedStatusLabel
+            : enrollmentStatusLabel}
         </span>
       ),
     },
@@ -342,11 +475,10 @@ const CourseLearnPage = () => {
           Nội dung ({course.resources?.length || 0})
         </span>
       ),
-      // 🆕 Truyền sự kiện onSelectResource vào Tree
       children: (
-        <CourseResourceTree 
-          resources={course.resources || []} 
-          onSelectResource={handleSelectResource} 
+        <CourseResourceTree
+          resources={course.resources || []}
+          onSelectResource={handleSelectResource}
         />
       ),
     },
@@ -376,13 +508,24 @@ const CourseLearnPage = () => {
       children: documents.length ? (
         <div className="space-y-3">
           {documents.map((doc) => (
-            <Card key={doc.id} size="small" title={doc.certificateTypeName || 'Chứng chỉ'} extra={<Tag color={doc.status === 'ISSUED' ? 'green' : 'red'}>{doc.status === 'ISSUED' ? 'Đã phát hành' : 'Đã thu hồi'}</Tag>}>
+            <Card
+              key={doc.id}
+              size="small"
+              title={doc.certificateTypeName || 'Chứng chỉ'}
+              extra={<Tag color={doc.status === 'ISSUED' ? 'green' : 'red'}>{doc.status === 'ISSUED' ? 'Đã phát hành' : 'Đã thu hồi'}</Tag>}
+            >
               <Space direction="vertical" size={6}>
                 <span>Số hiệu: <strong>{doc.documentNo}</strong></span>
                 {doc.issuedAt && <span>Ngày cấp: {dayjs(doc.issuedAt).format('DD/MM/YYYY')}</span>}
                 {doc.expiresAt && <span>Hiệu lực đến: {dayjs(doc.expiresAt).format('DD/MM/YYYY')}</span>}
                 {doc.cefrLevel && <span>CEFR: <Tag color="purple">{doc.cefrLevel}</Tag></span>}
-                <Button icon={<FilePdfOutlined />} onClick={() => void downloadDocument(doc.id)}>Xem / Tải PDF</Button>
+                <Button
+                  icon={<FilePdfOutlined />}
+                  disabled={doc.status !== 'ISSUED'}
+                  onClick={() => void downloadDocument(doc.id)}
+                >
+                  Xem / Tải PDF
+                </Button>
               </Space>
             </Card>
           ))}
@@ -405,11 +548,10 @@ const CourseLearnPage = () => {
       children: (
         <Table
           size="small"
-          rowKey={(row) =>
-            row.attendanceId ?? `${row.enrollmentId}-${row.sessionId}`
-          }
+          rowKey="sessionId"
           dataSource={attendance}
           pagination={false}
+          rowClassName={(row) => row.sessionId === requestedSessionId ? 'bg-blue-50' : ''}
           locale={{ emptyText: 'Chưa có dữ liệu điểm danh cho khóa học này.' }}
           columns={[
             {
@@ -455,7 +597,7 @@ const CourseLearnPage = () => {
                     ? 'Buổi học đã kết thúc — không thể tạo đơn xin nghỉ'
                     : absenceThresholdReached
                       ? `Bạn đã đạt ngưỡng vắng tối đa ${course?.maxAbsencePercent ?? 20}%, không thể tạo đơn xin nghỉ phép`
-                    : null;
+                      : null;
 
                 if (row.leaveRequestStatus === 'PENDING') {
                   return (
@@ -529,7 +671,11 @@ const CourseLearnPage = () => {
             <Tag className="!m-0 !font-mono !text-xs !font-medium !rounded-md !bg-slate-50 !border-slate-200 !text-slate-600">
               {course.code}
             </Tag>
-            {enrollment?.status && <StatusTag status={enrollment.status} />}
+            {enrollment?.status && (
+              <Tag color={enrollmentStatusColor}>
+                {enrollmentStatusLabel}
+              </Tag>
+            )}
             <StatusTag status={course.courseType} />
 
             <span className="text-slate-300 hidden sm:inline select-none">
@@ -611,7 +757,8 @@ const CourseLearnPage = () => {
         className="!rounded-xl border-slate-200/90 shadow-none"
       >
         <Tabs
-          defaultActiveKey="resources"
+          activeKey={activeTab === 'certificate' && !course.certificateTypeId ? 'resources' : activeTab}
+          onChange={handleTabChange}
           items={tabItems}
           moreIcon={null}
           className="[&_.ant-tabs-nav]:!mb-5 [&_.ant-tabs-nav-list]:!flex-nowrap"

@@ -7,6 +7,7 @@ import com.ecms_web_application.OC01.entity.course.Progress;
 import com.ecms_web_application.OC01.entity.enums.CourseType;
 import com.ecms_web_application.OC01.entity.enums.ProgressScope;
 import com.ecms_web_application.OC01.entity.enums.ProgressStatus;
+import com.ecms_web_application.OC01.event.OnlineEnrollmentCompletionCheckEvent;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.repository.AttendanceRecordRepository;
 import com.ecms_web_application.OC01.repository.CourseRepository;
@@ -18,6 +19,7 @@ import com.ecms_web_application.OC01.repository.StudentRepository;
 import com.ecms_web_application.OC01.service.ProgressCalculationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -42,16 +44,20 @@ public class ProgressCalculationServiceImpl implements ProgressCalculationServic
     private final AttendanceRecordRepository attendanceRecordRepository;
     private final EnrollmentRepository enrollmentRepository;
     private final StudentRepository studentRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
     public void recalculateForCourse(Long courseId) {
         Course course = courseRepository.findById(courseId).orElse(null);
-        if (course == null) return;
+        if (course == null)
+            return;
 
         List<Progress> list = progressRepository.findByCourse_IdAndProgressType(courseId, ProgressScope.COURSE);
         for (Progress p : list) {
             recalcInternal(p, course);
+            eventPublisher.publishEvent(new OnlineEnrollmentCompletionCheckEvent(
+                    p.getEnrollment().getId(), courseId));
         }
     }
 
@@ -83,6 +89,7 @@ public class ProgressCalculationServiceImpl implements ProgressCalculationServic
                 });
 
         recalcInternal(p, course);
+        eventPublisher.publishEvent(new OnlineEnrollmentCompletionCheckEvent(enrollmentId, courseId));
     }
 
     @Override
@@ -136,9 +143,9 @@ public class ProgressCalculationServiceImpl implements ProgressCalculationServic
 
         BigDecimal finalPct = (total > 0)
                 ? BigDecimal.valueOf(clampedCompleted)
-                .multiply(HUNDRED)
-                .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP)
-                .min(HUNDRED)
+                        .multiply(HUNDRED)
+                        .divide(BigDecimal.valueOf(total), 2, RoundingMode.HALF_UP)
+                        .min(HUNDRED)
                 : BigDecimal.ZERO.setScale(2, RoundingMode.HALF_UP);
 
         BigDecimal prevPct = courseProg.getProgressPercentage() != null
@@ -186,7 +193,6 @@ public class ProgressCalculationServiceImpl implements ProgressCalculationServic
                 .filter(Objects::nonNull)
                 .orElseThrow(() -> new ErrorHandler(
                         HttpStatus.BAD_REQUEST,
-                        "Không tìm thấy account_id cho enrollmentId=" + enrollment.getId()
-                ));
+                        "Không tìm thấy account_id cho enrollmentId=" + enrollment.getId()));
     }
 }

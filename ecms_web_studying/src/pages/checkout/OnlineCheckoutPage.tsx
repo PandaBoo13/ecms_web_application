@@ -254,9 +254,8 @@ export default function OnlineCheckoutPage() {
         email: cleanedEmail,
         phone: cleanedPhone,
         courseId: course.id,
-        note: `[ĐĂNG KÝ MUA NGAY - CHỜ THANH TOÁN] Khóa: ${course.title} (${courseTypeName}) | Hình thức: ${methodLabel}${
-          values.note ? ` | Ghi chú khách: ${values.note.trim()}` : ''
-        }`,
+        note: `[ĐĂNG KÝ MUA NGAY - CHỜ THANH TOÁN] Khóa: ${course.title} (${courseTypeName}) | Hình thức: ${methodLabel}${values.note ? ` | Ghi chú khách: ${values.note.trim()}` : ''
+          }`,
       });
     } catch (leadErr) {
       console.warn('Lưu Lead trước khi thanh toán:', leadErr);
@@ -700,6 +699,17 @@ export default function OnlineCheckoutPage() {
 
   return (
     <div className="ck-page">
+      <style>{`
+        .ck-form .ant-input-affix-wrapper > .ant-input,
+        .ck-form .ant-input-affix-wrapper > .ant-input:focus,
+        .ck-form .ant-input-affix-wrapper > .ant-input:focus-visible {
+          border: 0 !important;
+          border-radius: 0 !important;
+          outline: none !important;
+          box-shadow: none !important;
+          background: transparent !important;
+        }
+      `}</style>
       <div className="ck-shell">
         <button type="button" className="ck-back" onClick={() => navigate(`/courses/${course.id}`)}>
           <ArrowLeftOutlined /> {copy('Quay lại chi tiết khóa học', 'checkout.back')}

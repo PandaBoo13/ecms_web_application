@@ -37,6 +37,7 @@ export default ProtectedRoute;
 
 export const ADMIN_ROLES = [
   ROLE.ADMIN,
+  ROLE.ACADEMIC_ADMIN,
   ROLE.LEAD,
   ROLE.CONSULTANT,
   ROLE.CONSULTANT_MANAGER,

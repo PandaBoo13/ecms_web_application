@@ -148,12 +148,11 @@ const CourseDetailPage = () => {
 
     let cancelled = false;
 
-    // Thay tên hàm/params nếu courseApi.ts dùng tên khác (vd: search / list / getMyCourses)
     courseApi
-      .getAll({ page: 0, size: 200 })
+      .search({ page: 0, size: 200 })
       .then((res) => {
         if (cancelled) return;
-        const list = res.content || [];
+        const list = res?.content || [];
         const owned = list
           .filter((item) => getCourseOwnerIds(item).includes(lecturerAccountId))
           .map((item) => ({ id: item.id, title: item.title }));

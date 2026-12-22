@@ -26,6 +26,7 @@ const SCORE_LABELS: Record<string, string> = {
   overall: 'Overall',
   total: 'Tổng điểm',
   TOTAL: 'Tổng điểm',
+  certificateScore: 'Điểm chứng chỉ',
 };
 
 const DAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
@@ -33,16 +34,17 @@ const DAY_LABELS = ['CN', 'T2', 'T3', 'T4', 'T5', 'T6', 'T7'];
 const learningModeLabel = (mode?: string) =>
   mode === 'SEQUENTIAL' ? 'Tuần tự' : mode === 'AUTONOMOUS' ? 'Tự do' : 'Chưa cập nhật';
 
-const formatCertificateScore = (score?: number | null) => {
-  if (score === null || score === undefined) return 'Chưa có điểm';
-  return Number.isInteger(score) ? String(score) : score.toFixed(2).replace(/\.?0+$/, '');
-};
-
 const CourseOverviewCard = ({ course, enrollment, certificateScores }: Props) => {
-  const scoreParts = Object.entries(certificateScores ?? {}).filter(([key, value]) =>
-    !['certificateScore', 'overall', 'total', 'TOTAL', 'finalScore'].includes(key)
-      && value !== null && value !== undefined,
+  const scoreEntries = Object.entries(certificateScores ?? {}).filter(([, value]) =>
+    value !== null && value !== undefined,
   );
+  if (
+    scoreEntries.length === 0
+    && enrollment?.certificateScore != null
+    && enrollment.scorePublished !== false
+  ) {
+    scoreEntries.push(['certificateScore', enrollment.certificateScore]);
+  }
 
   return (
     <Card>
@@ -129,24 +131,19 @@ const CourseOverviewCard = ({ course, enrollment, certificateScores }: Props) =>
 
         {course.courseType !== 'ONLINE' && (
           <>
-            <Descriptions.Item label="Điểm chứng chỉ">
-              {enrollment?.certificateScore === null && enrollment?.scorePublished === false ? (
+            <Descriptions.Item label="Bảng điểm" span={3}>
+              {enrollment?.scorePublished === false ? (
                 <Text type="secondary">Chưa công bố</Text>
-              ) : (
-                <Text strong>{formatCertificateScore(enrollment?.certificateScore)}</Text>
-              )}
-            </Descriptions.Item>
-            {scoreParts.length > 0 && (
-              <Descriptions.Item label="Điểm thành phần" span={3}>
+              ) : scoreEntries.length > 0 ? (
                 <Space size={[6, 6]} wrap>
-                  {scoreParts.map(([key, value]) => (
+                  {scoreEntries.map(([key, value]) => (
                     <Tag key={key} color="blue">
-                      {SCORE_LABELS[key] ?? key}: <strong>{value}</strong>
+                      {SCORE_LABELS[key] ?? key.charAt(0).toUpperCase() + key.slice(1)}: <strong>{value}</strong>
                     </Tag>
                   ))}
                 </Space>
-              </Descriptions.Item>
-            )}
+              ) : <Text type="secondary">Chưa có điểm</Text>}
+            </Descriptions.Item>
             <Descriptions.Item label="Kết quả hoàn thành khóa học">
               {enrollment?.completionResult === 'PASSED' ? (
                 <Tag color="green">Đạt</Tag>

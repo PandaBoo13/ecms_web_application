@@ -1,19 +1,28 @@
 // src/components/course/DocumentViewer.tsx
-import { useMemo } from 'react';
+import { useCallback, useEffect, useMemo, useRef, type SyntheticEvent } from 'react';
 import { Button, Empty, Typography } from 'antd';
-import { 
-  DownloadOutlined, 
-  FileTextOutlined, 
-  FileWordOutlined 
+import {
+  DownloadOutlined,
+  FileTextOutlined,
+  FileWordOutlined,
 } from '@ant-design/icons';
 
 const { Title } = Typography;
+
+export interface VideoProgressPayload {
+  percentage: number;       // 0..100 (chỉ lên 100 khi ended = true)
+  timeSpentSeconds: number; // số giây thực xem cộng thêm từ lần gửi trước
+  ended: boolean;
+}
 
 interface Props {
   fileUrl?: string | null;
   fileName?: string;
   className?: string;
+  onVideoProgress?: (payload: VideoProgressPayload) => void;
 }
+
+const REPORT_INTERVAL_MS = 10_000; // gửi định kỳ mỗi 10 giây
 
 // Hàm lấy extension từ URL (bỏ qua query params)
 const getExtension = (url: string) => {
@@ -22,7 +31,114 @@ const getExtension = (url: string) => {
   return parts.length > 1 ? (parts.pop() ?? '').toLowerCase() : '';
 };
 
-const DocumentViewer = ({ fileUrl, fileName, className = '' }: Props) => {
+const DocumentViewer = ({ fileUrl, fileName, className = '', onVideoProgress }: Props) => {
+  const onVideoProgressRef = useRef(onVideoProgress);
+  useEffect(() => {
+    onVideoProgressRef.current = onVideoProgress;
+  }, [onVideoProgress]);
+
+  const lastPlayTimeRef = useRef<number | null>(null);
+  const accumulatedSecondsRef = useRef(0);
+  const lastReportAtRef = useRef(Date.now());
+  const maxPercentageRef = useRef(0);
+  const endedSentRef = useRef(false);
+
+  // Reset bộ đếm khi chuyển sang video khác
+  useEffect(() => {
+    lastPlayTimeRef.current = null;
+    accumulatedSecondsRef.current = 0;
+    lastReportAtRef.current = Date.now();
+    maxPercentageRef.current = 0;
+    endedSentRef.current = false;
+  }, [fileUrl]);
+
+  const emitProgress = useCallback((video: HTMLVideoElement, ended: boolean, now = Date.now()) => {
+    const callback = onVideoProgressRef.current;
+    if (!callback || endedSentRef.current) return;
+
+    const secondsToSend = Math.floor(accumulatedSecondsRef.current);
+    accumulatedSecondsRef.current -= secondsToSend; // giữ phần lẻ cho lần gửi kế tiếp
+
+    if (ended) {
+      endedSentRef.current = true;
+      lastReportAtRef.current = now;
+      callback({ percentage: 100, timeSpentSeconds: secondsToSend, ended: true });
+      return;
+    }
+
+    if (!Number.isFinite(video.duration) || video.duration <= 0) return;
+
+    // Chặn ở 99% khi chưa kết thúc để tránh đánh dấu hoàn thành sớm do làm tròn
+    const currentPct = Math.min(99, Math.floor((video.currentTime / video.duration) * 100));
+    if (currentPct > maxPercentageRef.current) {
+      maxPercentageRef.current = currentPct;
+    }
+
+    if (maxPercentageRef.current <= 0 && secondsToSend <= 0) return;
+
+    lastReportAtRef.current = now;
+    callback({
+      percentage: maxPercentageRef.current,
+      timeSpentSeconds: secondsToSend,
+      ended: false,
+    });
+  }, []);
+
+  const accumulateDelta = useCallback((video: HTMLVideoElement) => {
+    if (lastPlayTimeRef.current !== null && !video.seeking && !video.paused) {
+      const delta = video.currentTime - lastPlayTimeRef.current;
+      // Chỉ cộng dồn bước tiến hợp lệ, bỏ qua bước nhảy do tua
+      if (delta > 0 && delta <= 5) {
+        accumulatedSecondsRef.current += delta;
+      }
+    }
+    lastPlayTimeRef.current = video.currentTime;
+  }, []);
+
+  const handlePlay = useCallback((e: SyntheticEvent<HTMLVideoElement>) => {
+    lastPlayTimeRef.current = e.currentTarget.currentTime;
+  }, []);
+
+  const handleSeeking = useCallback(() => {
+    lastPlayTimeRef.current = null;
+  }, []);
+
+  const handleSeeked = useCallback((e: SyntheticEvent<HTMLVideoElement>) => {
+    lastPlayTimeRef.current = e.currentTarget.currentTime;
+  }, []);
+
+  const handleTimeUpdate = useCallback((e: SyntheticEvent<HTMLVideoElement>) => {
+    const video = e.currentTarget;
+    if (endedSentRef.current) return;
+
+    accumulateDelta(video);
+
+    const now = Date.now();
+    if (now - lastReportAtRef.current >= REPORT_INTERVAL_MS) {
+      emitProgress(video, false, now);
+    }
+  }, [accumulateDelta, emitProgress]);
+
+  const handlePause = useCallback((e: SyntheticEvent<HTMLVideoElement>) => {
+    const video = e.currentTarget;
+    lastPlayTimeRef.current = null;
+    if (!video.ended) {
+      emitProgress(video, false);
+    }
+  }, [emitProgress]);
+
+  const handleEnded = useCallback((e: SyntheticEvent<HTMLVideoElement>) => {
+    const video = e.currentTarget;
+    if (lastPlayTimeRef.current !== null && !video.seeking) {
+      const delta = video.currentTime - lastPlayTimeRef.current;
+      if (delta > 0 && delta <= 5) {
+        accumulatedSecondsRef.current += delta;
+      }
+    }
+    lastPlayTimeRef.current = null;
+    emitProgress(video, true);
+  }, [emitProgress]);
+
   // Chuyển đổi URL tương đối (/uploads/...) thành URL tuyệt đối
   // Cần thiết cho Office Viewer vì nó yêu cầu URL tuyệt đối
   const absoluteUrl = useMemo(() => {
@@ -48,7 +164,7 @@ const DocumentViewer = ({ fileUrl, fileName, className = '' }: Props) => {
     return (
       <div className={`w-full h-full min-h-[600px] bg-slate-100 ${className}`}>
         <iframe
-          src={`${fileUrl}#toolbar=0`} // #toolbar=0 để ẩn thanh công cụ nếu cần
+          src={`${fileUrl}#toolbar=0`}
           title={fileName || 'PDF Document'}
           width="100%"
           height="100%"
@@ -59,17 +175,24 @@ const DocumentViewer = ({ fileUrl, fileName, className = '' }: Props) => {
   }
 
   // ==========================================
-  // 2. RENDER VIDEO (MP4, WEBM)
+  // 2. RENDER VIDEO (MP4, WEBM, MOV)
   // ==========================================
   if (['mp4', 'webm', 'mov'].includes(ext)) {
     return (
       <div className={`w-full h-full min-h-[400px] bg-black flex items-center justify-center ${className}`}>
         <video
+          key={fileUrl}
           src={fileUrl}
           controls
-          controlsList="nodownload" // Chặn tải xuống
+          controlsList="nodownload"
           className="w-full max-h-[80vh]"
           preload="metadata"
+          onPlay={handlePlay}
+          onSeeking={handleSeeking}
+          onSeeked={handleSeeked}
+          onTimeUpdate={handleTimeUpdate}
+          onPause={handlePause}
+          onEnded={handleEnded}
         >
           Trình duyệt của bạn không hỗ trợ thẻ video.
         </video>
@@ -81,7 +204,6 @@ const DocumentViewer = ({ fileUrl, fileName, className = '' }: Props) => {
   // 3. RENDER WORD (.doc, .docx)
   // ==========================================
   if (['doc', 'docx'].includes(ext)) {
-    // Sử dụng Microsoft Office Web Viewer
     const officeViewerUrl = `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(absoluteUrl)}`;
 
     return (
@@ -90,10 +212,10 @@ const DocumentViewer = ({ fileUrl, fileName, className = '' }: Props) => {
           <div className="flex items-center gap-2 text-blue-800 font-medium">
             <FileWordOutlined /> Đang xem tài liệu Word (Yêu cầu Internet)
           </div>
-          <Button 
-            type="link" 
-            href={fileUrl} 
-            target="_blank" 
+          <Button
+            type="link"
+            href={fileUrl}
+            target="_blank"
             className="text-blue-600 p-0"
           >
             Tải xuống

@@ -61,9 +61,10 @@ public class RefundApprovalRequestedNotificationListener {
                     .receiverAccountIds(adminIds)
                     .priority("HIGH")
                     .extraData(Map.of(
-                            "url", "/admin/requests?requestId=" + request.getId(),
+                            "targetUrl", "/admin/requests?tab=finance&requestId=" + request.getId(),
                             "requestCode", request.getRequestCode(),
-                            "invoiceCode", invoiceCode))
+                            "invoiceCode", invoiceCode,
+                            "requestType", "INVOICE_REFUND"))
                     .build());
         } catch (Exception ex) {
             log.warn("[RefundRequestNotification] Gửi chuông yêu cầu hoàn tiền {} thất bại: {}",

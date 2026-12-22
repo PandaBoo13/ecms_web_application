@@ -139,9 +139,14 @@ public class NotificationServiceImpl implements NotificationService {
     private List<Long> resolveReceivers(NotificationRequest request) {
         // Ưu tiên 1: danh sách accountId cụ thể
         if (request.getReceiverAccountIds() != null && !request.getReceiverAccountIds().isEmpty()) {
-            return request.getReceiverAccountIds().stream()
-                    .filter(accountRepo::existsById)
-                    .distinct().collect(Collectors.toList());
+            Set<Long> requested = request.getReceiverAccountIds().stream()
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toCollection(LinkedHashSet::new));
+            if (requested.isEmpty()) return List.of();
+            Set<Long> existing = accountRepo.findAllById(requested).stream()
+                    .map(Account::getId)
+                    .collect(Collectors.toSet());
+            return requested.stream().filter(existing::contains).collect(Collectors.toList());
         }
         // Ưu tiên 2: theo role
         if (request.getReceiverRole() != null && !request.getReceiverRole().isBlank()) {

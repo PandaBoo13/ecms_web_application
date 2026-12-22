@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Select, Space, Tabs, Tag, Tooltip } from 'antd';
 import {
   ReloadOutlined,
@@ -23,7 +23,9 @@ import { useTranslation } from '@/hooks/useTranslation';
 import { requestApi } from '@/services/api/request/requestApi';
 import { REQUEST_GROUPS, getGroupByKey } from '@/constants/request-groups';
 import {
+  getRequestDisplayTitle,
   getRequestTypeLabel,
+  type RequestType,
   type RequestResponse,
   type RequestStatus,
   type RequestDetailResponse,
@@ -49,6 +51,10 @@ interface RequestStats {
 const RequestListPage = () => {
   const { t } = useTranslation();
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedRequestId = Number(searchParams.get('requestId'));
+  const requestedTab = searchParams.get('tab');
+  const initialTab = requestedTab && getGroupByKey(requestedTab) ? requestedTab : 'all';
 
   const [data, setData] = useState<RequestResponse[]>([]);
   const [loading, setLoading] = useState(false);
@@ -57,7 +63,8 @@ const RequestListPage = () => {
   const [pageSize, setPageSize] = useState(20);
   const [keyword, setKeyword] = useState('');
   const [statusFilter, setStatusFilter] = useState<RequestStatus | undefined>();
-  const [activeTab, setActiveTab] = useState<string>('all');
+  const [activeTab, setActiveTab] = useState<string>(initialTab);
+  const [highlightedRequestId, setHighlightedRequestId] = useState<number | null>(null);
 
   const [stats, setStats] = useState<RequestStats>({
     total: 0,
@@ -158,31 +165,82 @@ const RequestListPage = () => {
     fetchStats();
   }, [fetchStats]);
 
+  useEffect(() => {
+    if (!Number.isFinite(requestedRequestId) || requestedRequestId <= 0) return;
+    let active = true;
+    const requestedGroup = requestedTab && getGroupByKey(requestedTab)
+      ? requestedTab
+      : 'all';
+    setActiveTab(requestedGroup);
+    setStatusFilter(undefined);
+    setPage(0);
+    setKeyword('');
+    setHighlightedRequestId(requestedRequestId);
+
+    void requestApi.getById(requestedRequestId).then((detail) => {
+      if (!active) return;
+      const targetGroup = REQUEST_GROUPS.find((group) =>
+        group.types.includes(detail.requestType as RequestType))?.key ?? 'all';
+      setActiveTab(targetGroup);
+      setKeyword(detail.requestCode);
+      setSelected(detail);
+      setDrawerOpen(true);
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.set('tab', targetGroup);
+      nextParams.delete('requestId');
+      setSearchParams(nextParams, { replace: true });
+    }).catch((err: unknown) => {
+      if (!active) return;
+      const e = err as { message?: string };
+      toast.error(e?.message || 'Không tải được yêu cầu phê duyệt');
+    });
+
+    return () => { active = false; };
+  }, [requestedRequestId, requestedTab, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!highlightedRequestId || loading || !data.some((item) => item.id === highlightedRequestId)) return;
+    const timer = window.setTimeout(() => {
+      const row = document.querySelector<HTMLElement>(`[data-row-key="${highlightedRequestId}"]`);
+      row?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }, 120);
+    return () => window.clearTimeout(timer);
+  }, [data, highlightedRequestId, loading]);
+
   // ══════════════════════════════════════════════════════════════
   // HANDLERS
   // ══════════════════════════════════════════════════════════════
   const handleKeywordChange = (v: string) => {
+    setHighlightedRequestId(null);
     setKeyword(v);
     setPage(0);
   };
 
   const handleStatusChange = (v: RequestStatus | undefined) => {
+    setHighlightedRequestId(null);
     setStatusFilter(v);
     setPage(0);
   };
 
   const handleTabChange = (key: string) => {
+    setHighlightedRequestId(null);
     setActiveTab(key);
     setPage(0);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', key);
+    nextParams.delete('requestId');
+    setSearchParams(nextParams, { replace: true });
   };
 
   const handleRefresh = () => {
+    setHighlightedRequestId(null);
     fetchData();
     fetchStats();
     toast.success('Đã làm mới dữ liệu');
   };
 
   const handleResetFilters = () => {
+    setHighlightedRequestId(null);
     setKeyword('');
     setStatusFilter(undefined);
     setActiveTab('all');
@@ -220,13 +278,14 @@ const RequestListPage = () => {
         key: 'title',
         ellipsis: true,
         render: (v: string, rec: RequestResponse) => {
+          const displayTitle = getRequestDisplayTitle(rec.requestType as string, v);
           const isCourseRequest =
             Boolean(rec.targetEntityId) &&
             (rec.targetEntityType === 'COURSE' ||
               String(rec.requestType).startsWith('COURSE_'));
 
           if (!isCourseRequest) {
-            return <span style={{ fontWeight: 500 }}>{v}</span>;
+            return <span style={{ fontWeight: 500 }}>{displayTitle}</span>;
           }
 
           return (
@@ -254,7 +313,7 @@ const RequestListPage = () => {
                   gap: 6,
                 }}
               >
-                <span>{v}</span>
+                <span>{displayTitle}</span>
                 <ExportOutlined style={{ fontSize: 12, flexShrink: 0 }} />
               </span>
             </Tooltip>
@@ -309,7 +368,7 @@ const RequestListPage = () => {
       ...REQUEST_GROUPS.map((g) => ({
         key: g.key,
         label: g.key === 'grade_review'
-          ? t(g.labelKey, 'Kiểm duyệt điểm')
+          ? t(g.labelKey, 'Phê duyệt bảng điểm')
           : t(g.labelKey, g.key),
       })),
     ],
@@ -444,8 +503,14 @@ const RequestListPage = () => {
             'Tìm theo mã, tiêu đề, người gửi...',
           )}
           onRow={(record) => ({
-            onClick: () => void handleOpenDetail(record.id),
-            style: { cursor: 'pointer' },
+            onClick: () => {
+              if (record.id !== highlightedRequestId) setHighlightedRequestId(null);
+              void handleOpenDetail(record.id);
+            },
+            style: {
+              cursor: 'pointer',
+              ...(record.id === highlightedRequestId ? { backgroundColor: '#fff7d6' } : {}),
+            },
           })}
           extra={
             <Space wrap>
@@ -479,8 +544,10 @@ const RequestListPage = () => {
         onClose={() => {
           setDrawerOpen(false);
           setSelected(null);
+          setHighlightedRequestId(null);
         }}
         onRefresh={() => {
+          setHighlightedRequestId(null);
           fetchData();
           fetchStats();
         }}

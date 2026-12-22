@@ -272,8 +272,8 @@ export const REQUEST_TYPE_LABELS: Partial<Record<RequestType, string>> = {
   COURSE_DELETE: 'Xóa khóa học',
   COURSE_PRICE_CHANGE: 'Đổi học phí',
   COURSE_TEACHER_CHANGE: 'Đổi giảng viên chính',
-  COURSE_GRADE_APPROVAL: 'Phê duyệt bảng điểm chứng chỉ',
-  COURSE_CERTIFICATE_APPROVAL: 'Phê duyệt cấp chứng chỉ',
+  COURSE_GRADE_APPROVAL: 'Phê duyệt bảng điểm',
+  COURSE_CERTIFICATE_APPROVAL: 'Phê duyệt danh sách cấp chứng chỉ',
 
   SCHEDULE_CHANGE: 'Đổi lịch dạy',
   SCHEDULE_CANCEL: 'Hủy buổi học',
@@ -317,6 +317,19 @@ export const REQUEST_TYPE_LABELS: Partial<Record<RequestType, string>> = {
   OVERTIME_REQUEST: 'Xin tăng ca',
   EXPENSE_CLAIM: 'Đề nghị thanh toán công tác',
   EQUIPMENT_REQUEST: 'Yêu cầu cấp thiết bị',
+};
+
+/** Chuẩn hóa tiêu đề yêu cầu cũ còn lưu trong DB sang nhãn hiện tại. */
+export const getRequestDisplayTitle = (requestType: string, title: string): string => {
+  if (requestType === 'COURSE_GRADE_APPROVAL') {
+    return title.replace('Phê duyệt bảng điểm chứng chỉ', 'Phê duyệt bảng điểm');
+  }
+  if (requestType === 'COURSE_CERTIFICATE_APPROVAL') {
+    return title
+      .replace('Phê duyệt cấp chứng chỉ', 'Phê duyệt danh sách cấp chứng chỉ')
+      .replace('Phê duyệt cấp bảng điểm', 'Phê duyệt danh sách bảng điểm');
+  }
+  return title;
 };
 
 /** Fallback về code nếu chưa có label */
