@@ -8,6 +8,10 @@ import toast from 'react-hot-toast';
 import { useAuth } from '@/hooks/useAuth';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { notificationApi } from '@/services/api/notification';
+import { enrollmentApi } from '@/services/api/enrollment';
+import { requestApi } from '@/services/api/request';
+import api from '@/services/api/axiosConfig';
+import { API_ENDPOINT } from '@/constants/api-endpoint';
 import type { NotificationResponse } from '@/services/types/notification';
 
 const { Text } = Typography;
@@ -35,6 +39,8 @@ const NotificationDropdown = () => {
   const [open, setOpen] = useState(false);
   const [tab, setTab] = useState<'all' | 'unread'>('all');
   const mountedRef = useRef(true);
+  const realtimeNotificationIdsRef = useRef(new Set<number>());
+  const knownNotificationIdsRef = useRef(new Set<number>());
 
   // ═══ Xác định đường dẫn điều hướng khi click thông báo ═══
   const resolveTargetUrl = useCallback(
@@ -126,6 +132,7 @@ const NotificationDropdown = () => {
         if (!mountedRef.current) return;
 
         const items = res.content || [];
+        items.forEach((item) => knownNotificationIdsRef.current.add(item.notificationId));
         setPage(targetPage);
         setHasMore(items.length >= PAGE_SIZE);
 
@@ -195,6 +202,11 @@ const NotificationDropdown = () => {
 
         // Notification mới
         const notifId = payload.notificationId ?? 0;
+        if (notifId > 0 && realtimeNotificationIdsRef.current.has(notifId)) return;
+        if (notifId > 0) realtimeNotificationIdsRef.current.add(notifId);
+        const isNewNotification = notifId <= 0 || !knownNotificationIdsRef.current.has(notifId);
+        if (notifId > 0) knownNotificationIdsRef.current.add(notifId);
+
         const newNotif: NotificationResponse = {
           id: payload.id ?? notifId,
           notificationId: notifId,
@@ -215,14 +227,14 @@ const NotificationDropdown = () => {
           if (notifId && prev.some((n) => n.notificationId === notifId)) {
             return prev;
           }
-          setUnreadCount((c) => c + 1);
           return [newNotif, ...prev];
         });
+        if (isNewNotification) setUnreadCount((c) => c + 1);
 
         if (newNotif.priority === 'URGENT') {
-          toast.error(`🚨 ${newNotif.title}`, { duration: 5500 });
+          toast.error(newNotif.title, { duration: 5500 });
         } else {
-          toast.success(`🔔 ${newNotif.title}`, { duration: 4000 });
+          toast.success(newNotif.title, { duration: 4000 });
         }
       }
     );
@@ -249,6 +261,141 @@ const NotificationDropdown = () => {
 
   const handleNotificationClick = (item: NotificationResponse) => {
     void handleMarkRead(item);
+    const extra = (item.extraData || {}) as Record<string, unknown>;
+    const courseIdFromExtra = Number(extra.courseId);
+    const notificationType = item.notificationType?.toUpperCase();
+
+    if (notificationType === 'ATTENDANCE') {
+      setOpen(false);
+      const sessionId = Number(extra.sessionId ?? item.referenceId);
+      const enrollmentId = Number(extra.enrollmentId);
+      const openAttendance = (courseId: number) => {
+        navigate(`/student/courses/${courseId}/learn?tab=attendance&sessionId=${sessionId}&_t=${Date.now()}`);
+      };
+      if (Number.isFinite(courseIdFromExtra) && courseIdFromExtra > 0) {
+        openAttendance(courseIdFromExtra);
+      } else if (Number.isFinite(enrollmentId) && enrollmentId > 0) {
+        void enrollmentApi.get(enrollmentId)
+          .then((enrollment) => openAttendance(enrollment.courseId))
+          .catch(() => toast.error('Không tìm được khóa học của buổi điểm danh.'));
+      } else {
+        navigate('/student/grades');
+      }
+      return;
+    }
+
+    if (item.referenceType?.toUpperCase() === 'INVOICE' || notificationType === 'INVOICE') {
+      setOpen(false);
+      const invoiceId = Number(item.referenceId ?? extra.invoiceId);
+      if (Number.isFinite(invoiceId) && invoiceId > 0) {
+        navigate(`/student/tuition?invoiceId=${invoiceId}&_t=${Date.now()}`);
+      } else {
+        const targetUrl = resolveTargetUrl(item) || '/student/tuition';
+        const separator = targetUrl.includes('?') ? '&' : '?';
+        navigate(`${targetUrl}${separator}_t=${Date.now()}`);
+      }
+      return;
+    }
+
+    // Thông báo đơn nghỉ cũ có thể còn URL lịch chung. Tra yêu cầu để mở đúng buổi.
+    if (item.referenceType?.toUpperCase() === 'REQUEST' && item.referenceId
+      && (item.title.includes('Đơn xin nghỉ phép') || item.title === 'Yêu cầu bị từ chối')) {
+      setOpen(false);
+      const rejectedLeaveTarget = () => {
+        const targetUrl = resolveTargetUrl(item);
+        if (!targetUrl) return null;
+        const [path, query = ''] = targetUrl.split('?');
+        const params = new URLSearchParams(query);
+        params.set('resubmitLeave', '1');
+        return `${path}?${params.toString()}`;
+      };
+      void requestApi.get(item.referenceId).then(async (request) => {
+        if (request.requestType !== 'LEAVE_FEEDBACK' || request.targetEntityId == null) {
+          const targetUrl = resolveTargetUrl(item);
+          if (targetUrl) navigate(targetUrl);
+          return;
+        }
+        const enrollmentId = Number(request.payload?.enrollmentId);
+        if (!Number.isFinite(enrollmentId) || enrollmentId <= 0) {
+          const targetUrl = item.title === 'Yêu cầu bị từ chối'
+            ? rejectedLeaveTarget()
+            : resolveTargetUrl(item);
+          if (targetUrl) navigate(targetUrl);
+          else navigate('/student/schedule');
+          return;
+        }
+        const enrollment = await enrollmentApi.get(enrollmentId);
+        const resubmit = request.status === 'REJECTED' || item.title === 'Yêu cầu bị từ chối'
+          ? '&resubmitLeave=1'
+          : '';
+        navigate(`/student/courses/${enrollment.courseId}/learn?tab=attendance&sessionId=${request.targetEntityId}${resubmit}&_t=${Date.now()}`);
+      }).catch(() => {
+        // Giữ đường dẫn cũ làm phương án dự phòng nếu chi tiết yêu cầu không tải được.
+        const targetUrl = item.title === 'Yêu cầu bị từ chối'
+          ? rejectedLeaveTarget()
+          : resolveTargetUrl(item);
+        if (targetUrl) navigate(targetUrl);
+        else toast.error('Không tải được buổi học của đơn nghỉ phép.');
+      });
+      return;
+    }
+
+    if (notificationType === 'ENROLLMENT' && item.title === 'Kết quả hoàn thành khóa học') {
+      setOpen(false);
+      if (Number.isFinite(courseIdFromExtra) && courseIdFromExtra > 0) {
+        navigate(`/student/courses/${courseIdFromExtra}/learn?tab=info`);
+      } else {
+        const enrollmentId = Number(extra.enrollmentId ?? item.referenceId);
+        if (Number.isFinite(enrollmentId) && enrollmentId > 0) {
+          void enrollmentApi.get(enrollmentId)
+            .then((enrollment) => navigate(`/student/courses/${enrollment.courseId}/learn?tab=info`))
+            .catch(() => toast.error('Không tải được khóa học của kết quả hoàn thành.'));
+        }
+      }
+      return;
+    }
+
+    if (notificationType === 'ENROLLMENT_STATUS' && String(extra.newStatus ?? '').toUpperCase() === 'RESERVED') {
+      setOpen(false);
+      const enrollmentId = Number(extra.enrollmentId ?? item.referenceId);
+      const openCourseOverview = (courseId: number) => {
+        navigate(`/student/courses/${courseId}/learn?tab=info&_t=${Date.now()}`);
+      };
+      if (Number.isFinite(courseIdFromExtra) && courseIdFromExtra > 0) {
+        openCourseOverview(courseIdFromExtra);
+      } else if (Number.isFinite(enrollmentId) && enrollmentId > 0) {
+        void enrollmentApi.get(enrollmentId)
+          .then((enrollment) => openCourseOverview(enrollment.courseId))
+          .catch(() => toast.error('Không tải được khóa học đang được bảo lưu.'));
+      } else {
+        toast.error('Thông báo bảo lưu không có thông tin khóa học.');
+      }
+      return;
+    }
+
+    if (notificationType === 'CERTIFICATE_ISSUED' || notificationType === 'ISSUED_DOCUMENT_REVOKED') {
+      setOpen(false);
+      const documentId = Number(extra.documentId ?? extra.issuedDocumentId ?? item.referenceId);
+      if (Number.isFinite(courseIdFromExtra) && courseIdFromExtra > 0) {
+        const documentQuery = Number.isFinite(documentId) && documentId > 0
+          ? `&documentId=${documentId}`
+          : '';
+        navigate(`/student/courses/${courseIdFromExtra}/learn?tab=certificate${documentQuery}`);
+      } else if (item.referenceId) {
+        void api.get<Array<{ id: number; courseId: number; documentKind: string }>>(
+          API_ENDPOINT.ISSUED_DOCUMENTS_MY,
+        ).then(({ data }) => {
+          const document = data.find((entry) => entry.id === item.referenceId);
+          if (document?.courseId) {
+            navigate(`/student/courses/${document.courseId}/learn?tab=certificate&documentId=${document.id}`);
+          } else {
+            toast.error('Không tìm thấy chứng chỉ trong khóa học.');
+          }
+        }).catch(() => toast.error('Không tải được thông tin chứng chỉ.'));
+      }
+      return;
+    }
+
     const targetUrl = resolveTargetUrl(item);
     if (targetUrl) {
       setOpen(false);

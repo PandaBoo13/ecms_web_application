@@ -430,7 +430,7 @@ public class DocumentPdfGenerator {
             case "reading" -> 2;
             case "writing" -> 3;
             case "speaking" -> 4;
-            case "overall", "total", "certificatescore", "final", "finalscore" -> 5;
+            case "overall", "total", "certificatescore" -> 5;
             default -> 10;
         };
     }
@@ -444,7 +444,7 @@ public class DocumentPdfGenerator {
             case "speaking" -> "Speaking";
             case "overall" -> "Overall";
             case "total" -> "Total";
-            case "certificatescore", "finalscore" -> "Overall";
+            case "certificatescore" -> "Overall";
             default -> key;
         };
     }

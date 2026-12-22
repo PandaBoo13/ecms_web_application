@@ -1,7 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
+  Card,
   DatePicker,
   Descriptions,
   Form,
@@ -30,12 +32,14 @@ import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
 import ThumbnailUpload from '@/components/common/ThumbnailUpload';
 import { tuitionApi } from '@/services/api/tuition';
+import { requestApi } from '@/services/api/request/requestApi';
 import type {
   InvoiceResponse,
   InvoiceStatus,
   PaymentMethod,
   RefundApprovalStatusResponse,
 } from '@/services/types/tuition';
+import type { RequestDetailResponse } from '@/services/types/request/request';
 
 const { Text } = Typography;
 
@@ -49,6 +53,11 @@ const methodLabels: Record<string, string> = {
   CASH: 'Tiền mặt',
   BANK_TRANSFER: 'Chuyển khoản',
 };
+interface ApprovedRefundRequestRow {
+  request: RequestDetailResponse;
+  invoice: InvoiceResponse;
+  requestedAmount: number;
+}
 const dateText = (value?: string | null) =>
   value ? dayjs(value).format('DD/MM/YYYY HH:mm') : 'Chưa cập nhật';
 const moneyText = (value?: number | null) =>
@@ -63,8 +72,12 @@ const approvalStatusMeta: Record<string, { label: string; color: string }> = {
 };
 
 const RefundPage = () => {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedRefundRequestId = Number(searchParams.get('requestId'));
   const [rows, setRows] = useState<InvoiceResponse[]>([]);
   const [loading, setLoading] = useState(false);
+  const [approvedRequests, setApprovedRequests] = useState<ApprovedRefundRequestRow[]>([]);
+  const [loadingApprovedRequests, setLoadingApprovedRequests] = useState(false);
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
@@ -110,9 +123,49 @@ const RefundPage = () => {
     [search],
   );
 
+  const loadApprovedRefundRequests = useCallback(async () => {
+    setLoadingApprovedRequests(true);
+    try {
+      const result = await requestApi.search({
+        requestType: 'INVOICE_REFUND',
+        status: 'APPROVED',
+        page: 0,
+        size: 100,
+        sortBy: 'createdAt',
+        sortDirection: 'DESC',
+      });
+      const details = await Promise.all(result.content.map((item) => requestApi.getById(item.id)));
+      const candidates = await Promise.all(details.map(async (request) => {
+        const invoiceId = Number(request.targetEntityId);
+        const amount = Number(request.payload?.amount);
+        if (!Number.isFinite(invoiceId) || invoiceId <= 0 || !Number.isFinite(amount)) return null;
+        try {
+          const [invoice, approvalStatus] = await Promise.all([
+            tuitionApi.getInvoice(invoiceId),
+            tuitionApi.getRefundApprovalStatus(invoiceId),
+          ]);
+          return approvalStatus.canRecordRefund
+            ? { request, invoice, requestedAmount: approvalStatus.requestedAmount ?? amount }
+            : null;
+        } catch {
+          return null;
+        }
+      }));
+      setApprovedRequests(candidates.filter((item): item is ApprovedRefundRequestRow => item !== null));
+    } catch {
+      toast.error('Không tải được danh sách yêu cầu hoàn tiền đã duyệt');
+    } finally {
+      setLoadingApprovedRequests(false);
+    }
+  }, []);
+
   useEffect(() => {
     void loadRefunds(pagination.current, pagination.pageSize);
   }, [loadRefunds, pagination.current, pagination.pageSize]);
+
+  useEffect(() => {
+    void loadApprovedRefundRequests();
+  }, [loadApprovedRefundRequests]);
 
   useEffect(
     () => () => {
@@ -213,6 +266,59 @@ const RefundPage = () => {
     }
   };
 
+  useEffect(() => {
+    if (!Number.isFinite(requestedRefundRequestId) || requestedRefundRequestId <= 0) return;
+    let active = true;
+    const clearRequestTarget = () => {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('requestId');
+      nextParams.delete('_t');
+      setSearchParams(nextParams, { replace: true });
+    };
+
+    void (async () => {
+      try {
+        const request = await requestApi.getById(requestedRefundRequestId);
+        if (request.requestType !== 'INVOICE_REFUND' || !request.targetEntityId) {
+          throw new Error('Yêu cầu này không phải yêu cầu hoàn tiền');
+        }
+        const invoiceId = Number(request.targetEntityId);
+        const [invoice, status] = await Promise.all([
+          tuitionApi.getInvoice(invoiceId),
+          tuitionApi.getRefundApprovalStatus(invoiceId),
+        ]);
+        if (!active) return;
+        setRecordOptions([invoice]);
+        recordForm.resetFields();
+        recordForm.setFieldsValue({
+          invoiceId,
+          amount: status.requestedAmount ?? invoice.amount,
+          paymentMethod: invoice.paymentMethod ?? 'BANK_TRANSFER',
+          payerName: invoice.ownerName,
+          payerEmail: invoice.ownerEmail,
+          payerPhone: invoice.ownerPhone,
+          refundedAt: dayjs(),
+          reason: status.reason,
+        });
+        setApprovalStatus(status);
+        setRecordOpen(true);
+        void loadRefunds(1, pagination.pageSize);
+        void loadApprovedRefundRequests();
+      } catch (error) {
+        if (active) {
+          toast.error(error instanceof Error ? error.message : 'Không tải được yêu cầu hoàn tiền');
+        }
+      } finally {
+        if (active) clearRequestTarget();
+      }
+    })();
+
+    return () => { active = false; };
+  }, [
+    loadRefunds, pagination.pageSize, recordForm, requestedRefundRequestId,
+    searchParams, setSearchParams,
+  ]);
+
   const handleSubmitApproval = async (values: Record<string, unknown>) => {
     setApprovalSubmitting(true);
     try {
@@ -253,6 +359,7 @@ const RefundPage = () => {
       recordForm.resetFields();
       setApprovalStatus(null);
       await loadRefunds(1, pagination.pageSize);
+      await loadApprovedRefundRequests();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Ghi nhận hoàn tiền không thành công');
     } finally {
@@ -298,6 +405,13 @@ const RefundPage = () => {
   const handleTableChange = (config: TablePaginationConfig) =>
     setPagination((current) => ({ ...current, current: config.current ?? 1, pageSize: config.pageSize ?? 10 }));
 
+  const openApprovedRequest = (requestId: number) => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('requestId', String(requestId));
+    nextParams.set('_t', String(Date.now()));
+    setSearchParams(nextParams, { replace: true });
+  };
+
   const approvalMeta = approvalStatus ? (approvalStatusMeta[approvalStatus.status] ?? { label: approvalStatus.status, color: 'default' }) : null;
 
   return (
@@ -320,7 +434,13 @@ const RefundPage = () => {
           style={{ width: 340 }}
         />
         <Space wrap>
-          <Button icon={<ReloadOutlined />} onClick={() => void loadRefunds(pagination.current, pagination.pageSize)}>
+          <Button
+            icon={<ReloadOutlined />}
+            onClick={() => {
+              void loadRefunds(pagination.current, pagination.pageSize);
+              void loadApprovedRefundRequests();
+            }}
+          >
             Tải lại
           </Button>
           <Button icon={<PlusOutlined />} onClick={openApproval}>
@@ -331,6 +451,42 @@ const RefundPage = () => {
           </Button>
         </Space>
       </div>
+
+      <Card
+        className="mb-5"
+        size="small"
+        title="Yêu cầu đã duyệt, chờ ghi nhận hoàn tiền"
+        extra={<Button size="small" icon={<ReloadOutlined />} onClick={() => void loadApprovedRefundRequests()}>Tải lại</Button>}
+      >
+        <Table<ApprovedRefundRequestRow>
+          rowKey={(row) => row.request.id}
+          size="small"
+          loading={loadingApprovedRequests}
+          dataSource={approvedRequests}
+          pagination={{ pageSize: 5, showSizeChanger: false, hideOnSinglePage: true }}
+          locale={{ emptyText: 'Không có yêu cầu hoàn tiền nào đã duyệt đang chờ ghi nhận.' }}
+          columns={[
+            { title: 'Mã yêu cầu', dataIndex: ['request', 'requestCode'], width: 170, render: (value: string) => <Text strong>{value}</Text> },
+            { title: 'Hóa đơn gốc', dataIndex: ['invoice', 'invoiceCode'], width: 210 },
+            { title: 'Người gửi', dataIndex: ['request', 'requesterName'], width: 180, render: (value?: string) => value || 'Chưa có thông tin' },
+            { title: 'Số tiền gốc', dataIndex: ['invoice', 'amount'], width: 140, render: moneyText },
+            { title: 'Số tiền muốn hoàn', dataIndex: 'requestedAmount', width: 160, render: moneyText },
+            { title: 'Lý do', dataIndex: ['request', 'payload', 'reason'], ellipsis: true, render: (value?: string) => value || 'Không có ghi chú' },
+            { title: 'Ngày gửi', dataIndex: ['request', 'createdAt'], width: 150, render: dateText },
+            {
+              title: 'Thao tác',
+              width: 165,
+              fixed: 'right',
+              render: (_, row) => (
+                <Button type="primary" size="small" onClick={() => openApprovedRequest(row.request.id)}>
+                  Ghi nhận hoàn tiền
+                </Button>
+              ),
+            },
+          ]}
+          scroll={{ x: 1350 }}
+        />
+      </Card>
 
       <Table
         rowKey="invoiceId"

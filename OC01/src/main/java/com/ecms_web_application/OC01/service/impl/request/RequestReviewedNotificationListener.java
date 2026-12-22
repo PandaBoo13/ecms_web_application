@@ -1,20 +1,16 @@
 package com.ecms_web_application.OC01.service.impl.request;
 
 import com.ecms_web_application.OC01.dto.request.NotificationRequest;
-import com.ecms_web_application.OC01.entity.Enrollment;
 import com.ecms_web_application.OC01.entity.Invoice;
-import com.ecms_web_application.OC01.entity.Student;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.course.Session;
 import com.ecms_web_application.OC01.entity.enums.RequestType;
 import com.ecms_web_application.OC01.entity.request.Request;
 import com.ecms_web_application.OC01.event.RequestReviewedEvent;
 import com.ecms_web_application.OC01.repository.CourseRepository;
-import com.ecms_web_application.OC01.repository.EnrollmentRepository;
 import com.ecms_web_application.OC01.repository.InvoiceRepository;
 import com.ecms_web_application.OC01.repository.RequestRepository;
 import com.ecms_web_application.OC01.repository.SessionRepository;
-import com.ecms_web_application.OC01.repository.StudentRepository;
 import com.ecms_web_application.OC01.service.NotificationService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
@@ -42,8 +38,6 @@ public class RequestReviewedNotificationListener {
     private final InvoiceRepository invoiceRepository;
     private final SessionRepository sessionRepository;
     private final CourseRepository courseRepository;
-    private final EnrollmentRepository enrollmentRepository;
-    private final StudentRepository studentRepository;
     private final NotificationService notificationService;
 
     @Async("notificationExecutor")
@@ -61,8 +55,13 @@ public class RequestReviewedNotificationListener {
                 notifyLeaveApproved(r);
                 return;
             }
-            if (event.approved() && r.getRequestType() == RequestType.COURSE_GRADE_APPROVAL) {
-                notifyGradeApproved(r);
+            if (r.getRequestType() == RequestType.COURSE_GRADE_APPROVAL) {
+                notifyGradeReviewed(r, event.approved());
+                return;
+            }
+            // COURSE_CERTIFICATE_APPROVAL đã được handler gửi thông báo riêng
+            // sau khi phát hành/hoàn tác chứng chỉ; không gửi thêm thông báo chung.
+            if (r.getRequestType() == RequestType.COURSE_CERTIFICATE_APPROVAL) {
                 return;
             }
             notifyGeneric(r, event.approved());
@@ -83,36 +82,28 @@ public class RequestReviewedNotificationListener {
         String sessionName = session == null ? "buổi học #" + r.getTargetEntityId() : session.getTitle();
         send(r, "Đơn xin nghỉ phép đã được duyệt",
                 "Đơn xin nghỉ phép của bạn cho buổi '" + sessionName + "' đã được giảng viên duyệt.",
-                List.of(r.getRequesterId()), "NORMAL", "/student/schedule");
+                List.of(r.getRequesterId()), "NORMAL", studentSessionUrl(session));
     }
 
-    private void notifyGradeApproved(Request r) {
+    private void notifyGradeReviewed(Request r, boolean approved) {
         Course course = courseRepository.findById(r.getTargetEntityId()).orElse(null);
         String courseTitle = course == null ? "Khóa học #" + r.getTargetEntityId() : course.getTitle();
-        String content = "Bảng điểm chứng chỉ khóa '" + courseTitle + "' đã được phê duyệt.";
+        String title = approved ? "Bảng điểm đã được phê duyệt" : "Bảng điểm bị từ chối";
+        String content = approved
+                ? "Bảng điểm khóa '" + courseTitle + "' đã được phê duyệt."
+                : "Bảng điểm khóa '" + courseTitle + "' bị từ chối. Lý do: "
+                        + (r.getRejectReason() != null ? r.getRejectReason() : "(không có)");
 
         List<Long> instructorIds = List.of(
                 r.getRequesterId(),
                 course == null || course.getTeacher() == null ? null : course.getTeacher().getId())
                 .stream().filter(Objects::nonNull).distinct().toList();
         if (!instructorIds.isEmpty()) {
-            send(r, "Bảng điểm chứng chỉ đã được phê duyệt", content,
-                    instructorIds, "HIGH", "/admin/requests?requestId=" + r.getId());
-        }
-
-        List<Long> studentIds = enrollmentRepository
-                .findByCourseIdOrderByEnrolledAtAscIdAsc(r.getTargetEntityId()).stream()
-                .map(Enrollment::getStudentId)
-                .filter(Objects::nonNull)
-                .distinct()
-                .map(studentId -> studentRepository.findById(studentId)
-                        .map(Student::getUserId).orElse(null))
-                .filter(Objects::nonNull)
-                .distinct()
-                .toList();
-        if (!studentIds.isEmpty()) {
-            send(r, "Bảng điểm chứng chỉ đã được phê duyệt", content,
-                    studentIds, "HIGH", "/student/grades");
+            String targetUrl = course == null || course.getId() == null
+                    ? null
+                    : "/instructor/courses/" + course.getId()
+                            + "/edit?tab=enrollments&showGradeSheet=1";
+            send(r, title, content, instructorIds, "HIGH", targetUrl);
         }
     }
 
@@ -123,7 +114,25 @@ public class RequestReviewedNotificationListener {
                 : "Yêu cầu '" + typeName(r) + "' (" + r.getRequestCode() + ") bị từ chối. Lý do: "
                         + (r.getRejectReason() != null ? r.getRejectReason() : "(không có)");
         send(r, title, content, List.of(r.getRequesterId()),
-                approved ? "NORMAL" : "HIGH", null);
+                approved ? "NORMAL" : "HIGH",
+                r.getRequestType() == RequestType.LEAVE_FEEDBACK
+                        ? studentSessionUrl(
+                                sessionRepository.findById(r.getTargetEntityId()).orElse(null),
+                                r.getStatus() == com.ecms_web_application.OC01.entity.enums.RequestStatus.REJECTED)
+                        : null);
+    }
+
+    private String studentSessionUrl(Session session) {
+        return studentSessionUrl(session, false);
+    }
+
+    private String studentSessionUrl(Session session, boolean resubmitLeave) {
+        if (session == null) return "/student/schedule";
+        Course course = session.getCourse();
+        if (course == null || course.getId() == null) return "/student/schedule";
+        return "/student/courses/" + course.getId()
+                + "/learn?tab=attendance&sessionId=" + session.getId()
+                + (resubmitLeave ? "&resubmitLeave=1" : "");
     }
 
     private void send(Request r, String title, String content, List<Long> receiverIds,

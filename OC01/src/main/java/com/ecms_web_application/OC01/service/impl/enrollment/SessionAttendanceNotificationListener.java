@@ -18,8 +18,13 @@ import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
 
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
+import java.util.function.Function;
+import java.util.stream.Collectors;
 
 /** Sau mỗi lần lưu điểm danh buổi học → từng học viên nhận kết quả của mình. */
 @Component
@@ -38,22 +43,36 @@ public class SessionAttendanceNotificationListener {
     public void notifyStudents(SessionAttendanceSavedEvent event) {
         try {
             Session session = sessionRepository.findById(event.sessionId()).orElse(null);
-            if (session == null) return;
+            if (session == null || event.statuses() == null || event.statuses().isEmpty()) return;
             String sessionName = "Buổi " + session.getSessionNumber() + " - " + session.getTitle();
             if (session.getStartTime() != null) {
                 sessionName += " (" + session.getStartTime().format(TIME_FORMAT) + ")";
             }
 
+            // Batch-load để tránh N+1 query khi lưu điểm danh cả danh sách (gây delay realtime).
+            List<Long> enrollmentIds = new ArrayList<>(event.statuses().keySet());
+            Map<Long, Enrollment> enrollmentById = enrollmentRepository.findAllById(enrollmentIds).stream()
+                    .collect(Collectors.toMap(Enrollment::getId, Function.identity(), (a, b) -> a));
+            Set<Long> studentIds = enrollmentById.values().stream()
+                    .map(Enrollment::getStudentId)
+                    .filter(Objects::nonNull)
+                    .collect(Collectors.toSet());
+            Map<Long, Student> studentById = studentRepository.findAllById(studentIds).stream()
+                    .collect(Collectors.toMap(Student::getId, Function.identity(), (a, b) -> a));
+
             for (Map.Entry<Long, AttendanceStatus> entry : event.statuses().entrySet()) {
                 try {
-                    Long studentAccountId = enrollmentRepository.findById(entry.getKey())
-                            .map(Enrollment::getStudentId)
-                            .flatMap(studentRepository::findById)
-                            .map(Student::getUserId)
-                            .orElse(null);
+                    Enrollment enrollment = enrollmentById.get(entry.getKey());
+                    Student student = enrollment == null || enrollment.getStudentId() == null
+                            ? null : studentById.get(enrollment.getStudentId());
+                    Long studentAccountId = student == null ? null : student.getUserId();
                     if (studentAccountId == null) continue;
 
                     AttendanceStatus status = entry.getValue();
+                    Long courseId = event.courseId();
+                    String targetUrl = courseId == null
+                            ? "/student/schedule"
+                            : "/student/courses/" + courseId + "/learn?tab=attendance&sessionId=" + session.getId();
                     notificationService.sendNotification(NotificationRequest.builder()
                             .notificationType("ATTENDANCE")
                             .title("Kết quả điểm danh buổi học")
@@ -63,7 +82,8 @@ public class SessionAttendanceNotificationListener {
                             .receiverAccountIds(List.of(studentAccountId))
                             .priority("NORMAL")
                             .extraData(Map.of(
-                                    "url", "/student/grades",
+                                    "url", targetUrl,
+                                    "courseId", courseId == null ? 0L : courseId,
                                     "sessionId", session.getId(),
                                     "enrollmentId", entry.getKey(),
                                     "status", status.name()))

@@ -61,13 +61,6 @@ const ReopenGradeSheetAction = ({ courseId, onSuccess }: Props) => {
           showIcon
           className="mb-4"
           message="Bảng điểm chứng chỉ sẽ chuyển về trạng thái nháp"
-          description={
-            <span>
-              Giảng viên có thể sửa điểm chứng chỉ và điểm danh, sau đó gửi duyệt lại. Với học viên
-              đã được xét hoàn thành, giảng viên cần Hoàn tác xét hoàn thành trước khi sửa điểm,
-              rồi xét lại sau khi bảng điểm chứng chỉ được duyệt lại.
-            </span>
-          }
         />
         <Form form={form} layout="vertical" onFinish={(values) => void handleSubmit(values)}>
           <Form.Item
@@ -75,7 +68,7 @@ const ReopenGradeSheetAction = ({ courseId, onSuccess }: Props) => {
             label="Lý do mở lại"
             rules={[{ required: true, whitespace: true, message: 'Vui lòng nhập lý do mở lại' }]}
           >
-            <Input.TextArea rows={3} placeholder="Ví dụ: nhập sai điểm của học viên..., điểm danh bị sai..." />
+            <Input.TextArea rows={3} />
           </Form.Item>
         </Form>
       </Modal>

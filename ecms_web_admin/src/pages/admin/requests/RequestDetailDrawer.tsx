@@ -1,9 +1,9 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Alert, Button, Descriptions, Drawer, Space, Tag, Timeline, Typography } from 'antd';
 import { ExportOutlined } from '@ant-design/icons';
 import { useTranslation } from '@/hooks/useTranslation';
-import { getRequestTypeLabel } from '@/services/types/request/request';
+import { getRequestDisplayTitle, getRequestTypeLabel } from '@/services/types/request/request';
 import type { RequestDetailResponse } from '@/services/types/request/request';
 import DateDisplay from '@/components/common/DateDisplay';
 import RequestStatusTag from '@/components/request/RequestStatusTag';
@@ -12,6 +12,7 @@ import RequestReviewActions from '@/components/request/RequestReviewActions';
 import GradeApprovalPanel from '@/components/request/GradeApprovalPanel';
 import CourseCertificateApprovalPanel from '@/components/request/CourseCertificateApprovalPanel';
 import ReopenGradeSheetAction from '@/components/request/ReopenGradeSheetAction';
+import { tuitionApi } from '@/services/api/tuition';
 
 interface Props {
   open: boolean;
@@ -38,14 +39,52 @@ const resolveCourseId = (request: RequestDetailResponse): number | null => {
   return null;
 };
 
+const displayActorName = (name?: string | null): string | null => {
+  if (!name) return name ?? null;
+  return name.trim().toLowerCase() === 'quản trị viên' ? 'Admin' : name;
+};
+
 const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [hasConflict, setHasConflict] = useState(false);
+  const [originalInvoiceAmount, setOriginalInvoiceAmount] = useState<number | null>(null);
+  const [loadingOriginalInvoiceAmount, setLoadingOriginalInvoiceAmount] = useState(false);
+
+  useEffect(() => {
+    if (!open || request?.requestType !== 'INVOICE_REFUND' || !request.targetEntityId) {
+      setOriginalInvoiceAmount(null);
+      setLoadingOriginalInvoiceAmount(false);
+      return;
+    }
+
+    let active = true;
+    setOriginalInvoiceAmount(null);
+    setLoadingOriginalInvoiceAmount(true);
+    void tuitionApi.getInvoice(Number(request.targetEntityId))
+      .then((invoice) => {
+        if (active) setOriginalInvoiceAmount(Number(invoice.amount));
+      })
+      .catch(() => {
+        if (active) setOriginalInvoiceAmount(null);
+      })
+      .finally(() => {
+        if (active) setLoadingOriginalInvoiceAmount(false);
+      });
+    return () => { active = false; };
+  }, [open, request?.id, request?.requestType, request?.targetEntityId]);
 
   if (!request) return null;
 
   const courseId = resolveCourseId(request);
+  const displayTitle = getRequestDisplayTitle(request.requestType as string, request.title);
+  const displayDescription = request.requestType === 'COURSE_GRADE_APPROVAL'
+    ? request.description?.replace(/bảng điểm chứng chỉ/gi, 'bảng điểm')
+    : request.description;
+  const refundAmountValue = request.payload?.amount;
+  const requestedRefundAmount = refundAmountValue == null || refundAmountValue === ''
+    ? null
+    : Number(refundAmountValue);
 
   const handleGoToCourseDetail = () => {
     if (!courseId) return;
@@ -109,6 +148,24 @@ const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
           {request.requesterName || `#${request.requesterId}`}
         </Descriptions.Item>
 
+        {request.requestType === 'INVOICE_REFUND' && (
+          <Descriptions.Item label="Số tiền gốc">
+            {loadingOriginalInvoiceAmount
+              ? 'Đang tải…'
+              : originalInvoiceAmount !== null && Number.isFinite(originalInvoiceAmount)
+                ? `${originalInvoiceAmount.toLocaleString('vi-VN')} ₫`
+                : 'Chưa có thông tin'}
+          </Descriptions.Item>
+        )}
+
+        {request.requestType === 'INVOICE_REFUND' && (
+          <Descriptions.Item label="Số tiền muốn hoàn">
+            {requestedRefundAmount !== null && Number.isFinite(requestedRefundAmount)
+              ? `${requestedRefundAmount.toLocaleString('vi-VN')} ₫`
+              : 'Chưa có thông tin'}
+          </Descriptions.Item>
+        )}
+
         <Descriptions.Item label={t('request.detail.target', 'Đối tượng áp dụng')}>
           {courseId ? (
             <Typography.Link onClick={handleGoToCourseDetail}>
@@ -130,16 +187,16 @@ const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
         <Descriptions.Item label={t('request.detail.titleField', 'Tiêu đề')}>
           {courseId ? (
             <Typography.Link strong onClick={handleGoToCourseDetail}>
-              {request.title}
+              {displayTitle}
             </Typography.Link>
           ) : (
-            request.title
+            displayTitle
           )}
         </Descriptions.Item>
 
-        {request.description && (
+        {displayDescription && (
           <Descriptions.Item label={t('request.detail.description', 'Mô tả')}>
-            {request.description}
+            {displayDescription}
           </Descriptions.Item>
         )}
 
@@ -150,7 +207,9 @@ const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
         {request.resolvedAt && (
           <Descriptions.Item label={t('request.detail.resolvedAt', 'Ngày duyệt')}>
             <DateDisplay value={request.resolvedAt} />
-            {request.resolvedByName ? ` — ${request.resolvedByName}` : ''}
+          {displayActorName(request.resolvedByName)
+            ? ` — ${displayActorName(request.resolvedByName)}`
+            : ''}
           </Descriptions.Item>
         )}
 
@@ -174,7 +233,7 @@ const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
                   <Typography.Text strong>Đã gửi yêu cầu</Typography.Text>
                   <div><DateDisplay value={request.createdAt} /></div>
                   <Typography.Text type="secondary">
-                    {request.requesterName || `#${request.requesterId}`}
+                    {displayActorName(request.requesterName) || `#${request.requesterId}`}
                   </Typography.Text>
                 </>
               ),
@@ -193,9 +252,13 @@ const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
                           : `Trạng thái: ${request.status}`}
                   </Typography.Text>
                   <div><DateDisplay value={request.resolvedAt} /></div>
-                  {(request.status === 'CANCELLED' ? request.requesterName : request.resolvedByName) && (
+                  {(request.status === 'CANCELLED'
+                    ? displayActorName(request.requesterName)
+                    : displayActorName(request.resolvedByName)) && (
                     <Typography.Text type="secondary">
-                      {request.status === 'CANCELLED' ? request.requesterName : request.resolvedByName}
+                      {request.status === 'CANCELLED'
+                        ? displayActorName(request.requesterName)
+                        : displayActorName(request.resolvedByName)}
                     </Typography.Text>
                   )}
                   {request.rejectReason && (

@@ -142,7 +142,7 @@ class SystemNotificationHappyPathTest {
 
         new OnlineEnrollmentOnPaymentListener(
                 invoiceRepository, courseRepository, studentRepository, accountRepository,
-                leadRepository, enrollmentService, notificationService)
+                enrollmentRepository, leadRepository, enrollmentService, notificationService)
                 .notifyWhenPaid(new InvoicePaidEvent(INVOICE_ID));
 
         NotificationRequest sent = captured();
@@ -179,7 +179,7 @@ class SystemNotificationHappyPathTest {
         when(invoiceRepository.findById(INVOICE_ID)).thenReturn(Optional.of(tuitionInvoice(InvoiceStatus.PAID, PaymentMethod.BANK_TRANSFER)));
 
         new RequestReviewedNotificationListener(requestRepository, invoiceRepository, sessionRepository,
-                courseRepository, enrollmentRepository, studentRepository, notificationService)
+                courseRepository, notificationService)
                 .notifyRequester(new RequestReviewedEvent(99L, true));
 
         NotificationRequest sent = captured();
@@ -197,7 +197,7 @@ class SystemNotificationHappyPathTest {
         when(invoiceRepository.findById(INVOICE_ID)).thenReturn(Optional.of(tuitionInvoice(InvoiceStatus.PAID, PaymentMethod.BANK_TRANSFER)));
 
         new RequestReviewedNotificationListener(requestRepository, invoiceRepository, sessionRepository,
-                courseRepository, enrollmentRepository, studentRepository, notificationService)
+                courseRepository, notificationService)
                 .notifyRequester(new RequestReviewedEvent(99L, false));
 
         NotificationRequest sent = captured();

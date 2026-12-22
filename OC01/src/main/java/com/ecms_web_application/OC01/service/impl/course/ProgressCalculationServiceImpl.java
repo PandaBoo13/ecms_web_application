@@ -7,9 +7,11 @@ import com.ecms_web_application.OC01.entity.course.Progress;
 import com.ecms_web_application.OC01.entity.enums.ProgressScope;
 import com.ecms_web_application.OC01.entity.enums.ProgressStatus;
 import com.ecms_web_application.OC01.entity.enums.ProgressType;
+import com.ecms_web_application.OC01.event.OnlineEnrollmentCompletionCheckEvent;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.repository.*;
 import com.ecms_web_application.OC01.service.ProgressCalculationService;
+import org.springframework.context.ApplicationEventPublisher;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
@@ -33,6 +35,7 @@ public class ProgressCalculationServiceImpl implements ProgressCalculationServic
     private final CourseResourceRepository resourceRepository;
     private final SessionRepository sessionRepository;
     private final EnrollmentRepository enrollmentRepository;
+    private final ApplicationEventPublisher eventPublisher;
 
     @Override
     @Transactional
@@ -43,6 +46,8 @@ public class ProgressCalculationServiceImpl implements ProgressCalculationServic
         List<Progress> list = progressRepository.findByCourse_IdAndProgressType(courseId, ProgressScope.COURSE);
         for (Progress p : list) {
             recalcInternal(p, course);
+            eventPublisher.publishEvent(new OnlineEnrollmentCompletionCheckEvent(
+                    p.getEnrollment().getId(), courseId));
         }
     }
 
@@ -70,6 +75,7 @@ public class ProgressCalculationServiceImpl implements ProgressCalculationServic
                 });
 
         recalcInternal(p, course);
+        eventPublisher.publishEvent(new OnlineEnrollmentCompletionCheckEvent(enrollmentId, courseId));
     }
 
     @Override

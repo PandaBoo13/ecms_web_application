@@ -318,7 +318,7 @@ export const vi = {
   'request.subtitle': 'Xem xét, duyệt hoặc từ chối các yêu cầu từ người dùng',
 
   'request.tab.all': 'Tất cả',
-  'request.group.grade_review': 'Kiểm duyệt điểm',
+  'request.group.grade_review': 'Phê duyệt bảng điểm',
   'request.group.certificate_approval': 'Phê duyệt danh sách cấp chứng chỉ',
   'request.group.course': 'Kiểm duyệt khóa học',
   'request.group.schedule': 'Lịch & buổi học',

@@ -1,11 +1,12 @@
 import { useEffect, useState } from 'react';
-import { Alert, Button, Descriptions, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Descriptions, Progress, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { EyeOutlined, SafetyCertificateOutlined } from '@ant-design/icons';
 import type { RequestDetailResponse } from '@/services/types/request/request';
 import { courseApi } from '@/services/api/course/courseApi';
 import { certificateTypeApi } from '@/services/api/certificate/certificate_type';
 import { issuedDocumentApi } from '@/services/api/certificate/issuedDocumentApi';
+import { enrollmentApi } from '@/services/api/enrollment';
 import { showError } from '@/utils/errorHelper';
 
 const { Text, Title } = Typography;
@@ -39,7 +40,7 @@ interface Props {
   request: RequestDetailResponse;
 }
 
-const TOTAL_SCORE_KEYS = ['certificateScore', 'TOTAL', 'total', 'overall', 'OVERALL', 'final', 'finalScore'];
+const TOTAL_SCORE_KEYS = ['certificateScore', 'TOTAL', 'total', 'overall', 'OVERALL'];
 
 const SCORE_LABELS: Record<string, string> = {
   listening: 'Listening',
@@ -136,6 +137,25 @@ const CourseCertificateApprovalPanel = ({ request }: Props) => {
   const [configuredScoreColumns, setConfiguredScoreColumns] = useState<string[]>([]);
   const [configuredScoreTotalKey, setConfiguredScoreTotalKey] = useState<string | null>(null);
   const [previewingId, setPreviewingId] = useState<number | null>(null);
+  const [participationByEnrollmentId, setParticipationByEnrollmentId] = useState<Record<number, number>>({});
+  const [conductedSessionCount, setConductedSessionCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    if (!Number.isFinite(courseId) || courseId <= 0) return;
+    let active = true;
+    void enrollmentApi.courseAttendanceMatrix(courseId)
+      .then((matrix) => {
+        if (!active) return;
+        setConductedSessionCount(matrix.conductedSessions);
+        setParticipationByEnrollmentId(Object.fromEntries(
+          matrix.students.map((student) => [student.enrollmentId, student.summary.present]),
+        ));
+      })
+      .catch(() => {
+        // Attendance progress is supplementary; retain the rest of the approval details.
+      });
+    return () => { active = false; };
+  }, [courseId]);
 
   const handlePreview = async (id: number) => {
     setPreviewingId(id);
@@ -203,6 +223,13 @@ const CourseCertificateApprovalPanel = ({ request }: Props) => {
 
   const columns: ColumnsType<BatchCertItem> = [
     {
+      title: 'STT',
+      key: 'index',
+      width: 60,
+      align: 'center',
+      render: (_value, _row, index) => index + 1,
+    },
+    {
       title: 'Số hiệu',
       dataIndex: 'documentNo',
       width: 150,
@@ -242,6 +269,27 @@ const CourseCertificateApprovalPanel = ({ request }: Props) => {
       render: (_, row) => {
         const val = scoreOf(row.scores, payload.scoreTotalKey ?? configuredScoreTotalKey);
         return val != null ? <Tag color="blue">{val}</Tag> : <Text type="secondary">—</Text>;
+      },
+    },
+    {
+      title: 'Tiến độ tham gia',
+      key: 'participation-progress',
+      width: 165,
+      render: (_value, row) => {
+        const present = participationByEnrollmentId[row.enrollmentId];
+        if (present == null || conductedSessionCount == null) return <Text type="secondary">—</Text>;
+        const percent = conductedSessionCount > 0
+          ? Math.round((present / conductedSessionCount) * 100)
+          : 100;
+        return (
+          <div>
+            <div className="flex justify-between gap-2">
+              <Text>{present}/{conductedSessionCount} buổi</Text>
+              <Text type="secondary">{percent}%</Text>
+            </div>
+            <Progress percent={percent} size="small" showInfo={false} />
+          </div>
+        );
       },
     },
     {
@@ -286,10 +334,10 @@ const CourseCertificateApprovalPanel = ({ request }: Props) => {
 
   const title =
     request.status === 'APPROVED'
-      ? 'Danh sách chứng chỉ đã duyệt & phát hành'
+      ? 'Danh sách cấp chứng chỉ đã duyệt & phát hành'
       : request.status === 'PENDING'
-        ? 'Danh sách chứng chỉ chờ duyệt phát hành'
-        : 'Danh sách chứng chỉ';
+        ? 'Danh sách cấp chứng chỉ chờ duyệt'
+        : 'Danh sách cấp chứng chỉ';
 
   return (
     <div style={{ marginTop: 24 }}>

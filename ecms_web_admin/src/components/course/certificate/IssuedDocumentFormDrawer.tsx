@@ -417,7 +417,7 @@ const IssuedDocumentFormDrawer = ({
                   max={activeRule.totalColumn.max}
                   step={activeRule.totalColumn.step}
                   className="w-full font-semibold"
-                  placeholder="Tự động tính từ các điểm thành phần hoặc nhập tay"
+                  placeholder="Tự động tính từ các điểm thành phần"
                 />
               </Form.Item>
             </div>

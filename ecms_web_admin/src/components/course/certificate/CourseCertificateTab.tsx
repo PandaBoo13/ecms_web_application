@@ -1,5 +1,6 @@
 // src/components/course/certificate/CourseCertificateTab.tsx
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Alert,
   Button,
@@ -61,6 +62,9 @@ interface Props {
 const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showPreviewAction = true }: Props) => {
   const { isAdmin, hasRole, user } = useAuth();
   const canRevoke = isAdmin() || hasRole('ACADEMIC_ADMIN');
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedCertificateRequestId = Number(searchParams.get('certificateRequestId'));
+  const requestedRevokedDocumentId = Number(searchParams.get('revokedDocumentId'));
 
   const [loading, setLoading] = useState(false);
   const [bulkLoading, setBulkLoading] = useState(false);
@@ -113,6 +117,37 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
   useEffect(() => {
     void loadData();
   }, [loadData]);
+
+  useEffect(() => {
+    if (!Number.isFinite(requestedCertificateRequestId) || requestedCertificateRequestId <= 0) return;
+    let active = true;
+    void requestApi.getById(requestedCertificateRequestId).then(async (request) => {
+      if (!active) return;
+      setStatusFilter(request.status === 'APPROVED' ? 'ISSUED' : 'DRAFT');
+      await loadData();
+      if (!active) return;
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('certificateRequestId');
+      setSearchParams(nextParams, { replace: true });
+    }).catch((err) => {
+      if (!active) return;
+      showError(err, 'Không tải được kết quả duyệt danh sách chứng chỉ');
+      void loadData();
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('certificateRequestId');
+      setSearchParams(nextParams, { replace: true });
+    });
+    return () => { active = false; };
+  }, [loadData, requestedCertificateRequestId, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!Number.isFinite(requestedRevokedDocumentId) || requestedRevokedDocumentId <= 0) return;
+    setStatusFilter('REVOKED');
+    void loadData();
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('revokedDocumentId');
+    setSearchParams(nextParams, { replace: true });
+  }, [loadData, requestedRevokedDocumentId, searchParams, setSearchParams]);
 
   const passedEnrollments = useMemo(
     () => completedEnrollments.filter((e) => e.completionResult === 'PASSED'),
@@ -325,7 +360,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
       ),
     },
     {
-      title: 'Điểm bảng điểm',
+      title: 'Bảng điểm',
       dataIndex: 'scores',
       render: (scores?: Record<string, unknown>) => {
         const entries = Object.entries(scores ?? {});
@@ -470,7 +505,9 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
         <Space wrap>
           <Select
             value={statusFilter}
-            onChange={setStatusFilter}
+            onChange={(value) => {
+              setStatusFilter(value);
+            }}
             style={{ width: 185 }}
             options={[
               { value: 'ALL', label: 'Tất cả trạng thái' },
@@ -592,7 +629,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
       >
         <div className="space-y-2 pt-1">
           <p className="text-slate-600 text-sm m-0">
-            Hành động này sẽ vô hiệu hóa mã QR xác thực của học viên{' '}
+            Hành động này sẽ thu hồi chứng chỉ của học viên{' '}
             <strong>{revokeDoc?.studentName}</strong>.
           </p>
           <Input.TextArea

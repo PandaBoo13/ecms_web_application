@@ -90,7 +90,7 @@ public class TuitionController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
         Pageable pageable = PageRequest.of(Math.max(page, 0), Math.max(1, Math.min(size, 100)),
-                Sort.by(Sort.Direction.DESC, "createdAt").and(Sort.by(Sort.Direction.DESC, "id")));
+                Sort.by(Sort.Direction.DESC, "latestActivityAt").and(Sort.by(Sort.Direction.DESC, "id")));
         return ResponseEntity.ok(new RequestResponse(
                 tuitionService.search(type, status, courseType, courseId, studentId, leadId, search,
                         refundable, pageable),

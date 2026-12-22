@@ -107,7 +107,7 @@ class EnrollmentSystemNotificationTest {
         when(accountRepository.findByRoleCode("ACADEMIC_ADMIN")).thenReturn(List.of(academicAdmin));
 
         new EnrollmentCreatedNotificationListener(
-                enrollmentRepository, courseRepository, studentRepository, accountRepository, notificationService)
+                enrollmentRepository, invoiceRepository, courseRepository, studentRepository, accountRepository, notificationService)
                 .notifyEnrolled(new EnrollmentCreatedEvent(ENROLLMENT_ID));
 
         List<NotificationRequest> sent = capturedAll(2);
@@ -250,7 +250,7 @@ class EnrollmentSystemNotificationTest {
     private RequestReviewedNotificationListener reviewListener() {
         return new RequestReviewedNotificationListener(
                 requestRepository, invoiceRepository, sessionRepository, courseRepository,
-                enrollmentRepository, studentRepository, notificationService);
+                notificationService);
     }
 
     private Account account(Long id) {

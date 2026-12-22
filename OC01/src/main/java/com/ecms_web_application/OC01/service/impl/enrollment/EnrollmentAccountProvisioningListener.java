@@ -17,6 +17,7 @@ import com.ecms_web_application.OC01.repository.InvoiceRepository;
 import com.ecms_web_application.OC01.repository.RoleRepository;
 import com.ecms_web_application.OC01.repository.StudentRepository;
 import com.ecms_web_application.OC01.service.EmailService;
+import com.ecms_web_application.OC01.service.impl.TemporaryCredentialStore;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
@@ -40,6 +41,7 @@ public class EnrollmentAccountProvisioningListener {
     private final RoleRepository roleRepository;
     private final PasswordEncoder passwordEncoder;
     private final EmailService emailService;
+    private final TemporaryCredentialStore temporaryCredentialStore;
 
     @Value("${app.frontend.login-url:http://localhost:5174/login}")
     private String loginUrl;
@@ -57,6 +59,12 @@ public class EnrollmentAccountProvisioningListener {
         try {
             Enrollment enrollment = enrollmentRepository.findById(event.enrollmentId()).orElse(null);
             if (enrollment == null) return;
+
+            boolean paidTuitionInvoice = enrollment.getInvoiceId() != null
+                    && invoiceRepository.findById(enrollment.getInvoiceId())
+                    .filter(invoice -> invoice.getType() == InvoiceType.TUITION_PAYMENT
+                            && invoice.getStatus() == InvoiceStatus.PAID)
+                    .isPresent();
 
             Course course = courseRepository.findById(enrollment.getCourseId()).orElse(null);
             String courseTitle = course != null ? course.getTitle() : "Khóa học #" + enrollment.getCourseId();
@@ -93,7 +101,13 @@ public class EnrollmentAccountProvisioningListener {
             if (account == null) {
                 // HỌC VIÊN CHƯA CÓ TÀI KHOẢN -> CẤP TÀI KHOẢN MỚI
                 Role studentRole = roleRepository.findByCode("STUDENT").orElse(null);
-                String rawPassword = "Password123@"; // Mật khẩu khởi tạo chuẩn
+                String rawPassword = paidTuitionInvoice
+                        ? temporaryCredentialStore.issue(studentEmail)
+                        : "Password123@";
+                if (rawPassword == null || rawPassword.isBlank()) {
+                    log.warn("[EnrollmentListener] Không tạo được mật khẩu cho học viên id={}", student.getId());
+                    return;
+                }
 
                 Account newAcc = new Account();
                 newAcc.setEmail(studentEmail);
@@ -113,18 +127,19 @@ public class EnrollmentAccountProvisioningListener {
                 student.setUserId(savedAcc.getId());
                 studentRepository.save(student);
 
-                // GỬI EMAIL CHỨA THÔNG TIN TÀI KHOẢN (Mã học viên, Email, Mật khẩu, Link)
-                emailService.sendStudentAccountCredentialsEmail(
-                        studentEmail,
-                        student.getFullName(),
-                        student.getStudentCode(),
-                        rawPassword,
-                        courseTitle,
-                        loginUrl
-                );
-                log.info("[EnrollmentListener] Đã cấp tài khoản & gửi email cho học viên mới: email={}, studentCode={}",
+                if (!paidTuitionInvoice) {
+                    emailService.sendStudentAccountCredentialsEmail(
+                            studentEmail,
+                            student.getFullName(),
+                            student.getStudentCode(),
+                            rawPassword,
+                            courseTitle,
+                            loginUrl
+                    );
+                }
+                log.info("[EnrollmentListener] Đã cấp tài khoản cho học viên mới: email={}, studentCode={}",
                         studentEmail, student.getStudentCode());
-            } else {
+            } else if (!paidTuitionInvoice) {
                 // HỌC VIÊN ĐÃ CÓ TÀI KHOẢN -> GỬI EMAIL THÔNG BÁO GHI DANH KHÓA HỌC MỚI
                 emailService.sendEnrollmentNotificationEmail(
                         studentEmail,

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Alert, Badge, Button, Drawer, Empty, Input, Modal, Popconfirm, Progress, Radio,
   Segmented, Select, Space, Table, Tag, Tooltip, Typography,
@@ -58,6 +58,9 @@ interface CourseAttendanceMatrixProps {
   courseId: number;
   courseStatus: CourseStatus;
   mode?: 'admin' | 'instructor';
+  initialSessionId?: number;
+  initialEnrollmentId?: number;
+  onInitialSessionOpened?: () => void;
 }
 
 interface ActiveCell {
@@ -73,13 +76,17 @@ interface ActiveCell {
 }
 
 /** Ma trận học viên × buổi học với 2 chế độ xem: Theo học viên (tiện theo dõi), Ma trận tổng thể & Điểm danh Face AI */
-export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 'admin' }: CourseAttendanceMatrixProps) {
+export default function CourseAttendanceMatrix({
+  courseId, courseStatus, mode = 'admin', initialSessionId, initialEnrollmentId, onInitialSessionOpened,
+}: CourseAttendanceMatrixProps) {
   const [matrix, setMatrix] = useState<AttendanceMatrixResponse | null>(null);
   const [loading, setLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [savingCell, setSavingCell] = useState(false);
   const [search, setSearch] = useState('');
   const [editorSession, setEditorSession] = useState<AttendanceMatrixSession | null>(null);
+  const [editorTargetEnrollmentId, setEditorTargetEnrollmentId] = useState<number | undefined>();
+  const openedInitialSessionRef = useRef<string | null>(null);
   const [activeCell, setActiveCell] = useState<ActiveCell | null>(null);
   const [leaveActionLoading, setLeaveActionLoading] = useState<number | null>(null);
   const [rejectLeaveId, setRejectLeaveId] = useState<number | null>(null);
@@ -97,6 +104,18 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
   // ── Phân cụm buổi học (10 buổi / nhóm) ──
   const CHUNK_SIZE = 10;
   const totalSessions = matrix?.sessions?.length ?? 0;
+
+  useEffect(() => {
+    if (!initialSessionId || !matrix?.sessions) return;
+    const targetKey = `${initialSessionId}:${initialEnrollmentId ?? ''}`;
+    if (openedInitialSessionRef.current === targetKey) return;
+    const targetSession = matrix.sessions.find((session) => session.sessionId === initialSessionId);
+    if (!targetSession) return;
+    openedInitialSessionRef.current = targetKey;
+    setEditorSession(targetSession);
+    setEditorTargetEnrollmentId(initialEnrollmentId);
+    onInitialSessionOpened?.();
+  }, [initialSessionId, initialEnrollmentId, matrix?.sessions, onInitialSessionOpened]);
   const [selectedChunkIndex, setSelectedChunkIndex] = useState<number>(0);
 
   const sessionChunks = useMemo(() => {
@@ -430,7 +449,11 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
                 type="link"
                 size="small"
                 className="!h-6 !px-1.5 !text-xs"
-                onClick={() => setEditorSession(session)}
+                onClick={() => {
+                  openedInitialSessionRef.current = null;
+                  setEditorTargetEnrollmentId(undefined);
+                  setEditorSession(session);
+                }}
               >
                 Chi tiết
               </Button>
@@ -763,8 +786,13 @@ export default function CourseAttendanceMatrix({ courseId, courseStatus, mode = 
         open={Boolean(editorSession)}
         courseId={courseId}
         session={editorSession}
+        targetEnrollmentId={editorTargetEnrollmentId}
         readOnly={readOnly}
-        onClose={() => setEditorSession(null)}
+        onClose={() => {
+          openedInitialSessionRef.current = null;
+          setEditorSession(null);
+          setEditorTargetEnrollmentId(undefined);
+        }}
         onSaved={() => void load()}
       />
 

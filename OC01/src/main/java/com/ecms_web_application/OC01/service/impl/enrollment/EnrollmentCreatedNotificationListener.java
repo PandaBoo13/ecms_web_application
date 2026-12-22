@@ -3,12 +3,16 @@ package com.ecms_web_application.OC01.service.impl.enrollment;
 import com.ecms_web_application.OC01.dto.request.NotificationRequest;
 import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.entity.Enrollment;
+import com.ecms_web_application.OC01.entity.Invoice;
 import com.ecms_web_application.OC01.entity.Student;
 import com.ecms_web_application.OC01.entity.course.Course;
+import com.ecms_web_application.OC01.entity.enums.InvoiceStatus;
+import com.ecms_web_application.OC01.entity.enums.InvoiceType;
 import com.ecms_web_application.OC01.event.EnrollmentCreatedEvent;
 import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.repository.CourseRepository;
 import com.ecms_web_application.OC01.repository.EnrollmentRepository;
+import com.ecms_web_application.OC01.repository.InvoiceRepository;
 import com.ecms_web_application.OC01.repository.StudentRepository;
 import com.ecms_web_application.OC01.service.NotificationService;
 import lombok.RequiredArgsConstructor;
@@ -28,6 +32,7 @@ import java.util.Map;
 @Slf4j
 public class EnrollmentCreatedNotificationListener {
     private final EnrollmentRepository enrollmentRepository;
+    private final InvoiceRepository invoiceRepository;
     private final CourseRepository courseRepository;
     private final StudentRepository studentRepository;
     private final AccountRepository accountRepository;
@@ -45,7 +50,12 @@ public class EnrollmentCreatedNotificationListener {
             Long studentAccountId = enrollment.getStudentId() == null ? null
                     : studentRepository.findById(enrollment.getStudentId())
                             .map(Student::getUserId).orElse(null);
-            if (studentAccountId != null) {
+            boolean paidTuition = enrollment.getInvoiceId() != null
+                    && invoiceRepository.findById(enrollment.getInvoiceId())
+                    .filter(invoice -> invoice.getType() == InvoiceType.TUITION_PAYMENT
+                            && invoice.getStatus() == InvoiceStatus.PAID)
+                    .isPresent();
+            if (studentAccountId != null && !paidTuition) {
                 send("Ghi danh khóa học thành công",
                         "Bạn đã được ghi danh thành công vào khóa học '" + courseTitle + "'.",
                         List.of(studentAccountId), "/student/courses", "HIGH",
@@ -60,7 +70,8 @@ public class EnrollmentCreatedNotificationListener {
                 send("Ghi danh khóa học thành công",
                         "Ghi danh #" + event.enrollmentId() + " vào khóa học '" + courseTitle
                                 + "' đã được tạo thành công.",
-                        distinctStaffIds, "/admin/enrollments?enrollmentId=" + event.enrollmentId(),
+                        distinctStaffIds, "/admin/courses/" + enrollment.getCourseId()
+                                + "?tab=enrollments&highlight=" + event.enrollmentId(),
                         "NORMAL", enrollment, event.enrollmentId());
             }
         } catch (Exception ex) {
@@ -87,7 +98,8 @@ public class EnrollmentCreatedNotificationListener {
                 .referenceId(enrollmentId)
                 .receiverAccountIds(receiverIds)
                 .priority(priority)
-                .extraData(Map.of("url", url, "enrollmentId", enrollmentId))
+                .extraData(Map.of("url", url, "enrollmentId", enrollmentId,
+                        "courseId", enrollment.getCourseId()))
                 .build());
     }
 }

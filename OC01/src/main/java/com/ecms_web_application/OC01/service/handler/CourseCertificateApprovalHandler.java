@@ -156,6 +156,7 @@ public class CourseCertificateApprovalHandler implements RequestHandler {
             extra.put("requestCode", request.getRequestCode());
             extra.put("courseId", request.getTargetEntityId());
             extra.put("count", count);
+            extra.put("targetUrl", "/admin/requests?tab=certificate_approval&requestId=" + request.getId());
 
             notificationService.sendNotification(NotificationRequest.builder()
                     .senderAccountId(requesterId)
@@ -182,6 +183,8 @@ public class CourseCertificateApprovalHandler implements RequestHandler {
             extra.put("requestId", request.getId());
             extra.put("requestCode", request.getRequestCode());
             extra.put("courseId", request.getTargetEntityId());
+            extra.put("targetUrl", "/instructor/courses/" + request.getTargetEntityId()
+                    + "/edit?tab=certificates&certificateRequestId=" + request.getId());
 
             notificationService.sendNotification(NotificationRequest.builder()
                     .senderAccountId(request.getResolvedBy())

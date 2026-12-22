@@ -9,6 +9,7 @@ import com.ecms_web_application.OC01.entity.enums.CourseType;
 import com.ecms_web_application.OC01.entity.enums.InvoiceStatus;
 import com.ecms_web_application.OC01.entity.enums.InvoiceType;
 import com.ecms_web_application.OC01.entity.enums.PaymentMethod;
+import com.ecms_web_application.OC01.repository.AccountRepository;
 import com.ecms_web_application.OC01.repository.CourseRepository;
 import com.ecms_web_application.OC01.repository.InvoiceRepository;
 import com.ecms_web_application.OC01.repository.LeadRepository;
@@ -20,11 +21,17 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.LocalDateTime;
 import java.time.format.DateTimeFormatter;
+import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 
 /**
  * Job định kỳ: chuyển hóa đơn học phí PENDING của khóa OFFLINE đã qua hạn thanh toán
@@ -44,6 +51,7 @@ public class InvoiceOverdueScheduler {
     private final CourseRepository courseRepository;
     private final StudentRepository studentRepository;
     private final LeadRepository leadRepository;
+    private final AccountRepository accountRepository;
     private final NotificationService notificationService;
     private final EmailService emailService;
     private final TuitionPaymentLinkService paymentLinkService;
@@ -51,13 +59,17 @@ public class InvoiceOverdueScheduler {
     @Scheduled(fixedDelay = 300_000)
     @Transactional
     public void markOfflineInvoicesOverdue() {
-        int updated = 0;
+        List<Invoice> overdueInvoices = new ArrayList<>();
         for (Invoice invoice : invoiceRepository.findDueInvoicesForUpdate(
                 InvoiceType.TUITION_PAYMENT, InvoiceStatus.PENDING, LocalDateTime.now(), CourseType.OFFLINE)) {
             invoice.setStatus(InvoiceStatus.OVERDUE);
-            updated++;
+            overdueInvoices.add(invoice);
         }
-        if (updated > 0) log.info("Marked {} offline tuition invoices OVERDUE", updated);
+        if (overdueInvoices.isEmpty()) return;
+
+        log.info("Marked {} offline tuition invoices OVERDUE", overdueInvoices.size());
+        List<Invoice> snapshot = List.copyOf(overdueInvoices);
+        runAfterCommit(() -> snapshot.forEach(this::notifyOverdueInvoiceSafely));
     }
 
     /**
@@ -136,6 +148,96 @@ public class InvoiceOverdueScheduler {
                         "url", "/student/tuition",
                         "invoiceCode", invoice.getInvoiceCode()))
                 .build());
+    }
+
+    private void notifyOverdueInvoiceSafely(Invoice invoice) {
+        try {
+            notifyOverdueInvoice(invoice);
+        } catch (Exception ex) {
+            log.warn("[InvoiceOverdue] Không gửi được thông báo quá hạn cho hóa đơn {}: {}",
+                    invoice.getInvoiceCode(), ex.getMessage());
+        }
+    }
+
+    private void notifyOverdueInvoice(Invoice invoice) {
+        Course course = courseRepository.findById(invoice.getCourseId()).orElse(null);
+        String courseTitle = course == null ? "Khóa học #" + invoice.getCourseId() : course.getTitle();
+        String dueText = invoice.getDueAt() == null ? "" : invoice.getDueAt().format(DUE_FORMAT);
+
+        List<Long> accountantIds = accountRepository.findByRoleCode("ACCOUNTANT").stream()
+                .map(account -> account.getId())
+                .filter(Objects::nonNull)
+                .distinct()
+                .toList();
+        notifyAccountantsOverdue(invoice, courseTitle, dueText, accountantIds);
+        notifyStudentOverdue(invoice, courseTitle, dueText, accountantIds);
+    }
+
+    private void notifyAccountantsOverdue(Invoice invoice, String courseTitle, String dueText, List<Long> accountantIds) {
+        if (accountantIds.isEmpty()) {
+            log.warn("[InvoiceOverdue] Không tìm thấy tài khoản ACCOUNTANT cho hóa đơn {}", invoice.getInvoiceCode());
+            return;
+        }
+
+        String content = "Hóa đơn " + invoice.getInvoiceCode() + " cho khóa học '" + courseTitle + "' đã quá hạn thanh toán"
+                + (dueText.isBlank() ? "" : " (hạn: " + dueText + ")")
+                + ". Vui lòng kiểm tra và xử lý.";
+
+        notificationService.sendNotification(NotificationRequest.builder()
+                .notificationType("INVOICE")
+                .title("Hóa đơn học phí đã quá hạn")
+                .content(content)
+                .referenceType("INVOICE")
+                .referenceId(invoice.getId())
+                .receiverAccountIds(accountantIds)
+                .priority("HIGH")
+                .extraData(Map.of(
+                        "url", "/admin/tuition",
+                        "invoiceCode", invoice.getInvoiceCode()))
+                .build());
+    }
+
+    private void notifyStudentOverdue(Invoice invoice, String courseTitle, String dueText, List<Long> accountantIds) {
+        Set<Long> receiverIds = new LinkedHashSet<>();
+        Long studentAccountId = resolveStudentAccountId(invoice);
+        if (studentAccountId != null) {
+            receiverIds.add(studentAccountId);
+        }
+        // Đơn online có thể lưu createdBy là account học viên nhưng chưa link studentId theo cùng path.
+        if (invoice.getCreatedBy() != null && !accountantIds.contains(invoice.getCreatedBy())) {
+            receiverIds.add(invoice.getCreatedBy());
+        }
+        if (receiverIds.isEmpty()) return;
+
+        String content = "Hóa đơn " + invoice.getInvoiceCode() + " cho khóa học '" + courseTitle + "' đã quá hạn thanh toán"
+                + (dueText.isBlank() ? "" : " (hạn: " + dueText + ")")
+                + ". Vui lòng liên hệ trung tâm để được hỗ trợ.";
+
+        notificationService.sendNotification(NotificationRequest.builder()
+                .notificationType("INVOICE")
+                .title("Hóa đơn học phí đã quá hạn")
+                .content(content)
+                .referenceType("INVOICE")
+                .referenceId(invoice.getId())
+                .receiverAccountIds(new ArrayList<>(receiverIds))
+                .priority("HIGH")
+                .extraData(Map.of(
+                        "url", "/student/tuition",
+                        "invoiceCode", invoice.getInvoiceCode()))
+                .build());
+    }
+
+    private void runAfterCommit(Runnable action) {
+        if (TransactionSynchronizationManager.isActualTransactionActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    action.run();
+                }
+            });
+            return;
+        }
+        action.run();
     }
 
     private void sendGuestEmail(Invoice invoice, String courseTitle) {
