@@ -35,6 +35,7 @@ import toast from 'react-hot-toast';
 
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
+import { useTranslation } from '@/hooks/useTranslation';
 import { roomApi } from '@/services/api/course/roomApi';
 import type { RoomResponse, RoomRequest } from '@/services/types/course/room';
 
@@ -413,6 +414,7 @@ const RoomDrawer = ({
 };
 
 const RoomListPage = () => {
+  const { t } = useTranslation();
   const [rooms, setRooms] = useState<RoomResponse[]>([]);
   const [loading, setLoading] = useState(false);
 
@@ -606,8 +608,8 @@ const RoomListPage = () => {
   return (
     <PageContainer>
       <PageHeader
-        title="Quản lý Phòng học"
-        subtitle="Danh sách phòng học, sức chứa và trạng thái vận hành của trung tâm"
+        title={t('page.room.title')}
+        subtitle={t('page.room.subtitle')}
         extra={
           <Space size={8}>
             <Button

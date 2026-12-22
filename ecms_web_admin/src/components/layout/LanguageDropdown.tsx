@@ -76,7 +76,7 @@ const LANGUAGES: LanguageOption[] = [
   },
   {
     key: 'vi',
-    label: 'Vietnamese',
+    label: 'Tiếng Việt',
     flag: <VnFlag size={20} />,
   },
 ];

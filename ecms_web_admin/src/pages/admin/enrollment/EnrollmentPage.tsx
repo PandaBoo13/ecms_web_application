@@ -19,6 +19,7 @@ import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
 import StatsCard from '@/components/common/StatsCard';
 import EnrollmentStatusTag from '@/components/enrollment/EnrollmentStatusTag';
+import { useTranslation } from '@/hooks/useTranslation';
 import { ENROLLMENT_STATUS_FILTER_OPTIONS } from '@/constants/enrollment';
 import type { EnrollmentStatusFilter } from '@/constants/enrollment';
 import { enrollmentApi } from '@/services/api/enrollment';
@@ -35,6 +36,7 @@ const TYPE_LABELS: Record<EnrollmentType, string> = {
 };
 
 export default function EnrollmentPage() {
+  const { t } = useTranslation();
   const [enrollmentRows, setEnrollmentRows] = useState<EnrollmentResponse[]>([]);
   const [loadingEnrollments, setLoadingEnrollments] = useState(false);
   const [enrollmentStatus, setEnrollmentStatus] = useState<EnrollmentStatusFilter | undefined>();
@@ -171,8 +173,8 @@ export default function EnrollmentPage() {
   return (
     <PageContainer>
       <PageHeader
-        title="Danh sách ghi danh"
-        subtitle="Theo dõi danh sách ghi danh toàn hệ thống theo trạng thái và khóa học."
+        title={t('page.enrollment.title')}
+        subtitle={t('page.enrollment.subtitle')}
       />
 
       <div className="mb-5 grid grid-cols-1 gap-4 sm:grid-cols-2 xl:grid-cols-6">

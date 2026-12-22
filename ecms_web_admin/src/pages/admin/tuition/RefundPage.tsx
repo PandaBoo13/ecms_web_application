@@ -29,6 +29,7 @@ import toast from 'react-hot-toast';
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
 import ThumbnailUpload from '@/components/common/ThumbnailUpload';
+import { useTranslation } from '@/hooks/useTranslation';
 import { tuitionApi } from '@/services/api/tuition';
 import type {
   InvoiceResponse,
@@ -63,6 +64,7 @@ const approvalStatusMeta: Record<string, { label: string; color: string }> = {
 };
 
 const RefundPage = () => {
+  const { t } = useTranslation();
   const [rows, setRows] = useState<InvoiceResponse[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchInput, setSearchInput] = useState('');
@@ -303,8 +305,8 @@ const RefundPage = () => {
   return (
     <PageContainer>
       <PageHeader
-        title="Quản lý hoàn tiền"
-        subtitle="Gửi yêu cầu duyệt hoàn tiền (chưa thực hiện thủ công), và ghi nhận chứng từ sau khi yêu cầu được phê duyệt."
+        title={t('page.refund.title')}
+        subtitle={t('page.refund.subtitle')}
       />
 
       <div className="mb-4 flex flex-wrap items-center justify-end gap-3">
