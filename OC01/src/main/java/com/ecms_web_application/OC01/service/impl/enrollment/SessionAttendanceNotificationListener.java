@@ -16,7 +16,11 @@ import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionPhase;
 import org.springframework.transaction.event.TransactionalEventListener;
-
+import com.ecms_web_application.OC01.entity.course.Course;
+import com.ecms_web_application.OC01.entity.enums.CourseType;
+import com.ecms_web_application.OC01.service.ProgressCalculationService;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 import java.time.format.DateTimeFormatter;
 import java.util.List;
 import java.util.Map;
@@ -32,7 +36,7 @@ public class SessionAttendanceNotificationListener {
     private final EnrollmentRepository enrollmentRepository;
     private final StudentRepository studentRepository;
     private final NotificationService notificationService;
-
+    private final ProgressCalculationService progressCalculationService;
     @Async("notificationExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void notifyStudents(SessionAttendanceSavedEvent event) {
@@ -85,4 +89,38 @@ public class SessionAttendanceNotificationListener {
         if (status == AttendanceStatus.EXCUSED) return "vắng có phép";
         return "chưa điểm danh";
     }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void recalculateOfflineProgress(SessionAttendanceSavedEvent event) {
+        if (event == null || event.sessionId() == null || event.statuses() == null || event.statuses().isEmpty()) {
+            return;
+        }
+
+        try {
+            Session session = sessionRepository.findById(event.sessionId()).orElse(null);
+            if (session == null || session.getCourse() == null) {
+                return;
+            }
+
+            Course course = session.getCourse();
+            if (course.getCourseType() != CourseType.OFFLINE) {
+                return;
+            }
+
+            Long courseId = course.getId();
+            for (Long enrollmentId : event.statuses().keySet()) {
+                try {
+                    progressCalculationService.recalculateForEnrollment(enrollmentId, courseId);
+                } catch (Exception ex) {
+                    log.warn("[AttendanceProgress] Tính lại tiến độ cho enrollmentId={}, courseId={} thất bại: {}",
+                            enrollmentId, courseId, ex.getMessage());
+                }
+            }
+        } catch (Exception ex) {
+            log.warn("[AttendanceProgress] Tính lại tiến độ buổi {} thất bại: {}",
+                    event.sessionId(), ex.getMessage());
+        }
+    }
+
 }

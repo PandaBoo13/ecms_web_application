@@ -18,13 +18,7 @@ export const ADMIN_MENU: MenuItem[] = [
     path: '/admin/finance-overview',
     roles: [ROLE.ACCOUNTANT],
   },
-  {
-  key: '/admin/test/face-recognize',
-  label: 'Test Nhận Diện AI',
-  icon: 'ScanOutlined',
-  path: '/admin/test/face-recognize',
-  roles: [ROLE.ADMIN],
-},
+
   {
     key: '/admin/dashboard',
     label: 'Tổng quan',
@@ -122,13 +116,7 @@ export const ADMIN_MENU: MenuItem[] = [
     ],
   },
   // 🆕 Mục test đăng ký khuôn mặt AI (Admin)
-  {
-    key: '/admin/test/face-enroll',
-    label: 'Test Face AI',
-    icon: 'ScanOutlined',
-    path: '/admin/test/face-enroll',
-    roles: [ROLE.ADMIN],
-  },
+
 ];
 
 export const INSTRUCTOR_MENU: MenuItem[] = [
@@ -163,12 +151,7 @@ export const INSTRUCTOR_MENU: MenuItem[] = [
     path: '/instructor/profile',
   },
   // 🆕 Mục test đăng ký khuôn mặt AI (Instructor)
-  {
-    key: '/instructor/test/face-enroll',
-    label: 'Test Face AI',
-    icon: 'ScanOutlined',
-    path: '/instructor/test/face-enroll',
-  },
+
 ];
 
 export const ROUTE_TITLE: Record<string, string> = {

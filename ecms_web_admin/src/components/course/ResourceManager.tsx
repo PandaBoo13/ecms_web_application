@@ -30,7 +30,6 @@ const MAX_FILE_SIZE_MB = 200;
 const MAX_FILE_SIZE_BYTES = MAX_FILE_SIZE_MB * 1024 * 1024;
 type PoolFilter = 'ALL' | 'UNASSIGNED' | 'ASSIGNED';
 
-// Cấu hình hiển thị cho từng trạng thái
 const STATUS_META: Record<string, { label: string; color: string; icon: React.ReactNode }> = {
   PUBLISHED: { label: 'Công khai', color: 'success', icon: <CheckOutlined className="text-[10px]" /> },
   DRAFT: { label: 'Bản nháp', color: 'default', icon: <EditOutlined className="text-[10px]" /> },
@@ -71,12 +70,21 @@ const getErrMsg = (err: unknown, fallback: string) =>
 
 interface Props {
   courseId: number;
+  courseStatus?: string;
   resources: CourseResourceResponse[];
   onRefresh: () => void;
   readOnly?: boolean;
 }
 
-const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: Props) => {
+const ResourceManager = ({
+  courseId,
+  courseStatus = 'DRAFT',
+  resources,
+  onRefresh,
+  readOnly = false,
+}: Props) => {
+  const isDraft = courseStatus === 'DRAFT';
+
   const [modalOpen, setModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [uploadingFiles, setUploadingFiles] = useState(false);
@@ -208,6 +216,11 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
 
   const handleOpenCreate = (preset?: Partial<ResourceCreateRequest>) => {
     if (readOnly) return;
+    const isStructure = preset?.resourceType === 'CHAPTER' || preset?.resourceType === 'LESSON';
+    if (isStructure && !isDraft) {
+      toast.error('Chỉ có thể thêm Chương hoặc Bài học khi khóa học ở trạng thái Bản nháp.');
+      return;
+    }
     setEditingRes(null);
     setCreatePreset(preset || null);
     setModalOpen(true);
@@ -215,6 +228,11 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
 
   const handleOpenEdit = (item: CourseResourceResponse) => {
     if (readOnly) return;
+    const isStructure = item.resourceType === 'CHAPTER' || item.resourceType === 'LESSON';
+    if (isStructure && !isDraft) {
+      toast.error('Chỉ có thể chỉnh sửa Chương hoặc Bài học khi khóa học ở trạng thái Bản nháp.');
+      return;
+    }
     setCreatePreset(null);
     setEditingRes(item);
     setModalOpen(true);
@@ -226,7 +244,6 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
     setCreatePreset(null);
   };
 
-  // Cập nhật trạng thái (Bỏ qua điều kiện readOnly)
   const handleUpdateStatus = async (item: CourseResourceResponse, newStatus: string) => {
     if (item.status === newStatus) return;
     try {
@@ -322,8 +339,8 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
     if (readOnly) return;
     try {
       await resourceApi.update(courseId, item.id, {
-        parentId: null,
-      } as Partial<ResourceCreateRequest> & { parentId?: number | null });
+        detachParent: true,
+      } as Partial<ResourceCreateRequest> & { detachParent?: boolean });
       toast.success(`Đã gỡ "${item.title}" khỏi bài học`);
       onRefresh();
     } catch (err) {
@@ -419,17 +436,20 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
           onSelectLesson={(lesson) => setSelectedLessonId(lesson.id)}
           onDropResourceToLesson={readOnly ? undefined : (resId, lessonId) => void handleAssignToLesson(resId, lessonId)}
           editable={!readOnly}
+          isDraft={isDraft}
           draggable={!readOnly}
-          canAddLesson={chapters.length > 0}
+          canAddLesson={isDraft && chapters.length > 0}
           onSaveTitle={readOnly ? undefined : handleSaveTitle}
           onReorder={readOnly ? undefined : handleReorder}
           onDelete={readOnly ? undefined : handleDelete}
           onEdit={readOnly ? undefined : handleOpenEdit}
-          onAddChapter={readOnly ? undefined : () => handleOpenCreate({ resourceType: 'CHAPTER' })}
+          onAddChapter={readOnly || !isDraft ? undefined : () => handleOpenCreate({ resourceType: 'CHAPTER' })}
           onAddHeaderLesson={
-            readOnly ? undefined : () => handleOpenCreate({ resourceType: 'LESSON', parentId: selectedLessonChapter?.id ?? chapters[0]?.id })
+            readOnly || !isDraft
+              ? undefined
+              : () => handleOpenCreate({ resourceType: 'LESSON', parentId: selectedLessonChapter?.id ?? chapters[0]?.id })
           }
-          onAddLesson={readOnly ? undefined : (chapter) => handleOpenCreate({ resourceType: 'LESSON', parentId: chapter.id })}
+          onAddLesson={readOnly || !isDraft ? undefined : (chapter) => handleOpenCreate({ resourceType: 'LESSON', parentId: chapter.id })}
           onUpdateStatus={handleUpdateStatus}
         />
       </div>
@@ -489,7 +509,6 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
             )
           }
         >
-          {/* Thanh lọc trạng thái gắn bài, tìm kiếm & định dạng */}
           {(scopedMaterials.length > 0 || (!selectedLesson && allCourseMaterials.length > 0)) && (
             <div className="mb-3 pb-2.5 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
               {!selectedLesson ? (
@@ -552,7 +571,7 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
               if (readOnly || !e.dataTransfer.types.includes('Files')) return;
               e.preventDefault();
               setIsDraggingOver(false);
-              if (!uploadingFiles && e.dataTransfer.files?.length) void handleDirectFilesUpload(e.target.files);
+              if (!uploadingFiles && e.dataTransfer.files?.length) void handleDirectFilesUpload(e.dataTransfer.files);
             }}
             className={`rounded-xl transition-all ${!readOnly && isDraggingOver ? 'ring-2 ring-blue-500 bg-blue-50/40 p-2' : ''}`}
           >
@@ -620,7 +639,6 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
                           : 'border-slate-200/90 hover:border-blue-300 hover:shadow-2xs'
                       } ${!readOnly ? 'cursor-grab active:cursor-grabbing' : ''}`}
                     >
-                      {/* Cụm thông tin trái */}
                       <div className="flex items-start gap-2.5 min-w-0 flex-1">
                         {!readOnly && (
                           <span className="mt-2 text-slate-300 group-hover:text-slate-500 flex items-center shrink-0">
@@ -652,7 +670,6 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
                               {meta.label}
                             </span>
 
-                            {/* DROPDOWN TRẠNG THÁI (Luôn hoạt động) */}
                             <Dropdown
                               trigger={['click']}
                               menu={{
@@ -688,7 +705,6 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
                                 </span>
                               ))}
 
-                            {/* CHỈ HIỂN THỊ VỚI QUIZ */}
                             {item.resourceType === 'QUIZ' && (
                               <>
                                 <label className={`inline-flex items-center gap-1 text-[11.5px] text-slate-500 select-none ${readOnly ? 'cursor-default' : 'cursor-pointer'}`}>
@@ -706,7 +722,6 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
                         </div>
                       </div>
 
-                      {/* Cụm thao tác phải */}
                       <div className="flex items-center gap-0.5 shrink-0">
                         {fileUrl && (
                           <Tooltip title="Xem">
@@ -777,7 +792,6 @@ const ResourceManager = ({ courseId, resources, onRefresh, readOnly = false }: P
         </Card>
       </div>
 
-      {/* Modal Thêm / Sửa tách riêng */}
       {!readOnly && (
         <ResourceFormModal
           open={modalOpen}

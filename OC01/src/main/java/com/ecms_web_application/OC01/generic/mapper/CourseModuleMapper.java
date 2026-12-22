@@ -12,7 +12,10 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
 
 @Component
 @RequiredArgsConstructor
@@ -255,6 +258,7 @@ public class CourseModuleMapper {
     public void copyToQuizResponse(CourseResource r, QuizResponse res) {
         res.setId(r.getId());
         res.setCourseId(r.getCourse().getId());
+        res.setParentId(r.getParent() != null ? r.getParent().getId() : null);
         res.setTitle(r.getTitle());
         res.setQuizType(r.getQuizCategory() != null ? r.getQuizCategory().name() : null);
         res.setPassingScore(r.getPassingScore() != null ? r.getPassingScore().intValue() : null);
@@ -263,10 +267,31 @@ public class CourseModuleMapper {
         res.setShuffleQuestions(r.getShuffleQuestions());
         res.setTotalQuestions(r.getTotalQuestions());
         res.setHashtagFilter(r.getHashtagFilter());
+        res.setQuestionIds(extractQuestionIds(r.getSettings()));
         res.setAvailableFrom(r.getAvailableFrom());
         res.setAvailableUntil(r.getAvailableUntil());
         res.setCreatedAt(r.getCreatedAt());
         res.setUpdatedAt(r.getUpdatedAt());
+    }
+
+    private List<Long> extractQuestionIds(Map<String, Object> settings) {
+        if (settings == null) return List.of();
+        Object raw = settings.get("questionIds");
+        if (!(raw instanceof List<?> list)) return List.of();
+
+        Set<Long> unique = new LinkedHashSet<>();
+        for (Object item : list) {
+            if (item instanceof Number num) {
+                unique.add(num.longValue());
+            } else if (item != null) {
+                try {
+                    unique.add(Long.parseLong(item.toString().trim()));
+                } catch (NumberFormatException ignored) {
+                    // Bỏ qua giá trị không hợp lệ trong JSONB
+                }
+            }
+        }
+        return new ArrayList<>(unique);
     }
 
     public QuizQuestionView toQuizQuestionView(Question q, boolean showAnswer) {

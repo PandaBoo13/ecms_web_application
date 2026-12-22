@@ -6,9 +6,9 @@ import {
   PlusOutlined, EditOutlined, DeleteOutlined, ReloadOutlined,
   CheckCircleOutlined, CheckSquareOutlined, QuestionCircleOutlined,
   FileTextOutlined, SearchOutlined, TagOutlined, BookOutlined,
-  AppstoreOutlined, UnorderedListOutlined,
+  AppstoreOutlined, UnorderedListOutlined, ClearOutlined,
 } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+import type { ColumnsType, TableRowSelection } from 'antd/es/table/interface';
 import toast from 'react-hot-toast';
 
 import StatusTag from '@/components/common/StatusTag';
@@ -26,6 +26,10 @@ interface Props {
   accountId?: number;
   courses?: CourseFilterOption[];
   readOnly?: boolean;
+  /** Bật chế độ chọn hàng loạt câu hỏi cố định cho Quiz */
+  selectionMode?: boolean;
+  selectedQuestionIds?: number[];
+  onSelectionChange?: (ids: number[]) => void;
 }
 
 type ViewMode = 'ALL' | 'BY_COURSE';
@@ -60,11 +64,23 @@ const QUESTION_TYPE_META: Record<
   },
 };
 
+const normalizeIds = (ids: Array<number | string>): number[] =>
+  Array.from(
+    new Set(
+      ids
+        .map((v) => Number(v))
+        .filter((n) => Number.isFinite(n) && n > 0),
+    ),
+  );
+
 const CourseQuestionList = ({
   courseId,
   accountId,
   courses = [],
   readOnly = false,
+  selectionMode = false,
+  selectedQuestionIds = [],
+  onSelectionChange,
 }: Props) => {
   const [viewMode, setViewMode] = useState<ViewMode>('BY_COURSE');
   const [selectedCourseId, setSelectedCourseId] = useState<number>(courseId);
@@ -180,6 +196,9 @@ const CourseQuestionList = ({
     try {
       await questionApi.delete(record.courseId || activeCourseId, record.id);
       toast.success('Đã xóa câu hỏi');
+      if (selectionMode && onSelectionChange) {
+        onSelectionChange(selectedQuestionIds.filter((id) => id !== record.id));
+      }
       void fetchData();
     } catch (err) {
       toast.error((err as { message?: string })?.message || 'Xóa thất bại');
@@ -187,16 +206,39 @@ const CourseQuestionList = ({
   };
 
   const openCreate = () => {
-    if (readOnly) return;
+    if (readOnly || selectionMode) return;
     setEditing(null);
     setModalOpen(true);
   };
 
   const openEdit = (q: QuestionResponse) => {
-    if (readOnly) return;
+    if (readOnly || selectionMode) return;
     setEditing(q);
     setModalOpen(true);
   };
+
+  const rowSelection: TableRowSelection<QuestionResponse> | undefined = useMemo(() => {
+    if (!selectionMode) return undefined;
+
+    const currentPageIds = data.map((item) => item.id);
+    const currentPageSet = new Set(currentPageIds);
+
+    return {
+      selectedRowKeys: selectedQuestionIds,
+      preserveSelectedRowKeys: true,
+      getCheckboxProps: (record) => ({
+        disabled: record.status !== 'ACTIVE' && !selectedQuestionIds.includes(record.id),
+      }),
+      onChange: (keys) => {
+        const normalizedKeys = normalizeIds(keys as Array<number | string>);
+        const keptOutsidePage = selectedQuestionIds.filter((id) => !currentPageSet.has(id));
+        const selectedOnPage = normalizedKeys.filter((id) => currentPageSet.has(id));
+        // Giữ nguyên thứ tự các câu đã chọn trước đó, thêm câu mới tick ở trang hiện tại
+        const ordered = normalizeIds([...keptOutsidePage, ...selectedOnPage]);
+        onSelectionChange?.(ordered);
+      },
+    };
+  }, [selectionMode, data, selectedQuestionIds, onSelectionChange]);
 
   const columns: ColumnsType<QuestionResponse> = [
     {
@@ -254,7 +296,7 @@ const CourseQuestionList = ({
 
               {optionCount > 0 && (
                 <span className="text-[11px] text-slate-400 tabular-nums">
-                  • {optionCount} lựa chọn
+                  - {optionCount} lựa chọn
                 </span>
               )}
             </div>
@@ -300,7 +342,7 @@ const CourseQuestionList = ({
       align: 'center',
       render: (s: string) => <StatusTag status={s} />,
     },
-    ...(!readOnly
+    ...(!readOnly && !selectionMode
       ? [
           {
             title: 'Thao tác',
@@ -346,14 +388,30 @@ const CourseQuestionList = ({
         title={
           <div className="flex items-center gap-2">
             <QuestionCircleOutlined className="text-blue-600" />
-            <span className="font-semibold text-slate-800 text-[15px]">Ngân hàng câu hỏi</span>
+            <span className="font-semibold text-slate-800 text-[15px]">
+              {selectionMode ? 'Chọn câu hỏi từ ngân hàng' : 'Ngân hàng câu hỏi'}
+            </span>
             <Tag color="blue" className="!m-0 !rounded-full !text-[11.5px] font-semibold tabular-nums">
               {total}
             </Tag>
+            {selectionMode && (
+              <Tag color="indigo" className="!m-0 !rounded-full !text-[11.5px] font-semibold tabular-nums">
+                Đã chọn: {selectedQuestionIds.length}
+              </Tag>
+            )}
           </div>
         }
         extra={
           <Space size={8} wrap>
+            {selectionMode && selectedQuestionIds.length > 0 && (
+              <Button
+                size="small"
+                icon={<ClearOutlined />}
+                onClick={() => onSelectionChange?.([])}
+              >
+                Bỏ chọn tất cả
+              </Button>
+            )}
             <Input
               allowClear
               value={keyword}
@@ -381,7 +439,7 @@ const CourseQuestionList = ({
             <Tooltip title="Làm mới danh sách">
               <Button icon={<ReloadOutlined />} onClick={() => void fetchData()} />
             </Tooltip>
-            {!readOnly && (
+            {!readOnly && !selectionMode && (
               <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
                 Tạo câu hỏi
               </Button>
@@ -454,7 +512,7 @@ const CourseQuestionList = ({
                 </span>
               }
             >
-              {!readOnly && !typeFilter && !keyword.trim() && (
+              {!readOnly && !selectionMode && !typeFilter && !keyword.trim() && (
                 <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
                   Tạo câu hỏi đầu tiên
                 </Button>
@@ -467,6 +525,7 @@ const CourseQuestionList = ({
             dataSource={data}
             loading={loading}
             rowKey="id"
+            rowSelection={rowSelection}
             size="middle"
             scroll={{ x: 'max-content' }}
             pagination={{
@@ -484,7 +543,7 @@ const CourseQuestionList = ({
         )}
       </Card>
 
-      {!readOnly && (
+      {!readOnly && !selectionMode && (
         <QuestionFormModal
           courseId={editing?.courseId ?? activeCourseId}
           open={modalOpen}

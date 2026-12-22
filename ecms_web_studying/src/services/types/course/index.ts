@@ -8,3 +8,4 @@ export * from './quiz';
 export * from './category';
 export * from './room';
 export * from './progress';
+export * from './quizAttempt';

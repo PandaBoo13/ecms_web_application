@@ -11,6 +11,7 @@ import com.ecms_web_application.OC01.entity.enums.EnrollmentStatus;
 import com.ecms_web_application.OC01.entity.enums.ProgressScope;
 import com.ecms_web_application.OC01.entity.enums.ProgressStatus;
 import com.ecms_web_application.OC01.entity.enums.ResourceStatus;
+import com.ecms_web_application.OC01.entity.enums.ResourceType;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.generic.mapper.CourseModuleMapper;
 import com.ecms_web_application.OC01.repository.CourseResourceRepository;
@@ -94,16 +95,22 @@ public class ProgressServiceImpl implements ProgressService {
         Enrollment enrollment = getActiveEnrollment(current.getId(), r.getCourse().getId());
 
         Progress p = progressRepository
-                .findByEnrollment_IdAndCourse_IdAndProgressTypeAndReferenceId(enrollment.getId(), r.getCourse().getId(), ProgressScope.RESOURCE, resourceId)
+                .findByEnrollment_IdAndCourse_IdAndProgressTypeAndReferenceId(
+                        enrollment.getId(), r.getCourse().getId(), ProgressScope.RESOURCE, resourceId)
                 .orElseGet(() -> {
                     Progress np = new Progress();
                     np.setEnrollment(enrollment);
+                    np.setAccountId(current.getId());
                     np.setCourse(r.getCourse());
                     np.setProgressType(ProgressScope.RESOURCE);
                     np.setReferenceId(resourceId);
                     np.setReferenceType(r.getResourceType().name());
                     return np;
                 });
+
+        if (p.getAccountId() == null) {
+            p.setAccountId(current.getId());
+        }
 
         BigDecimal newPct = percentage != null ? BigDecimal.valueOf(Math.min(100, Math.max(0, percentage))) : BigDecimal.ZERO;
         BigDecimal cur = p.getProgressPercentage() != null ? p.getProgressPercentage() : BigDecimal.ZERO;
@@ -118,15 +125,26 @@ public class ProgressServiceImpl implements ProgressService {
 
         BigDecimal effective = p.getProgressPercentage() != null ? p.getProgressPercentage() : BigDecimal.ZERO;
         if (effective.compareTo(BigDecimal.valueOf(100)) >= 0) {
-            p.setStatus(ProgressStatus.COMPLETED);
-            p.setCompletedAt(now);
-        } else if (effective.signum() > 0) {
+            if (p.getStatus() != ProgressStatus.PASSED) {
+                p.setStatus(ProgressStatus.COMPLETED);
+            }
+            if (p.getCompletedAt() == null) {
+                p.setCompletedAt(now);
+            }
+        } else if (effective.signum() > 0
+                && p.getStatus() != ProgressStatus.PASSED
+                && p.getStatus() != ProgressStatus.FAILED) {
             p.setStatus(ProgressStatus.IN_PROGRESS);
         }
 
         Progress saved = progressRepository.save(p);
-        if (saved.getStatus() == ProgressStatus.COMPLETED || saved.getStatus() == ProgressStatus.PASSED) {
-            progressCalculationService.recalculateForEnrollment(saved.getEnrollment().getId(), saved.getCourse().getId());
+        if (r.getResourceType() == ResourceType.VIDEO
+                && r.getStatus() == ResourceStatus.PUBLISHED
+                && (saved.getStatus() == ProgressStatus.COMPLETED || saved.getStatus() == ProgressStatus.PASSED)) {
+            progressCalculationService.recalculateForEnrollment(
+                    saved.getEnrollment().getId(),
+                    saved.getCourse().getId()
+            );
         }
         return mapper.toProgressResponse(saved, current.getId());
     }

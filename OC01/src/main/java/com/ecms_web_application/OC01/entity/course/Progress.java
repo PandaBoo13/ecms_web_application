@@ -15,20 +15,24 @@ import java.util.Map;
 @Setter @Getter
 @Entity
 @Table(name = "progress",
-    uniqueConstraints = @UniqueConstraint(
-        name = "uk_progress",
-        columnNames = {"enrollment_id", "course_id", "progress_type", "reference_id"}))
+        uniqueConstraints = @UniqueConstraint(
+                name = "uk_progress",
+                columnNames = {"enrollment_id", "course_id", "progress_type", "reference_id"}))
 public class Progress {
 
     @Id @GeneratedValue(strategy = GenerationType.IDENTITY)
     private Long id;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "enrollment_id", nullable = false) 
+    @JoinColumn(name = "enrollment_id", nullable = false)
     private Enrollment enrollment;
 
+    @Column(name = "account_id", nullable = false)
+    private Long accountId;
+
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
-    @JoinColumn(name = "course_id", nullable = false) private Course course;
+    @JoinColumn(name = "course_id", nullable = false)
+    private Course course;
 
     @Enumerated(EnumType.STRING)
     @Column(name = "progress_type", nullable = false, length = 50)
@@ -76,6 +80,8 @@ public class Progress {
         if (totalItems == null) totalItems = 0;
         if (completedItems == null) completedItems = 0;
         if (status == null) status = ProgressStatus.NOT_STARTED;
+        if (hasUncompletedNewContent == null) hasUncompletedNewContent = false;
     }
+
     @PreUpdate void onUpdate() { updatedAt = LocalDateTime.now(); }
 }

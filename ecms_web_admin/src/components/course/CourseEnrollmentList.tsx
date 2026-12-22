@@ -20,7 +20,7 @@ import toast from 'react-hot-toast';
 import { enrollmentApi } from '@/services/api/enrollment';
 import { courseApi } from '@/services/api/course/courseApi';
 import { issuedDocumentApi } from '../../services/api/certificate/issuedDocumentApi';
-import type { CourseDetailResponse, CourseResponse } from '@/services/types/course';
+import type { CourseDetailResponse, CourseResponse, ProgressType } from '@/services/types/course';
 import type {
   IssuedDocumentResponse,
   IssuedDocumentStatus,
@@ -63,6 +63,19 @@ const STATUS_PRIORITY: Record<IssuedDocumentStatus, number> = {
   REVOKED: 3,
 };
 
+export type EnrollmentCourseInfo = Omit<CourseDetailResponse, 'progressType'> & {
+  progressType?: ProgressType;
+};
+
+interface CourseEnrollmentListProps {
+  courseId: number;
+  courseType: CourseType;
+  courseStatus: CourseStatus;
+  maxCertificateScore?: number;
+  certificateTypeId?: number | null;
+  certificateTypeCode?: string | null;
+  course?: EnrollmentCourseInfo;
+}
 const priorityOf = (status: IssuedDocumentStatus | undefined | null) =>
   status ? STATUS_PRIORITY[status] ?? 99 : 99;
 
@@ -100,16 +113,6 @@ const certificateScoreOf = (doc?: IssuedDocumentResponse | null): number | null 
   }
   return null;
 };
-
-interface CourseEnrollmentListProps {
-  courseId: number;
-  courseType: CourseType;
-  courseStatus: CourseStatus;
-  maxCertificateScore?: number;
-  certificateTypeId?: number | null;
-  certificateTypeCode?: string | null;
-  course?: CourseDetailResponse;
-}
 
 /** Tab học viên trong khóa học; thao tác vòng đời được thực hiện trong ngữ cảnh khóa này. */
 export default function CourseEnrollmentList({

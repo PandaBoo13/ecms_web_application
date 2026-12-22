@@ -1,9 +1,10 @@
 // src/services/types/course/quiz.ts
-import type { QuestionType, QuizAttemptStatus, QuizCategory } from './enums';
+import type { QuestionType, QuizCategory } from './enums';
 
 export interface QuizResponse {
   id: number;
   courseId: number;
+  parentId?: number;
   title: string;
   quizType: QuizCategory;
   passingScore?: number;
@@ -12,6 +13,7 @@ export interface QuizResponse {
   shuffleQuestions?: boolean;
   totalQuestions?: number;
   hashtagFilter?: string;
+  questionIds?: number[];
   availableFrom?: string;
   availableUntil?: string;
   createdAt: string;
@@ -33,25 +35,6 @@ export interface QuizDetailResponse extends QuizResponse {
   questions: QuizQuestionView[];
 }
 
-export interface QuizAttemptResponse {
-  id: number;
-  accountId: number;
-  courseId: number;
-  resourceId: number;
-  attemptNumber: number;
-  questionIds?: number[];
-  score?: number;
-  maxScore?: number;
-  passingScore?: number;
-  isPassed?: boolean;
-  status: QuizAttemptStatus;
-  startedAt: string;
-  submittedAt?: string;
-  timeSpent?: number;
-  questions?: QuizQuestionView[];
-  answers?: Record<string, unknown>;
-}
-
 /**
  * Request tạo/cập nhật Quiz.
  *
@@ -68,12 +51,8 @@ export interface QuizCreateRequest {
   shuffleQuestions?: boolean;
   totalQuestions?: number;     // >= 1
   hashtagFilter?: string;
+  questionIds?: number[];
   availableFrom?: string;      // ISO datetime
   availableUntil?: string;     // ISO datetime
   parentId?: number;
-}
-
-export interface QuizSubmitRequest {
-  attemptId: number;
-  answers: string;
 }

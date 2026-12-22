@@ -150,15 +150,24 @@ public class QuestionServiceImpl implements QuestionService {
     }
 
     private void assertCourseEditable(Course course) {
-        if (course.getStatus() != CourseStatus.DRAFT) {
-            String hint = (course.getStatus() == CourseStatus.PENDING_REVIEW)
+        assertCourseEditable(course, false);
+    }
+
+    private void assertCourseEditable(Course course, boolean allowOngoing) {
+        CourseStatus status = course.getStatus();
+        boolean allowed = status == CourseStatus.DRAFT || (allowOngoing && status == CourseStatus.ONGOING);
+        if (!allowed) {
+            String hint = (status == CourseStatus.PENDING_REVIEW)
                     ? " Vui lòng thu hồi yêu cầu kiểm duyệt (POST /api/courses/" + course.getId() + "/withdraw-review) trước khi sửa."
                     : "";
-            throw new ErrorHandler(HttpStatus.CONFLICT, "Không thể thay đổi QUESTION khi khóa học ở trạng thái " + course.getStatus() + ". Chỉ DRAFT mới được sửa." + hint);
+            String allowedStatuses = allowOngoing ? "DRAFT hoặc ONGOING" : "DRAFT";
+            throw new ErrorHandler(
+                    HttpStatus.CONFLICT,
+                    "Không thể thay đổi QUESTION khi khóa học ở trạng thái " + status + ". Chỉ " + allowedStatuses + " mới được sửa." + hint
+            );
         }
     }
 
-    // Thêm vào QuestionServiceImpl.java
     @Transactional
     @Override
     public QuestionImportResult importFromExcel(Long courseId, MultipartFile file) {
@@ -172,10 +181,9 @@ public class QuestionServiceImpl implements QuestionService {
 
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Course không tồn tại"));
-        assertCourseEditable(course);
+        assertCourseEditable(course, true);
 
         // Cache sẵn các lesson hợp lệ của course để tránh N+1 query khi import 1000 dòng
-        // Trong QuestionServiceImpl.importFromExcel(...)
         Map<Long, CourseResource> validLessonMap = resourceRepository
                 .findByCourse_IdAndResourceTypeOrderByOrderIndexAsc(courseId, ResourceType.LESSON)
                 .stream()
@@ -377,7 +385,6 @@ public class QuestionServiceImpl implements QuestionService {
                 cell.setCellStyle(headerStyle);
             }
 
-            // Thêm 2 dòng ví dụ mẫu
             Object[][] sampleRows = {
                     {"SINGLE_CHOICE", "Thủ đô của Việt Nam là thành phố nào?", "Hà Nội", "Đà Nẵng", "TP.HCM", "Huế", "A", 1, "dia-ly", "", "Hà Nội là thủ đô của Việt Nam"},
                     {"MULTIPLE_CHOICE", "Những ngôn ngữ nào chạy trên JVM?", "Java", "Kotlin", "Python", "Scala", "A,B,D", 2, "lap-trinh", "", "Java, Kotlin và Scala biên dịch ra bytecode chạy trên JVM"},
@@ -406,6 +413,7 @@ public class QuestionServiceImpl implements QuestionService {
             throw new ErrorHandler(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo file mẫu Excel");
         }
     }
+
     @Override
     @Transactional(readOnly = true)
     public Page<QuestionResponse> searchByLecturer(

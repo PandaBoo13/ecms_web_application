@@ -91,4 +91,25 @@ public interface AttendanceRecordRepository extends IRepository<AttendanceRecord
     Optional<AttendanceRecord> findByEnrollmentIdAndSessionIdForUpdate(
             @Param("enrollmentId") Long enrollmentId,
             @Param("sessionId") Long sessionId);
+
+    @Query("""
+    SELECT COUNT(DISTINCT a.sessionId) FROM AttendanceRecord a, Session s
+    WHERE a.enrollmentId = :enrollmentId
+      AND a.status = com.ecms_web_application.OC01.entity.enums.AttendanceStatus.PRESENT
+      AND s.id = a.sessionId
+      AND s.course.id = :courseId
+""")
+    long countPresentSessionsByEnrollmentAndCourse(
+            @Param("enrollmentId") Long enrollmentId,
+            @Param("courseId") Long courseId);
+    @Query("""
+    SELECT COUNT(DISTINCT a.sessionId) FROM AttendanceRecord a, Session s
+    WHERE a.enrollmentId = :enrollmentId
+      AND a.status = com.ecms_web_application.OC01.entity.enums.AttendanceStatus.PRESENT
+      AND s.id = a.sessionId
+      AND s.course.id = :courseId
+""")
+    long countPresentSessions(
+            @Param("enrollmentId") Long enrollmentId,
+            @Param("courseId") Long courseId);
 }

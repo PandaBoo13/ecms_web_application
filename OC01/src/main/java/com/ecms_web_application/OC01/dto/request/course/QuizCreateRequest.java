@@ -5,6 +5,7 @@ import jakarta.validation.constraints.*;
 import lombok.Getter;
 import lombok.Setter;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Setter @Getter
 public class QuizCreateRequest {
@@ -16,6 +17,7 @@ public class QuizCreateRequest {
     private Boolean shuffleQuestions = false;
     @Min(1) private Integer totalQuestions = 10;
     @Size(max = 500) private String hashtagFilter;
+    private List<Long> questionIds;
     private LocalDateTime availableFrom;
     private LocalDateTime availableUntil;
     private Long parentId;
