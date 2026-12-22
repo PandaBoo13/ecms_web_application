@@ -38,7 +38,6 @@ public class InvoiceCreatedFromLeadNotificationListener {
     private final StudentRepository studentRepository;
     private final AccountRepository accountRepository;
     private final NotificationService notificationService;
-    private final TuitionPaymentLinkService paymentLinkService;
 
     @Async("notificationExecutor")
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
@@ -65,7 +64,11 @@ public class InvoiceCreatedFromLeadNotificationListener {
                         + amountText + ") đã thu tiền mặt thành công.";
 
         notifyAccountant(invoice, title, content);
-        notifyStudent(invoice, event, bankTransfer, title, content);
+        // Paid invoices get one final learner notification after enrollment succeeds.
+        // Keep the creation notification only for pending bank-transfer invoices.
+        if (invoice.getStatus() == InvoiceStatus.PENDING) {
+            notifyStudent(invoice, event, bankTransfer, title, content);
+        }
     }
 
     private void notifyAccountant(Invoice invoice, String title, String content) {
@@ -95,14 +98,7 @@ public class InvoiceCreatedFromLeadNotificationListener {
 
         Map<String, Object> extraData = new HashMap<>();
         extraData.put("invoiceCode", invoice.getInvoiceCode());
-        if (bankTransfer) {
-            try {
-                extraData.put("url", paymentLinkService.createPaymentRedirectUrl(invoice.getId()));
-            } catch (Exception ex) {
-                log.warn("[InvoiceCreatedNotification] Không tạo được link thanh toán cho hóa đơn {}: {}",
-                        invoice.getInvoiceCode(), ex.getMessage());
-            }
-        }
+        if (bankTransfer) extraData.put("url", "/student/tuition");
         send(invoice, List.of(studentAccountId), title, content, "NORMAL", extraData);
     }
 

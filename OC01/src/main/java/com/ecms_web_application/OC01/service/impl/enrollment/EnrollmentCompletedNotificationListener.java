@@ -59,7 +59,8 @@ public class EnrollmentCompletedNotificationListener {
                     .receiverAccountIds(List.of(studentAccountId))
                     .priority("HIGH")
                     .extraData(Map.of(
-                            "url", "/student/courses",
+                            "targetUrl", "/student/courses/" + enrollment.getCourseId() + "/learn?tab=info",
+                            "courseId", enrollment.getCourseId(),
                             "enrollmentId", enrollment.getId(),
                             "result", result))
                     .build());

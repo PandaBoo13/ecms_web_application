@@ -309,25 +309,49 @@ export default function LeadRegistrationForm({
   // Theo dõi giá trị danh mục đã chọn từ Form store thông qua AntD useWatch
   const selectedCategory = Form.useWatch('categoryId', form) ?? 'ALL';
 
-  // 1. Tải danh sách khóa học (PUBLISHED) và danh mục đào tạo (Categories)
+  // 1. Tải hết khóa học PUBLISHED và danh mục qua phân trang, không cắt ở 50 mục.
   useEffect(() => {
     let mounted = true;
     setLoadingCourses(true);
 
+    const loadAllPublishedCourses = async () => {
+      const pageSize = 100;
+      const result: CourseResponse[] = [];
+      let page = 0;
+      while (true) {
+        const response = await courseApi.search({ status: 'PUBLISHED', page, size: pageSize });
+        const content = response?.content ?? [];
+        result.push(...content);
+        if (response.last || content.length === 0) break;
+        page += 1;
+      }
+      return result;
+    };
+
+    const loadAllCategories = async () => {
+      const pageSize = 100;
+      const result: CategoryResponse[] = [];
+      let page = 0;
+      while (true) {
+        const response = await categoryApi.list({ page, size: pageSize });
+        const content = response?.content ?? [];
+        result.push(...content);
+        if (response.last || content.length === 0) break;
+        page += 1;
+      }
+      return result;
+    };
+
     Promise.allSettled([
-      courseApi.search({ status: 'PUBLISHED', page: 0, size: 50 }),
-      categoryApi.list({ size: 100 }),
+      loadAllPublishedCourses(),
+      loadAllCategories(),
     ])
       .then(([coursesRes, categoriesRes]) => {
         if (!mounted) return;
 
         let loadedCourses: CourseResponse[] = [];
-        if (
-          coursesRes.status === 'fulfilled' &&
-          coursesRes.value?.content &&
-          coursesRes.value.content.length > 0
-        ) {
-          loadedCourses = coursesRes.value.content;
+        if (coursesRes.status === 'fulfilled') {
+          loadedCourses = coursesRes.value;
         } else {
           // Dùng fallback courses nếu BE chưa có data hoặc đang offline
           loadedCourses = FALLBACK_COURSES;
@@ -338,11 +362,9 @@ export default function LeadRegistrationForm({
         const catMap = new Map<number | string, string>();
 
         if (
-          categoriesRes.status === 'fulfilled' &&
-          categoriesRes.value?.content &&
-          categoriesRes.value.content.length > 0
+          categoriesRes.status === 'fulfilled'
         ) {
-          categoriesRes.value.content.forEach((cat: CategoryResponse) => {
+          categoriesRes.value.forEach((cat: CategoryResponse) => {
             if (cat.id && cat.name) {
               catMap.set(cat.id, cat.name);
             }
@@ -383,20 +405,41 @@ export default function LeadRegistrationForm({
     };
   }, []);
 
-  // 2. Tự động đồng bộ khi có initialCourseId truyền vào từ trang chi tiết
+  // 2. Đồng bộ khóa được chọn sẵn, kể cả khi khóa không nằm trong 50 kết quả đầu.
   useEffect(() => {
-    if (initialCourseId && courses.length > 0) {
-      const targetCourse = courses.find((c) => c.id === initialCourseId);
-      if (targetCourse) {
+    if (!initialCourseId) return;
+    let mounted = true;
+    courseApi.getById(initialCourseId)
+      .then((targetCourse) => {
+        if (!mounted) return;
+        if (targetCourse.status !== 'PUBLISHED') {
+          form.setFieldsValue({ categoryId: 'ALL', courseId: undefined });
+          return;
+        }
+
+        setCourses((current) => current.some((course) => course.id === targetCourse.id)
+          ? current
+          : [targetCourse, ...current]);
+        if (targetCourse.categoryId && targetCourse.categoryName) {
+          setCategories((current) => current.some((category) => String(category.id) === String(targetCourse.categoryId))
+            ? current
+            : [...current, { id: targetCourse.categoryId!, name: targetCourse.categoryName! }]);
+        }
         form.setFieldsValue({
           categoryId: targetCourse.categoryId || 'ALL',
-          courseId: initialCourseId,
+          courseId: targetCourse.id,
         });
-      }
-    }
-  }, [initialCourseId, courses, form]);
+      })
+      .catch(() => {
+        if (mounted) form.setFieldsValue({ categoryId: 'ALL', courseId: undefined });
+      });
 
-  // 3. Hàm kiểm tra một khóa học có khớp với danh mục được chọn hay không (đa tầng & thông minh)
+    return () => {
+      mounted = false;
+    };
+  }, [initialCourseId, form]);
+
+  // 3. So khớp khóa học với đúng danh mục đã chọn.
   const isCourseMatchCategory = (course: CourseResponse, catIdOrAll: number | string | 'ALL'): boolean => {
     if (!catIdOrAll || catIdOrAll === 'ALL') {
       return true;
@@ -406,37 +449,15 @@ export default function LeadRegistrationForm({
     const targetCat = categories.find((c) => String(c.id) === selectedCatStr);
     const targetName = (targetCat ? targetCat.name : '').toLowerCase().trim();
 
-    // 1. So khớp ID trực tiếp
+    if (!targetCat) return false;
+
+    // Ưu tiên ID để không lẫn khóa thuộc danh mục khác chỉ vì trùng từ khóa.
     if (course.categoryId !== undefined && course.categoryId !== null) {
-      if (String(course.categoryId) === selectedCatStr) return true;
+      return String(course.categoryId) === selectedCatStr;
     }
 
-    // 2. So khớp theo tên danh mục
-    if (course.categoryName && targetName) {
-      const cCatName = course.categoryName.toLowerCase().trim();
-      if (cCatName === targetName || cCatName.includes(targetName) || targetName.includes(cCatName)) {
-        return true;
-      }
-    }
-
-    // 3. So khớp từ khóa thông minh theo tên / mô tả khóa học
-    const searchText = `${course.title || ''} ${course.shortDescription || ''}`.toLowerCase();
-    if (targetName.includes('ielts') && searchText.includes('ielts')) return true;
-    if (targetName.includes('toeic') && searchText.includes('toeic')) return true;
-    if (
-      (targetName.includes('giao tiếp') || targetName.includes('communication')) &&
-      (searchText.includes('giao tiếp') || searchText.includes('communication'))
-    ) return true;
-    if (
-      (targetName.includes('trẻ em') || targetName.includes('thiếu nhi') || targetName.includes('kid')) &&
-      (searchText.includes('trẻ em') || searchText.includes('thiếu nhi') || searchText.includes('kid'))
-    ) return true;
-    if (
-      (targetName.includes('doanh nghiệp') || targetName.includes('business')) &&
-      (searchText.includes('doanh nghiệp') || searchText.includes('business'))
-    ) return true;
-
-    return false;
+    return Boolean(course.categoryName && targetName
+      && course.categoryName.toLowerCase().trim() === targetName);
   };
 
   // 4. Lọc danh sách khóa học theo danh mục đã chọn
@@ -464,8 +485,8 @@ export default function LeadRegistrationForm({
 
   // Format nhãn loại hình học
   const formatCourseTypeTag = (type?: string) => {
-    if (type === 'COURSE_ONLINE') return t('lead.form.courseTypeOnline', ' [Trực tuyến]');
-    if (type === 'COURSE_OFFLINE') return t('lead.form.courseTypeOffline', ' [Tại trung tâm]');
+    if (type === 'ONLINE') return t('lead.form.courseTypeOnline', ' [Trực tuyến]');
+    if (type === 'OFFLINE') return t('lead.form.courseTypeOffline', ' [Tại trung tâm]');
     return '';
   };
 
@@ -583,7 +604,7 @@ export default function LeadRegistrationForm({
         initialValues={{
           isPlacementTest: false,
           categoryId: 'ALL',
-          courseId: initialCourseId,
+          courseId: undefined,
         }}
       >
         {!compact && (
@@ -795,26 +816,44 @@ export default function LeadRegistrationForm({
             loading={loadingCourses}
             showSearch
             optionFilterProp="children"
+            optionLabelProp="title"
+            popupMatchSelectWidth={420}
           >
             {selectedCategory === 'ALL'
               ? groupedCourses.map(([groupName, groupList]) => (
                   <OptGroup key={groupName} label={groupName}>
                     {groupList.map((c) => (
-                      <Option key={c.id} value={c.id}>
-                        {c.title}
-                        <span style={{ color: '#64748b', fontSize: 12 }}>
-                          {formatCourseTypeTag(c.courseType)}
-                        </span>
+                      <Option
+                        key={c.id}
+                        value={c.id}
+                        title={`${c.code} · ${c.title}${formatCourseTypeTag(c.courseType)}`}
+                      >
+                        <div style={{ padding: '3px 0', lineHeight: 1.45 }}>
+                          <div style={{ color: '#1e3a8a', fontWeight: 700, fontFamily: 'monospace' }}>
+                            Mã khóa: {c.code}
+                          </div>
+                          <div style={{ color: '#334155', fontWeight: 500 }}>
+                            {c.title}{formatCourseTypeTag(c.courseType)}
+                          </div>
+                        </div>
                       </Option>
                     ))}
                   </OptGroup>
                 ))
               : filteredCourses.map((c) => (
-                  <Option key={c.id} value={c.id}>
-                    {c.title}
-                    <span style={{ color: '#64748b', fontSize: 12 }}>
-                      {formatCourseTypeTag(c.courseType)}
-                    </span>
+                  <Option
+                    key={c.id}
+                    value={c.id}
+                    title={`${c.code} · ${c.title}${formatCourseTypeTag(c.courseType)}`}
+                  >
+                    <div style={{ padding: '3px 0', lineHeight: 1.45 }}>
+                      <div style={{ color: '#1e3a8a', fontWeight: 700, fontFamily: 'monospace' }}>
+                        Mã khóa: {c.code}
+                      </div>
+                      <div style={{ color: '#334155', fontWeight: 500 }}>
+                        {c.title}{formatCourseTypeTag(c.courseType)}
+                      </div>
+                    </div>
                   </Option>
                 ))}
           </Select>

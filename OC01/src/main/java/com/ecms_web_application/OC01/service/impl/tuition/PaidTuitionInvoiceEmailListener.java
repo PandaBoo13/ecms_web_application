@@ -28,7 +28,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
 @Component
 @RequiredArgsConstructor
 @Slf4j
-@Order(3)
+@Order(4)
 public class PaidTuitionInvoiceEmailListener {
     private final InvoiceRepository invoiceRepository;
     private final EnrollmentRepository enrollmentRepository;
@@ -40,7 +40,7 @@ public class PaidTuitionInvoiceEmailListener {
     private final PaidInvoiceEmailDispatcher emailDispatcher;
     private final TemporaryCredentialStore temporaryCredentialStore;
 
-    @org.springframework.core.annotation.Order(3)
+    @org.springframework.core.annotation.Order(4)
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void sendPaidInvoiceEmail(InvoicePaidEvent event) {
         Invoice invoice = invoiceRepository.findById(event.invoiceId()).orElse(null);
@@ -62,13 +62,13 @@ public class PaidTuitionInvoiceEmailListener {
             }
             invoice = invoiceRepository.findById(invoice.getId()).orElse(invoice);
             enrollment = enrollmentRepository.findByInvoiceId(invoice.getId()).orElse(null);
-            if (enrollment == null) {
-                // A captured payment is not an enrollment confirmation. The reconciliation job
-                // will retry and republish InvoicePaidEvent after the enrollment commits.
-                log.warn("Tạm hoãn email xác nhận hóa đơn {} vì chưa tạo được ghi danh ONLINE",
-                        invoice.getInvoiceCode());
-                return;
-            }
+        }
+        if (enrollment == null) {
+            // A captured payment alone is not a payment-and-enrollment confirmation.
+            // The reconciliation job will retry and republish InvoicePaidEvent after enrollment commits.
+            log.warn("Tạm hoãn email xác nhận hóa đơn {} vì chưa tạo được ghi danh",
+                    invoice.getInvoiceCode());
+            return;
         }
 
         Recipient recipient = resolveRecipient(invoice);

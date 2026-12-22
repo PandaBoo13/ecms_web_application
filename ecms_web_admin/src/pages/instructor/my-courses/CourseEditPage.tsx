@@ -1,6 +1,6 @@
 // src/pages/instructor/CourseEditPage.tsx
 import { useEffect, useState, useCallback, useMemo } from 'react';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import {
   Tabs,
   Card,
@@ -75,9 +75,17 @@ const extractErrorMessage = (err: unknown, fallback: string): string => {
   return e?.response?.data?.message || e?.message || fallback;
 };
 
+const COURSE_TAB_KEYS = ['info', 'resources', 'questions', 'quizzes', 'enrollments', 'certificates', 'progress', 'sessions', 'attendance'];
+
 const CourseEditPage = () => {
   const { id } = useParams<{ id: string }>();
+  const [searchParams, setSearchParams] = useSearchParams();
   const courseId = Number(id);
+  const requestedTab = searchParams.get('tab');
+  const requestedSessionId = Number(searchParams.get('sessionId'));
+  const requestedEnrollmentId = Number(searchParams.get('enrollmentId'));
+  const initialTab = requestedTab && COURSE_TAB_KEYS.includes(requestedTab) ? requestedTab : 'info';
+  const [activeTab, setActiveTab] = useState(initialTab);
 
   const [course, setCourse] = useState<CourseDetailResponse | null>(null);
   const [isInitialLoading, setIsInitialLoading] = useState(true);
@@ -86,6 +94,24 @@ const CourseEditPage = () => {
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [isWithdrawingReview, setIsWithdrawingReview] = useState(false);
   const [isCopyModalOpen, setIsCopyModalOpen] = useState(false);
+
+  useEffect(() => {
+    setActiveTab(requestedTab && COURSE_TAB_KEYS.includes(requestedTab) ? requestedTab : 'info');
+  }, [courseId, requestedTab]);
+
+  const handleTabChange = (key: string) => {
+    setActiveTab(key);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.set('tab', key);
+    setSearchParams(nextParams, { replace: true });
+  };
+
+  const handleInitialAttendanceSessionOpened = () => {
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('sessionId');
+    nextParams.delete('enrollmentId');
+    setSearchParams(nextParams, { replace: true });
+  };
 
   const fetchCourse = useCallback(
     async (isSilent = false) => {
@@ -463,6 +489,13 @@ const CourseEditPage = () => {
           courseId={courseId}
           courseStatus={course.status}
           mode="instructor"
+          initialSessionId={Number.isFinite(requestedSessionId) && requestedSessionId > 0
+            ? requestedSessionId
+            : undefined}
+          initialEnrollmentId={Number.isFinite(requestedEnrollmentId) && requestedEnrollmentId > 0
+            ? requestedEnrollmentId
+            : undefined}
+          onInitialSessionOpened={handleInitialAttendanceSessionOpened}
         />
       ),
     });
@@ -550,7 +583,8 @@ const CourseEditPage = () => {
         className="!rounded-xl border-slate-200/90 shadow-none"
       >
         <Tabs
-          defaultActiveKey="info"
+          activeKey={activeTab}
+          onChange={handleTabChange}
           items={tabItems}
           className="[&_.ant-tabs-nav]:!mb-5 [&_.ant-tabs-nav-list]:!flex-nowrap"
         />

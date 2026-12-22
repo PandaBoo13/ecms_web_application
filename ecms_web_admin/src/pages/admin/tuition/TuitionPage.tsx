@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import {
   Alert, Button, Card, DatePicker, Descriptions, Form, Image, Input, Modal, Popconfirm, Select, Space, Table,
   Tag, Tooltip, Typography,
@@ -38,6 +39,9 @@ const moneyText = (value?: number | null) => value == null ? 'Chưa cập nhật
 
 export default function TuitionPage() {
   const { user } = useAuth();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedInvoiceId = Number(searchParams.get('invoiceId'));
+  const invoiceNotificationRefreshToken = searchParams.get('_t');
   const { t } = useTranslation();
   const canCancelInvoice = user?.roleCode === 'ADMIN' || user?.roleCode === 'ACCOUNTANT';
   const canReconcileEnrollment = canCancelInvoice;
@@ -50,6 +54,7 @@ export default function TuitionPage() {
   const [searchInput, setSearchInput] = useState('');
   const [search, setSearch] = useState('');
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
+  const [invoiceNotificationRefreshKey, setInvoiceNotificationRefreshKey] = useState(0);
   const [invoiceAction, setInvoiceAction] = useState<InvoiceAction>(null);
   const [selectedInvoice, setSelectedInvoice] = useState<InvoiceResponse | null>(null);
   const [detailInvoice, setDetailInvoice] = useState<InvoiceResponse | null>(null);
@@ -117,9 +122,56 @@ export default function TuitionPage() {
     }
   }, [canReconcileEnrollment, unmatchedCourseType, unmatchedSearch]);
 
-  useEffect(() => { void loadInvoices(pagination.current, pagination.pageSize); }, [loadInvoices, pagination.current, pagination.pageSize]);
+  useEffect(() => {
+    void loadInvoices(pagination.current, pagination.pageSize);
+  }, [loadInvoices, pagination.current, pagination.pageSize, invoiceNotificationRefreshKey]);
 
   useEffect(() => { void loadStats(); }, [loadStats]);
+
+  useEffect(() => {
+    if (!Number.isFinite(requestedInvoiceId) || requestedInvoiceId <= 0) return;
+    let active = true;
+    const clearInvoiceTarget = () => {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('invoiceId');
+      nextParams.delete('_t');
+      setSearchParams(nextParams, { replace: true });
+    };
+    setDetailLoading(true);
+    void tuitionApi.getInvoice(requestedInvoiceId)
+      .then((invoice) => {
+        if (!active) return;
+        setDetailInvoice(invoice);
+        setInvoiceStatus(invoice.status);
+        setCourseType(invoice.courseType ?? undefined);
+        setSearchInput('');
+        setSearch('');
+        setPagination((current) => ({ ...current, current: 1 }));
+        setInvoiceNotificationRefreshKey((current) => current + 1);
+        void loadStats();
+        clearInvoiceTarget();
+      })
+      .catch(() => {
+        if (active) {
+          toast.error('Không tải được hóa đơn từ thông báo');
+          clearInvoiceTarget();
+        }
+      })
+      .finally(() => {
+        if (active) setDetailLoading(false);
+      });
+
+    return () => { active = false; };
+  }, [invoiceNotificationRefreshToken, loadStats, requestedInvoiceId, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!invoiceNotificationRefreshToken || (Number.isFinite(requestedInvoiceId) && requestedInvoiceId > 0)) return;
+    setInvoiceNotificationRefreshKey((current) => current + 1);
+    void loadStats();
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('_t');
+    setSearchParams(nextParams, { replace: true });
+  }, [invoiceNotificationRefreshToken, loadStats, requestedInvoiceId, searchParams, setSearchParams]);
 
   useEffect(() => {
     void loadUnmatchedPaidInvoices(unmatchedPagination.current, unmatchedPagination.pageSize);

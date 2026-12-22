@@ -109,7 +109,10 @@ public class EnrollmentStatusChangedNotificationListener {
                 ? " Lý do: " + event.reason() + "." : "";
         String content = "Ghi danh của " + studentName + " đã chấm dứt khỏi khóa học '" + courseTitle + "'."
                 + reason;
-        if (studentAccountId != null) {
+        // Với chuyển khóa, InvoicePaidEvent gửi một thông báo gộp xác nhận thanh toán
+        // và ghi danh mới cho học viên; tránh gửi thêm chuông chấm dứt ghi danh nguồn.
+        boolean transfer = event.reason() != null && event.reason().startsWith("Chuyển khóa sang ");
+        if (studentAccountId != null && !transfer) {
             send(enrollment, "Ghi danh đã chấm dứt", content,
                     List.of(studentAccountId), STUDENT_COURSES_URL, "HIGH", event);
         }

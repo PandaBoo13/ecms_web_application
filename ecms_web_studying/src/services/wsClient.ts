@@ -19,7 +19,6 @@ let connected = false;
 let nextSubId = 1;
 
 const statusListeners = new Set<StatusListener>();
-/** Giữ toàn bộ subscription đang active để resubscribe sau reconnect */
 const subs = new Map<number, SubEntry>();
 
 const notifyStatus = (next: boolean) => {
@@ -90,7 +89,6 @@ export const connectWs = () => {
       activating = false;
       console.log('[WS] Connected');
       notifyStatus(true);
-      // Re-attach TẤT CẢ subscription đang được giữ
       subs.forEach(attach);
     },
 
@@ -149,7 +147,6 @@ export const subscribeWs = (
   };
   subs.set(entry.id, entry);
   attach(entry);
-
   return () => {
     const found = subs.get(entry.id);
     if (found) {

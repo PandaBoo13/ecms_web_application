@@ -6,6 +6,7 @@ import com.ecms_web_application.OC01.entity.enums.PaymentMethod;
 import jakarta.persistence.*;
 import lombok.Getter;
 import lombok.Setter;
+import org.hibernate.annotations.Formula;
 import org.hibernate.annotations.JdbcTypeCode;
 import org.hibernate.type.SqlTypes;
 
@@ -79,6 +80,10 @@ public class Invoice {
 
     @Column(name = "paid_at")
     private LocalDateTime paidAt;
+
+    /** Sort hóa đơn theo hoạt động gần nhất: thời điểm thanh toán, hoặc ngày tạo nếu chưa trả. */
+    @Formula("COALESCE(paid_at, created_at)")
+    private LocalDateTime latestActivityAt;
 
     @Column(name = "confirmed_by")
     private Long confirmedBy;

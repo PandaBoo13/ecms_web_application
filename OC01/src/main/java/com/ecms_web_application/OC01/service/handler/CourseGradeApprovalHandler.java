@@ -173,7 +173,7 @@ public class CourseGradeApprovalHandler implements RequestHandler {
                         .findFirst()
                         .orElse(null));
         if (chosen == null || chosen.getScores() == null) return null;
-        for (String key : List.of("certificateScore", "TOTAL", "total", "overall", "OVERALL", "final", "finalScore")) {
+        for (String key : List.of("certificateScore", "TOTAL", "total", "overall", "OVERALL")) {
             BigDecimal val = toDecimal(chosen.getScores().get(key));
             if (val != null) return val;
         }
@@ -190,7 +190,7 @@ public class CourseGradeApprovalHandler implements RequestHandler {
                 return null;
             }
             Long enrollmentId = toLong(row.get("enrollmentId"));
-            BigDecimal score = toDecimal(row.get("certificateScore") != null ? row.get("certificateScore") : row.get("finalScore"));
+            BigDecimal score = toDecimal(row.get("certificateScore"));
             if (enrollmentId == null || score == null) {
                 return null;
             }

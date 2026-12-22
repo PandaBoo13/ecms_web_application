@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import { Alert, Button, Space, Table, Tag, Tooltip, Typography } from 'antd';
 import { FilePdfOutlined, CreditCardOutlined, CheckCircleOutlined } from '@ant-design/icons';
@@ -22,12 +22,16 @@ const paymentMethodLabels = { CASH: 'Tiền mặt', BANK_TRANSFER: 'Chuyển kho
 const { Text } = Typography;
 
 export default function TuitionPage() {
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
   const navigate = useNavigate();
+  const requestedInvoiceId = Number(searchParams.get('invoiceId'));
+  const notificationRefreshToken = searchParams.get('_t');
   const [invoices, setInvoices] = useState<InvoiceResponse[]>([]);
   const [loading, setLoading] = useState(true);
   const [payingInvoiceId, setPayingInvoiceId] = useState<number | null>(null);
   const [pagination, setPagination] = useState({ current: 1, pageSize: 10, total: 0 });
+  const [notificationRefreshKey, setNotificationRefreshKey] = useState(0);
+  const skipNextInvoiceReloadRef = useRef(false);
 
   const loadInvoices = useCallback(async (page = pagination.current, pageSize = pagination.pageSize) => {
     setLoading(true);
@@ -40,12 +44,62 @@ export default function TuitionPage() {
     finally { setLoading(false); }
   }, [pagination.current, pagination.pageSize]);
 
-  useEffect(() => { void loadInvoices(); }, [loadInvoices]);
+  useEffect(() => {
+    if (Number.isFinite(requestedInvoiceId) && requestedInvoiceId > 0) return;
+    if (skipNextInvoiceReloadRef.current) {
+      skipNextInvoiceReloadRef.current = false;
+      return;
+    }
+    void loadInvoices();
+  }, [loadInvoices, notificationRefreshKey, requestedInvoiceId]);
+
+  useEffect(() => {
+    if (!Number.isFinite(requestedInvoiceId) || requestedInvoiceId <= 0) return;
+    let active = true;
+    const clearInvoiceTarget = () => {
+      const nextParams = new URLSearchParams(searchParams);
+      nextParams.delete('invoiceId');
+      nextParams.delete('_t');
+      setSearchParams(nextParams, { replace: true });
+    };
+    setLoading(true);
+    void Promise.all([
+      tuitionApi.getInvoice(requestedInvoiceId),
+      tuitionApi.myInvoices({ page: 0, size: pagination.pageSize }),
+    ]).then(([invoice, result]) => {
+      if (!active) return;
+      const latestInvoices = result.content ?? [];
+      setInvoices([
+        invoice,
+        ...latestInvoices.filter((item) => item.invoiceId !== invoice.invoiceId),
+      ].slice(0, pagination.pageSize));
+      setPagination((current) => ({ ...current, current: 1, total: result.totalElements ?? 0 }));
+      skipNextInvoiceReloadRef.current = true;
+      clearInvoiceTarget();
+    }).catch(() => {
+      if (active) {
+        toast.error('Không tải được hóa đơn từ thông báo');
+        clearInvoiceTarget();
+      }
+    }).finally(() => {
+      if (active) setLoading(false);
+    });
+
+    return () => { active = false; };
+  }, [notificationRefreshToken, pagination.pageSize, requestedInvoiceId, searchParams, setSearchParams]);
+
+  useEffect(() => {
+    if (!notificationRefreshToken || (Number.isFinite(requestedInvoiceId) && requestedInvoiceId > 0)) return;
+    setNotificationRefreshKey((current) => current + 1);
+    const nextParams = new URLSearchParams(searchParams);
+    nextParams.delete('_t');
+    setSearchParams(nextParams, { replace: true });
+  }, [notificationRefreshToken, requestedInvoiceId, searchParams, setSearchParams]);
 
   useEffect(() => {
     const responseCode = searchParams.get('vnp_ResponseCode');
     if (responseCode === '00') {
-      toast.success('🎉 Thanh toán VNPAY thành công! Khóa học của bạn đã được kích hoạt.');
+      toast.success('Thanh toán VNPAY thành công! Khóa học của bạn đã được kích hoạt.');
     } else if (responseCode && responseCode !== '00') {
       toast.error('Giao dịch thanh toán chưa thành công hoặc đã bị hủy.');
     }
@@ -56,13 +110,21 @@ export default function TuitionPage() {
       navigate(`/checkout/${row.courseId}`);
       return;
     }
+    const paymentTab = window.open('about:blank', '_blank');
+    if (!paymentTab) {
+      toast.error('Trình duyệt đã chặn tab thanh toán. Hãy cho phép cửa sổ bật lên rồi thử lại.');
+      return;
+    }
+    paymentTab.opener = null;
     setPayingInvoiceId(row.invoiceId);
     try {
       try { sessionStorage.setItem(LAST_ONLINE_PAYMENT_INVOICE_KEY, String(row.invoiceId)); } catch { /* optional */ }
       const paymentUrl = await tuitionApi.createVnpayPayment(row.invoiceId);
-      window.location.assign(paymentUrl);
+      paymentTab.location.href = paymentUrl;
     } catch (e) {
+      paymentTab.close();
       toast.error((e as Error).message || 'Không tạo được liên kết thanh toán. Vui lòng thử lại.');
+    } finally {
       setPayingInvoiceId(null);
     }
   };

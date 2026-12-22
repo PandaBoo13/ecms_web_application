@@ -74,7 +74,7 @@ const ENROLLMENT_STATUS_META: Record<
     pillClass: 'bg-emerald-50 text-emerald-700 border-emerald-200/80',
   },
   PENDING: {
-    label: 'Chờ thanh toán',
+    label: 'Chờ khai giảng',
     dotColor: '#f59e0b',
     pillClass: 'bg-amber-50 text-amber-700 border-amber-200/80',
   },
@@ -556,13 +556,10 @@ export default function AssignmentListPage() {
               <Col xs={24} md={12} xl={8} key={quiz.id}>
                 <div
                   onClick={() => handleCardClick(quiz, isReadOnlyDone)}
-                  className={`group h-full rounded-xl border bg-white p-5 flex flex-col transition-all duration-150 ${
-                    isLocked
+                  className={`group h-full rounded-xl border bg-white p-5 flex flex-col transition-all duration-150 ${isLocked
                       ? 'border-slate-200/80 opacity-80 cursor-not-allowed'
-                      : result?.hasPassed
-                        ? 'border-emerald-200/90 hover:border-emerald-400 hover:shadow-sm cursor-pointer'
-                        : 'border-slate-200/90 hover:border-blue-300 hover:shadow-sm cursor-pointer'
-                  }`}
+                      : 'border-slate-200/90 hover:border-blue-300 hover:shadow-sm cursor-pointer'
+                    }`}
                 >
                   {/* Top Meta: Khóa học & Trạng thái ghi danh */}
                   <div className="flex items-center justify-between gap-2 mb-3">
@@ -599,17 +596,15 @@ export default function AssignmentListPage() {
                     <div
                       onClick={(e) => handleViewHistory(quiz, e)}
                       title="Xem chi tiết lịch sử các lần làm bài"
-                      className={`rounded-lg border px-3 py-2.5 mb-3.5 transition-colors ${
-                        result.hasPassed
+                      className={`rounded-lg border px-3 py-2.5 mb-3.5 transition-colors ${result.hasPassed
                           ? 'bg-emerald-50/70 border-emerald-200/80 hover:border-emerald-400'
                           : 'bg-rose-50/70 border-rose-200/80 hover:border-rose-400'
-                      }`}
+                        }`}
                     >
                       <div className="flex items-center justify-between gap-2">
                         <span
-                          className={`inline-flex items-center gap-1.5 text-[12px] font-semibold ${
-                            result.hasPassed ? 'text-emerald-700' : 'text-rose-700'
-                          }`}
+                          className={`inline-flex items-center gap-1.5 text-[12px] font-semibold ${result.hasPassed ? 'text-emerald-700' : 'text-rose-700'
+                            }`}
                         >
                           {result.hasPassed ? (
                             <CheckCircleOutlined />
@@ -625,9 +620,8 @@ export default function AssignmentListPage() {
                         </span>
 
                         <span
-                          className={`text-[13px] font-bold tabular-nums ${
-                            result.hasPassed ? 'text-emerald-700' : 'text-rose-700'
-                          }`}
+                          className={`text-[13px] font-bold tabular-nums ${result.hasPassed ? 'text-emerald-700' : 'text-rose-700'
+                            }`}
                         >
                           {formatNumber(displayAttempt.score)}/
                           {formatNumber(displayAttempt.maxScore)}đ

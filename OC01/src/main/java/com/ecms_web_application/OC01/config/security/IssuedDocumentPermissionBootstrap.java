@@ -22,6 +22,15 @@ import java.util.List;
 public class IssuedDocumentPermissionBootstrap implements ApplicationRunner {
 
     private static final List<EndpointPermission> ENDPOINTS = List.of(
+            new EndpointPermission("POST", "/api/issued-documents/draft",
+                    "Tạo bản nháp bảng điểm hoặc chứng chỉ",
+                    List.of("ADMIN", "ACADEMIC_ADMIN", "STAFF", "INSTRUCTOR")),
+            new EndpointPermission("POST", "/api/issued-documents/courses/{courseId}/import-scores",
+                    "Nhập điểm chứng chỉ từ Excel",
+                    List.of("ACADEMIC_ADMIN", "STAFF", "INSTRUCTOR")),
+            new EndpointPermission("PUT", "/api/issued-documents/{id}/draft",
+                    "Cập nhật bản nháp bảng điểm hoặc chứng chỉ",
+                    List.of("ADMIN", "ACADEMIC_ADMIN", "STAFF", "INSTRUCTOR")),
             new EndpointPermission("DELETE", "/api/issued-documents/{id}/draft",
                     "Xóa bản nháp chứng chỉ", List.of("INSTRUCTOR", "ACADEMIC_ADMIN", "STAFF")),
             new EndpointPermission("POST", "/api/issued-documents/courses/{courseId}/issue-bulk",

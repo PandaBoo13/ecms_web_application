@@ -62,6 +62,11 @@ public class RequestCreatedNotificationListener {
         Course course = session.getCourse() == null ? null
                 : courseRepository.findById(session.getCourse().getId()).orElse(null);
         String courseTitle = course == null ? "Khóa học #" + request.getTargetEntityId() : course.getTitle();
+        String targetUrl = course == null
+                ? "/instructor/schedule"
+                : "/instructor/courses/" + course.getId()
+                        + "/edit?tab=attendance&sessionId=" + session.getId()
+                        + enrollmentTargetQuery(request);
 
         notificationService.sendNotification(NotificationRequest.builder()
                 .senderAccountId(request.getRequesterId())
@@ -74,9 +79,21 @@ public class RequestCreatedNotificationListener {
                 .receiverAccountIds(List.of(instructorId))
                 .priority("HIGH")
                 .extraData(Map.of(
-                        "url", "/admin/requests?requestId=" + request.getId(),
+                        "url", targetUrl,
                         "requestCode", request.getRequestCode()))
                 .build());
+    }
+
+    private String enrollmentTargetQuery(Request request) {
+        Object enrollmentId = request.getPayload() == null
+                ? null : request.getPayload().get("enrollmentId");
+        if (enrollmentId instanceof Number number && number.longValue() > 0) {
+            return "&enrollmentId=" + number.longValue();
+        }
+        if (enrollmentId instanceof String value && value.matches("[1-9][0-9]*")) {
+            return "&enrollmentId=" + value;
+        }
+        return "";
     }
 
     private void notifyAcademicApprovers(Request request) {
@@ -98,7 +115,7 @@ public class RequestCreatedNotificationListener {
                 .receiverAccountIds(distinctIds)
                 .priority("HIGH")
                 .extraData(Map.of(
-                        "url", "/admin/requests?requestId=" + request.getId(),
+                        "url", "/admin/requests?tab=grade_review&requestId=" + request.getId(),
                         "requestCode", request.getRequestCode(),
                         "courseId", course.getId()))
                 .build());

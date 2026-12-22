@@ -49,16 +49,25 @@ public class EnrollmentAccountProvisioningListener {
     /**
      * Sau khi Ghi danh thành công (Enrollment đã commit DB):
      * 1. Kiểm tra xem Học viên đã có tài khoản hay chưa.
-     * 2. Nếu chưa có -> Tạo mới Account (role STUDENT) và gửi Email thông tin đăng nhập (Mật khẩu, User, Link).
-     * 3. Chỉ gửi email ghi danh riêng cho hồ sơ không gắn với hóa đơn học phí đã thanh toán;
-     *    trường hợp thanh toán sẽ được xác nhận chung trong email hóa đơn.
+     * 2. Nếu chưa có -> Tạo mới Account (role STUDENT) và gửi Email thông tin đăng
+     * nhập (Mật khẩu, User, Link).
+     * 3. Chỉ gửi email ghi danh riêng cho hồ sơ không gắn với hóa đơn học phí đã
+     * thanh toán;
+     * trường hợp thanh toán sẽ được xác nhận chung trong email hóa đơn.
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public void onEnrollmentCreated(EnrollmentCreatedEvent event) {
         try {
             Enrollment enrollment = enrollmentRepository.findById(event.enrollmentId()).orElse(null);
-            if (enrollment == null) return;
+            if (enrollment == null)
+                return;
+
+            boolean paidTuitionInvoice = enrollment.getInvoiceId() != null
+                    && invoiceRepository.findById(enrollment.getInvoiceId())
+                            .filter(invoice -> invoice.getType() == InvoiceType.TUITION_PAYMENT
+                                    && invoice.getStatus() == InvoiceStatus.PAID)
+                            .isPresent();
 
             Course course = courseRepository.findById(enrollment.getCourseId()).orElse(null);
             String courseTitle = course != null ? course.getTitle() : "Khóa học #" + enrollment.getCourseId();
@@ -95,9 +104,12 @@ public class EnrollmentAccountProvisioningListener {
             if (account == null) {
                 // HỌC VIÊN CHƯA CÓ TÀI KHOẢN -> CẤP TÀI KHOẢN MỚI
                 Role studentRole = roleRepository.findByCode("STUDENT").orElse(null);
-                String rawPassword = temporaryCredentialStore.issue(studentEmail);
+                String rawPassword = paidTuitionInvoice
+                        ? temporaryCredentialStore.issue(studentEmail)
+                        : "Password123@";
                 if (rawPassword == null || rawPassword.isBlank()) {
-                    rawPassword = "Password123@";
+                    log.warn("[EnrollmentListener] Không tạo được mật khẩu cho học viên id={}", student.getId());
+                    return;
                 }
 
                 Account newAcc = new Account();
@@ -118,30 +130,31 @@ public class EnrollmentAccountProvisioningListener {
                 student.setUserId(savedAcc.getId());
                 studentRepository.save(student);
 
-                // GỬI EMAIL CHỨA THÔNG TIN TÀI KHOẢN (Mã học viên, Email, Mật khẩu, Link)
-                emailService.sendStudentAccountCredentialsEmail(
-                        studentEmail,
-                        student.getFullName(),
-                        student.getStudentCode(),
-                        rawPassword,
-                        courseTitle,
-                        loginUrl
-                );
-                log.info("[EnrollmentListener] Đã cấp tài khoản & gửi email cho học viên mới: email={}, studentCode={}",
+                if (!paidTuitionInvoice) {
+                    emailService.sendStudentAccountCredentialsEmail(
+                            studentEmail,
+                            student.getFullName(),
+                            student.getStudentCode(),
+                            rawPassword,
+                            courseTitle,
+                            loginUrl);
+                }
+                log.info("[EnrollmentListener] Đã cấp tài khoản cho học viên mới: email={}, studentCode={}",
                         studentEmail, student.getStudentCode());
-            } else {
+            } else if (!paidTuitionInvoice) {
                 // HỌC VIÊN ĐÃ CÓ TÀI KHOẢN -> GỬI EMAIL THÔNG BÁO GHI DANH KHÓA HỌC MỚI
                 emailService.sendEnrollmentNotificationEmail(
                         studentEmail,
                         student.getFullName(),
                         student.getStudentCode(),
                         courseTitle,
-                        loginUrl
-                );
-                log.info("[EnrollmentListener] Đã xử lý ghi danh & gửi email cho học viên có tài khoản: email={}", studentEmail);
+                        loginUrl);
+                log.info("[EnrollmentListener] Đã xử lý ghi danh & gửi email cho học viên có tài khoản: email={}",
+                        studentEmail);
             }
         } catch (Exception ex) {
-            log.error("[EnrollmentListener] Lỗi khi xử lý tạo tài khoản hoặc gửi email sau ghi danh: {}", ex.getMessage(), ex);
+            log.error("[EnrollmentListener] Lỗi khi xử lý tạo tài khoản hoặc gửi email sau ghi danh: {}",
+                    ex.getMessage(), ex);
         }
     }
 }
