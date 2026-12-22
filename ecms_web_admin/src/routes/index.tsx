@@ -52,6 +52,7 @@ import StudentDetailPage from '@/pages/instructor/students/StudentDetailPage';
 import AssignmentListPage from '@/pages/instructor/assignments/AssignmentListPage';
 import ProfilePage from '@/pages/ProfilePage';
 import InstructorSchedulePage from '@/pages/instructor/schedule/InstructorSchedulePage';
+
 const AdminIndexRedirect = () => {
   const { isConsultant, user } = useAuth();
   if (isConsultant() || user?.roleCode === ROLE.CONSULTANT_MANAGER) {
@@ -59,6 +60,9 @@ const AdminIndexRedirect = () => {
   }
   if (user?.roleCode === ROLE.ACCOUNTANT) {
     return <Navigate to="/admin/finance-overview" replace />;
+  }
+  if (user?.roleCode === ROLE.ACADEMIC_ADMIN) {
+    return <Navigate to="/admin/courses" replace />;
   }
   return <Navigate to="/admin/dashboard" replace />;
 };
@@ -79,8 +83,9 @@ export default function AppRouter() {
       <Route element={<ProtectedRoute allowedRoles={ADMIN_ROLES} />}>
         <Route element={<AdminLayout />}>
           <Route path="/admin" element={<AdminIndexRedirect />} />
-<Route path="/admin/test/face-enroll" element={<FaceEnrollTestPage />} />
-<Route path="/admin/test/face-recognize" element={<FaceRecognizeTestPage />} />
+          <Route path="/admin/test/face-enroll" element={<FaceEnrollTestPage />} />
+          <Route path="/admin/test/face-recognize" element={<FaceRecognizeTestPage />} />
+
           {/* ── Tổng quan tài chính chỉ dành cho Kế toán ── */}
           <Route element={<ProtectedRoute allowedRoles={[ROLE.ACCOUNTANT]} />}>
             <Route path="/admin/finance-overview" element={<FinanceOverviewPage />} />
@@ -107,15 +112,24 @@ export default function AppRouter() {
             <Route path="/admin/users/create" element={<UserCreatePage />} />
             <Route path="/admin/users/:id" element={<UserDetailPage />} />
             <Route path="/admin/enrollments" element={<EnrollmentPage />} />
-            {/* ⚠️ /admin/courses/create dành cho Admin, phải đứng TRƯỚC /:id */}
-            <Route path="/admin/courses/create" element={<AdminCourseCreatePage />} />
-            {/* 🆕 Request Management */}
-            <Route path="/admin/requests" element={<RequestListPage />} />
-            <Route path="/admin/rooms" element={<RoomListPage />} />
             <Route path="/admin/roles" element={<RoleManagePage />} />
             <Route path="/admin/permissions" element={<PermissionListPage />} />
             <Route path="/admin/audit-logs" element={<SystemLogPage />} />
             <Route path="/admin/settings" element={<SettingsPage />} />
+          </Route>
+
+          {/* ── Dành cho ADMIN & ACADEMIC_ADMIN (phải đứng TRƯỚC /:id) ── */}
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.ACADEMIC_ADMIN]} />}>
+            <Route path="/admin/courses/create" element={<AdminCourseCreatePage />} />
+            <Route path="/admin/requests" element={<RequestListPage />} />
+            <Route path="/admin/rooms" element={<RoomListPage />} />
+          </Route>
+
+          {/* ── Khóa học & Danh mục ── */}
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.ACADEMIC_ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER]} />}>
+            <Route path="/admin/categories" element={<CategoryListPage />} />
+            <Route path="/admin/courses" element={<CourseListPage />} />
+            <Route path="/admin/courses/:id" element={<CourseDetailPage />} />
           </Route>
 
           {/* ── Dành cho ADMIN, TƯ VẤN VIÊN (LEAD / CONSULTANT) và QUẢN LÝ TƯ VẤN ── */}
@@ -123,11 +137,9 @@ export default function AppRouter() {
             <Route path="/admin/leads" element={<LeadListPage />} />
             <Route path="/admin/leads/statistics" element={<ConsultantStatisticsPage />} />
             <Route path="/admin/students" element={<StudentListPage />} />
-            <Route path="/admin/categories" element={<CategoryListPage />} />
-            <Route path="/admin/courses" element={<CourseListPage />} />
-            <Route path="/admin/courses/:id" element={<CourseDetailPage />} />
           </Route>
-          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER, ROLE.ACCOUNTANT]} />}>
+
+          <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.ACADEMIC_ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER, ROLE.ACCOUNTANT]} />}>
             <Route path="/admin/profile" element={<ProfilePage />} />
           </Route>
         </Route>
@@ -140,14 +152,13 @@ export default function AppRouter() {
         <Route element={<InstructorLayout />}>
           <Route path="/instructor" element={<Navigate to="/instructor/dashboard" replace />} />
           <Route path="/instructor/dashboard" element={<InstructorDashboardPage />} />
-<Route path="/admin/test/face-enroll" element={<FaceEnrollTestPage />} />
+          <Route path="/admin/test/face-enroll" element={<FaceEnrollTestPage />} />
           <Route path="/instructor/courses" element={<MyCoursesPage />} />
           <Route path="/instructor/courses/create" element={<CourseCreatePage />} />
           <Route path="/instructor/courses/:id/edit" element={<CourseEditPage />} />
-     <Route path="/instructor/schedule" element={<InstructorSchedulePage />} />
+          <Route path="/instructor/schedule" element={<InstructorSchedulePage />} />
           <Route path="/instructor/students" element={<MyStudentsPage />} />
           <Route path="/instructor/students/:id" element={<StudentDetailPage />} />
-
           <Route path="/instructor/assignments" element={<AssignmentListPage />} />
           <Route path="/instructor/profile" element={<ProfilePage />} />
         </Route>

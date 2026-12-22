@@ -214,8 +214,8 @@ public class CourseServiceImpl implements CourseService {
     }
 
     // ============================================================
-// UPDATE (nội dung — DRAFT; hoặc chỉ field lịch — PLANNED)
-// ============================================================
+    // UPDATE (nội dung — DRAFT; hoặc chỉ field lịch — PLANNED)
+    // ============================================================
     @Override
     @Transactional
     public CourseResponse update(Long id, CourseUpdateRequest request) {
@@ -333,8 +333,8 @@ public class CourseServiceImpl implements CourseService {
     }
 
     // ============================================================
-// UPDATE OFFLINE INFO (cấu hình lịch — DRAFT hoặc PLANNED)
-// ============================================================
+    // UPDATE OFFLINE INFO (cấu hình lịch — DRAFT hoặc PLANNED)
+    // ============================================================
     @Override
     @Transactional
     public CourseResponse updateOfflineInfo(Long id, CourseOfflineInfoRequest request) {
@@ -508,8 +508,8 @@ public class CourseServiceImpl implements CourseService {
         Course saved = courseRepository.save(c);
         auditLogService.log("SUBMIT_REVIEW", "COURSE", id, null);
 
-        // Gửi thông báo cho toàn bộ ADMIN khi submit khóa học
-        notifyAdmins(
+        // Gửi thông báo cho toàn bộ ACADEMIC_ADMIN khi submit khóa học
+        notifyAcademicAdmins(
                 "COURSE_SUBMITTED",
                 "Yêu cầu kiểm duyệt khóa học mới",
                 String.format("Khóa học %s \"%s\" (%s) vừa được gửi yêu cầu kiểm duyệt.",
@@ -554,7 +554,7 @@ public class CourseServiceImpl implements CourseService {
         log.info("[Course] Withdraw review courseId={}, requestId={}, by={}", courseId, pendingRequest.getId(), currentId);
 
         Course updated = getCourseOrThrow(courseId);
-        notifyAdmins(
+        notifyAcademicAdmins(
                 "COURSE_REVIEW_WITHDRAWN",
                 "Yêu cầu duyệt khóa học đã được thu hồi",
                 String.format("Yêu cầu kiểm duyệt (%s) cho khóa học \"%s\" (%s) đã được thu hồi.",
@@ -1089,21 +1089,21 @@ public class CourseServiceImpl implements CourseService {
         }
     }
 
-    private void notifyAdmins(String type, String title, String content, Course c, String priority) {
+    private void notifyAcademicAdmins(String type, String title, String content, Course c, String priority) {
         Long actorId = SecurityUtils.getCurrentAccountId();
-        List<Long> adminIds = accountRepository.findByRoleCode("ADMIN").stream()
+        List<Long> academicAdminIds = accountRepository.findByRoleCode("ACADEMIC_ADMIN").stream()
                 .filter(a -> Boolean.TRUE.equals(a.getIsActive()) && a.getDeletedAt() == null)
                 .map(Account::getId)
                 .filter(id -> !Objects.equals(id, actorId))
                 .distinct()
                 .collect(Collectors.toList());
 
-        if (adminIds.isEmpty()) return;
+        if (academicAdminIds.isEmpty()) return;
 
         try {
             NotificationRequest req = new NotificationRequest();
             req.setSenderAccountId(actorId);
-            req.setReceiverAccountIds(adminIds);
+            req.setReceiverAccountIds(academicAdminIds);
             req.setNotificationType(type);
             req.setTitle(title);
             req.setContent(content);
@@ -1114,7 +1114,7 @@ public class CourseServiceImpl implements CourseService {
             req.setSendEmail(false);
             notificationService.sendNotification(req);
         } catch (Exception e) {
-            log.warn("[Course] Gửi thông báo '{}' tới ADMIN thất bại cho courseId={}: {}", type, c.getId(), e.getMessage());
+            log.warn("[Course] Gửi thông báo '{}' tới ACADEMIC_ADMIN thất bại cho courseId={}: {}", type, c.getId(), e.getMessage());
         }
     }
 
@@ -1246,9 +1246,10 @@ public class CourseServiceImpl implements CourseService {
                     .build();
         }).toList();
     }
-// ============================================================
-// UPDATE CURRENT STUDENTS (cho service khác gọi)
-// ============================================================
+
+    // ============================================================
+    // UPDATE CURRENT STUDENTS (cho service khác gọi)
+    // ============================================================
 
     @Override
     @Transactional

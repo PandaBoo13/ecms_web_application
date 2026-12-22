@@ -854,8 +854,34 @@ const CourseGeneralInfoTab = ({
 
       roomApi
         .listActive()
-        .then((res) => setRooms(res))
-        .catch(() => {});
+        .then((res: unknown) => {
+          console.log('[roomApi.listActive] res =', res);
+          const raw = res as
+            | RoomResponse[]
+            | {
+                content?: RoomResponse[];
+                data?: RoomResponse[] | { content?: RoomResponse[] };
+                items?: RoomResponse[];
+              };
+          const list = Array.isArray(raw)
+            ? raw
+            : Array.isArray(raw?.content)
+              ? raw.content
+              : Array.isArray(raw?.data)
+                ? raw.data
+                : Array.isArray(
+                      (raw?.data as { content?: RoomResponse[] })?.content,
+                    )
+                  ? (raw.data as { content: RoomResponse[] }).content
+                  : Array.isArray(raw?.items)
+                    ? raw.items
+                    : [];
+          setRooms(list);
+        })
+        .catch((err) => {
+          console.error('[roomApi.listActive] error =', err);
+          showError(err, 'Không tải được danh sách phòng học');
+        });
     }
   }, [isOffline]);
 

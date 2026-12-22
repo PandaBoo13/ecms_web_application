@@ -69,20 +69,20 @@ export const ADMIN_MENU: MenuItem[] = [
     key: 'courses',
     label: 'Khóa học',
     icon: 'BookOutlined',
-    roles: [ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER],
+    roles: [ROLE.ADMIN, ROLE.ACADEMIC_ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER],
     children: [
-      { key: '/admin/courses', label: 'Danh sách khóa học', path: '/admin/courses', roles: [ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER] },
-      { key: '/admin/categories', label: 'Danh mục', path: '/admin/categories', roles: [ROLE.ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER] },
-      { key: '/admin/rooms', label: 'Phòng học', path: '/admin/rooms', roles: [ROLE.ADMIN] },
+      { key: '/admin/courses', label: 'Danh sách khóa học', path: '/admin/courses', roles: [ROLE.ADMIN, ROLE.ACADEMIC_ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER] },
+      { key: '/admin/categories', label: 'Danh mục', path: '/admin/categories', roles: [ROLE.ADMIN, ROLE.ACADEMIC_ADMIN, ROLE.LEAD, ROLE.CONSULTANT, ROLE.CONSULTANT_MANAGER] },
+      { key: '/admin/rooms', label: 'Phòng học', path: '/admin/rooms', roles: [ROLE.ADMIN, ROLE.ACADEMIC_ADMIN] },
     ],
   },
   {
     key: 'requests',
     label: 'Yêu cầu & Kiểm duyệt',
     icon: 'SolutionOutlined',
-    roles: [ROLE.ADMIN],
+    roles: [ROLE.ADMIN, ROLE.ACADEMIC_ADMIN],
     children: [
-      { key: '/admin/requests', label: 'Quản lý yêu cầu', path: '/admin/requests', roles: [ROLE.ADMIN] },
+      { key: '/admin/requests', label: 'Quản lý yêu cầu', path: '/admin/requests', roles: [ROLE.ADMIN, ROLE.ACADEMIC_ADMIN] },
     ],
   },
   {
