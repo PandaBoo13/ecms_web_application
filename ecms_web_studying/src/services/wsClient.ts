@@ -6,22 +6,66 @@ import SockJS from 'sockjs-client';
 type MsgCallback = (data: any) => void;
 type StatusListener = (connected: boolean) => void;
 
+interface SubEntry {
+  id: number;
+  destination: string;
+  callback: MsgCallback;
+  subscription: StompSubscription | null;
+}
+
 let client: Client | null = null;
 let activating = false;
 let connected = false;
+let nextSubId = 1;
 
 const statusListeners = new Set<StatusListener>();
-const pending: Array<{
-  destination: string;
-  callback: MsgCallback;
-  unsub: { fn: (() => void) | null };
-}> = [];
+/** Giữ toàn bộ subscription đang active để resubscribe sau reconnect */
+const subs = new Map<number, SubEntry>();
 
 const notifyStatus = (next: boolean) => {
+  if (connected === next) return;
   connected = next;
   statusListeners.forEach((fn) => {
-    try { fn(next); } catch (e) { console.warn('[WS] status listener error', e); }
+    try {
+      fn(next);
+    } catch (e) {
+      console.warn('[WS] status listener error', e);
+    }
   });
+};
+
+const detach = (entry: SubEntry) => {
+  if (entry.subscription) {
+    try {
+      entry.subscription.unsubscribe();
+    } catch {
+      /* ignore */
+    }
+    entry.subscription = null;
+  }
+};
+
+const attach = (entry: SubEntry) => {
+  if (!client || !client.connected) return;
+  detach(entry);
+  try {
+    entry.subscription = client.subscribe(entry.destination, (msg) => {
+      let payload: any = msg.body;
+      try {
+        payload = JSON.parse(msg.body);
+      } catch {
+        /* keep raw */
+      }
+      try {
+        entry.callback(payload);
+      } catch (e) {
+        console.warn('[WS] handler error', e);
+      }
+    });
+  } catch (e) {
+    console.warn('[WS] subscribe error', entry.destination, e);
+    entry.subscription = null;
+  }
 };
 
 export const connectWs = () => {
@@ -29,79 +73,116 @@ export const connectWs = () => {
   activating = true;
 
   client = new Client({
-    webSocketFactory: () => new SockJS('/ws'),
-    reconnectDelay: 5000,
+    webSocketFactory: () => {
+      const sock = new SockJS('/ws', null, {
+        transports: ['websocket', 'xhr-streaming', 'xhr-polling'],
+      });
+      sock.onopen = () => {
+        console.log('[WS] Active transport:', (sock as any).transport);
+      };
+      return sock;
+    },
+    reconnectDelay: 2000,
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,
 
     onConnect: () => {
+      activating = false;
       console.log('[WS] Connected');
       notifyStatus(true);
-
-      // Flush queue
-      pending.forEach((p) => {
-        try {
-          const sub: StompSubscription = client!.subscribe(p.destination, (msg) => {
-            try { p.callback(JSON.parse(msg.body)); } catch { p.callback(msg.body); }
-          });
-          p.unsub.fn = () => sub.unsubscribe();
-        } catch (e) {
-          console.warn('[WS] flush sub error', e);
-        }
-      });
-      pending.length = 0;
+      // Re-attach TẤT CẢ subscription đang được giữ
+      subs.forEach(attach);
     },
 
     onDisconnect: () => {
+      activating = false;
       console.log('[WS] Disconnected');
       notifyStatus(false);
+      subs.forEach((e) => {
+        e.subscription = null;
+      });
     },
 
     onWebSocketClose: () => {
+      activating = false;
       notifyStatus(false);
     },
 
     onStompError: (frame) => {
+      activating = false;
       console.warn('[WS] STOMP error:', frame.headers['message']);
       notifyStatus(false);
+    },
+
+    onWebSocketError: (evt) => {
+      console.warn('[WS] WebSocket error', evt);
     },
   });
 
   client.activate();
-  activating = false;
 };
 
 export const disconnectWs = () => {
+  subs.forEach(detach);
+  subs.clear();
   if (client) {
-    try { client.deactivate(); } catch { /* ignore */ }
+    try {
+      client.deactivate();
+    } catch {
+      /* ignore */
+    }
     client = null;
   }
-  pending.length = 0;
+  activating = false;
   notifyStatus(false);
 };
 
-export const subscribeWs = (destination: string, callback: MsgCallback): (() => void) => {
-  if (client?.connected) {
-    const sub = client.subscribe(destination, (msg) => {
-      try { callback(JSON.parse(msg.body)); } catch { callback(msg.body); }
-    });
-    return () => { try { sub.unsubscribe(); } catch { /* ignore */ } };
-  }
-
-  const entry = { destination, callback, unsub: { fn: null as (() => void) | null } };
-  pending.push(entry);
+export const subscribeWs = (
+  destination: string,
+  callback: MsgCallback,
+): (() => void) => {
+  const entry: SubEntry = {
+    id: nextSubId++,
+    destination,
+    callback,
+    subscription: null,
+  };
+  subs.set(entry.id, entry);
+  attach(entry);
 
   return () => {
-    const idx = pending.indexOf(entry);
-    if (idx >= 0) pending.splice(idx, 1);
-    if (entry.unsub.fn) entry.unsub.fn();
+    const found = subs.get(entry.id);
+    if (found) {
+      detach(found);
+      subs.delete(entry.id);
+    }
   };
+};
+
+export const publishWs = (destination: string, body: unknown): boolean => {
+  if (!client || !client.connected) return false;
+  try {
+    client.publish({
+      destination,
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    return true;
+  } catch (e) {
+    console.warn('[WS] publish error', destination, e);
+    return false;
+  }
 };
 
 export const onWsStatusChange = (listener: StatusListener): (() => void) => {
   statusListeners.add(listener);
-  listener(connected);
-  return () => { statusListeners.delete(listener); };
+  try {
+    listener(connected);
+  } catch (e) {
+    console.warn('[WS] listener error', e);
+  }
+  return () => {
+    statusListeners.delete(listener);
+  };
 };
 
 export const getWsStatus = () => connected;
