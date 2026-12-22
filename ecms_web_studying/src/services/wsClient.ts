@@ -19,20 +19,27 @@ let connected = false;
 let nextSubId = 1;
 
 const statusListeners = new Set<StatusListener>();
-/** Giữ toàn bộ subscription để tự gắn lại sau khi WS reconnect (tránh mất realtime). */
 const subs = new Map<number, SubEntry>();
 
 const notifyStatus = (next: boolean) => {
   if (connected === next) return;
   connected = next;
   statusListeners.forEach((fn) => {
-    try { fn(next); } catch (e) { console.warn('[WS] status listener error', e); }
+    try {
+      fn(next);
+    } catch (e) {
+      console.warn('[WS] status listener error', e);
+    }
   });
 };
 
 const detach = (entry: SubEntry) => {
   if (entry.subscription) {
-    try { entry.subscription.unsubscribe(); } catch { /* ignore */ }
+    try {
+      entry.subscription.unsubscribe();
+    } catch {
+      /* ignore */
+    }
     entry.subscription = null;
   }
 };
@@ -43,8 +50,16 @@ const attach = (entry: SubEntry) => {
   try {
     entry.subscription = client.subscribe(entry.destination, (msg) => {
       let payload: any = msg.body;
-      try { payload = JSON.parse(msg.body); } catch { /* keep raw */ }
-      try { entry.callback(payload); } catch (e) { console.warn('[WS] handler error', e); }
+      try {
+        payload = JSON.parse(msg.body);
+      } catch {
+        /* keep raw */
+      }
+      try {
+        entry.callback(payload);
+      } catch (e) {
+        console.warn('[WS] handler error', e);
+      }
     });
   } catch (e) {
     console.warn('[WS] subscribe error', entry.destination, e);
@@ -57,7 +72,15 @@ export const connectWs = () => {
   activating = true;
 
   client = new Client({
-    webSocketFactory: () => new SockJS('/ws'),
+    webSocketFactory: () => {
+      const sock = new SockJS('/ws', null, {
+        transports: ['websocket', 'xhr-streaming', 'xhr-polling'],
+      });
+      sock.onopen = () => {
+        console.log('[WS] Active transport:', (sock as any).transport);
+      };
+      return sock;
+    },
     reconnectDelay: 2000,
     heartbeatIncoming: 10000,
     heartbeatOutgoing: 10000,
@@ -66,7 +89,6 @@ export const connectWs = () => {
       activating = false;
       console.log('[WS] Connected');
       notifyStatus(true);
-      // Re-attach toàn bộ subscription (kể cả sau reconnect) để không bỏ lỡ thông báo realtime.
       subs.forEach(attach);
     },
 
@@ -74,7 +96,9 @@ export const connectWs = () => {
       activating = false;
       console.log('[WS] Disconnected');
       notifyStatus(false);
-      subs.forEach((e) => { e.subscription = null; });
+      subs.forEach((e) => {
+        e.subscription = null;
+      });
     },
 
     onWebSocketClose: () => {
@@ -87,6 +111,10 @@ export const connectWs = () => {
       console.warn('[WS] STOMP error:', frame.headers['message']);
       notifyStatus(false);
     },
+
+    onWebSocketError: (evt) => {
+      console.warn('[WS] WebSocket error', evt);
+    },
   });
 
   client.activate();
@@ -96,14 +124,21 @@ export const disconnectWs = () => {
   subs.forEach(detach);
   subs.clear();
   if (client) {
-    try { client.deactivate(); } catch { /* ignore */ }
+    try {
+      client.deactivate();
+    } catch {
+      /* ignore */
+    }
     client = null;
   }
   activating = false;
   notifyStatus(false);
 };
 
-export const subscribeWs = (destination: string, callback: MsgCallback): (() => void) => {
+export const subscribeWs = (
+  destination: string,
+  callback: MsgCallback,
+): (() => void) => {
   const entry: SubEntry = {
     id: nextSubId++,
     destination,
@@ -121,10 +156,30 @@ export const subscribeWs = (destination: string, callback: MsgCallback): (() => 
   };
 };
 
+export const publishWs = (destination: string, body: unknown): boolean => {
+  if (!client || !client.connected) return false;
+  try {
+    client.publish({
+      destination,
+      body: typeof body === 'string' ? body : JSON.stringify(body),
+    });
+    return true;
+  } catch (e) {
+    console.warn('[WS] publish error', destination, e);
+    return false;
+  }
+};
+
 export const onWsStatusChange = (listener: StatusListener): (() => void) => {
   statusListeners.add(listener);
-  try { listener(connected); } catch (e) { console.warn('[WS] listener error', e); }
-  return () => { statusListeners.delete(listener); };
+  try {
+    listener(connected);
+  } catch (e) {
+    console.warn('[WS] listener error', e);
+  }
+  return () => {
+    statusListeners.delete(listener);
+  };
 };
 
 export const getWsStatus = () => connected;
