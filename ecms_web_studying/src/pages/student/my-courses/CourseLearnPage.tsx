@@ -591,13 +591,16 @@ const CourseLearnPage = () => {
                 const sessionEnded = row.sessionEndTime
                   ? dayjs(row.sessionEndTime).isBefore(dayjs())
                   : false;
+                const attendanceTaken = !!row.status && row.status !== 'NOT_MARKED';
                 const leaveBlockedReason = enrollment?.status !== 'ACTIVE'
                   ? 'Chỉ học viên đang học mới có thể tạo đơn xin nghỉ phép'
                   : sessionEnded
                     ? 'Buổi học đã kết thúc — không thể tạo đơn xin nghỉ'
-                    : absenceThresholdReached
-                      ? `Bạn đã đạt ngưỡng vắng tối đa ${course?.maxAbsencePercent ?? 20}%, không thể tạo đơn xin nghỉ phép`
-                      : null;
+                    : attendanceTaken
+                      ? 'Buổi học này đã được điểm danh — không thể tạo đơn xin nghỉ phép'
+                      : absenceThresholdReached
+                        ? `Bạn đã đạt ngưỡng vắng tối đa ${course?.maxAbsencePercent ?? 20}%, không thể tạo đơn xin nghỉ phép`
+                        : null;
 
                 if (row.leaveRequestStatus === 'PENDING') {
                   return (
