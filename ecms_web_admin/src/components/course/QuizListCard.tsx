@@ -37,6 +37,7 @@ import QuizAttemptsModal from '@/components/course/QuizAttemptsModal';
 import QuizQuestionPickerDrawer, {
   type QuizPickerTarget,
 } from '@/components/course/QuizQuestionPickerDrawer';
+import type { CourseFilterOption } from '@/components/course/CourseQuestionList';
 
 import { quizApi, resourceApi } from '@/services/api/course';
 import type {
@@ -57,6 +58,7 @@ interface QuizPayloadWithStatus extends QuizCreateRequest {
 interface Props {
   courseId: number;
   accountId?: number;
+  courses?: CourseFilterOption[];
   readOnly?: boolean;
 }
 
@@ -129,7 +131,12 @@ const StatusPill = ({ status }: { status: QuizStatusValue }) => {
   );
 };
 
-const QuizListCard = ({ courseId, accountId, readOnly = false }: Props) => {
+const QuizListCard = ({
+  courseId,
+  accountId,
+  courses,
+  readOnly = false,
+}: Props) => {
   const [data, setData] = useState<QuizWithStatus[]>([]);
   const [loading, setLoading] = useState(false);
   const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
@@ -735,6 +742,8 @@ const QuizListCard = ({ courseId, accountId, readOnly = false }: Props) => {
         open={pickerOpen}
         courseId={courseId}
         accountId={accountId}
+        courses={courses}
+        defaultViewMode="ALL"
         quiz={pickingQuiz}
         onClose={() => {
           setPickerOpen(false);

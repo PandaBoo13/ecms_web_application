@@ -39,21 +39,49 @@ public interface QuestionRepository extends IRepository<Question, Long> {
     List<Question> findActiveByCourseAndHashtags(@Param("courseId") Long courseId, @Param("hashtags") List<String> hashtags);
 
     // ============================================================
-    // BỔ SUNG: Lấy danh sách câu hỏi theo giảng viên
+    // Lấy danh sách câu hỏi theo giảng viên
     // (mọi khóa mà giảng viên là teacher HOẶC createdBy)
+    // courseId = null -> tất cả khóa; courseId != null -> riêng khóa đó
     // ============================================================
-    @Query("""
+    @Query(
+            value = """
         SELECT q FROM Question q
         JOIN q.course c
-        WHERE (c.teacher.id = :accountId OR c.createdBy.id = :accountId)
+        LEFT JOIN c.teacher t
+        LEFT JOIN c.createdBy cb
+        LEFT JOIN q.lesson l
+        WHERE (t.id = :accountId OR cb.id = :accountId)
           AND (:courseId IS NULL OR c.id = :courseId)
-          AND (:lessonId IS NULL OR q.lesson.id = :lessonId)
+          AND (:lessonId IS NULL OR l.id = :lessonId)
           AND (:questionType IS NULL OR q.questionType = :questionType)
           AND (:status IS NULL OR q.status = :status)
-          AND (:hashtag = '' OR LOWER(q.hashtag) = LOWER(:hashtag))
-          AND (:search = '' OR LOWER(q.content) LIKE LOWER(CONCAT('%', :search, '%')))
+          AND (:hashtag = '' OR LOWER(COALESCE(q.hashtag, '')) = LOWER(:hashtag))
+          AND (
+              :search = ''
+              OR LOWER(q.content) LIKE LOWER(CONCAT('%', :search, '%'))
+              OR LOWER(COALESCE(q.hashtag, '')) LIKE LOWER(CONCAT('%', :search, '%'))
+          )
         ORDER BY c.id ASC, q.orderIndex ASC, q.createdAt DESC
-    """)
+    """,
+            countQuery = """
+        SELECT COUNT(q) FROM Question q
+        JOIN q.course c
+        LEFT JOIN c.teacher t
+        LEFT JOIN c.createdBy cb
+        LEFT JOIN q.lesson l
+        WHERE (t.id = :accountId OR cb.id = :accountId)
+          AND (:courseId IS NULL OR c.id = :courseId)
+          AND (:lessonId IS NULL OR l.id = :lessonId)
+          AND (:questionType IS NULL OR q.questionType = :questionType)
+          AND (:status IS NULL OR q.status = :status)
+          AND (:hashtag = '' OR LOWER(COALESCE(q.hashtag, '')) = LOWER(:hashtag))
+          AND (
+              :search = ''
+              OR LOWER(q.content) LIKE LOWER(CONCAT('%', :search, '%'))
+              OR LOWER(COALESCE(q.hashtag, '')) LIKE LOWER(CONCAT('%', :search, '%'))
+          )
+    """
+    )
     Page<Question> searchQuestionsByLecturer(
             @Param("accountId") Long accountId,
             @Param("courseId") Long courseId,
@@ -71,7 +99,9 @@ public interface QuestionRepository extends IRepository<Question, Long> {
     @Query("""
         SELECT q FROM Question q
         JOIN q.course c
-        WHERE (c.teacher.id = :accountId OR c.createdBy.id = :accountId)
+        LEFT JOIN c.teacher t
+        LEFT JOIN c.createdBy cb
+        WHERE (t.id = :accountId OR cb.id = :accountId)
           AND q.hashtag IN :hashtags
           AND q.status = com.ecms_web_application.OC01.entity.enums.QuestionStatus.ACTIVE
     """)

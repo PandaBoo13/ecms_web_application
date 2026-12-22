@@ -85,7 +85,7 @@ public class QuizServiceImpl implements QuizService {
         }
 
         if (req.getQuestionIds() != null) {
-            List<Long> validatedIds = validateAndNormalizeQuestionIds(courseId, req.getQuestionIds());
+            List<Long> validatedIds = validateAndNormalizeQuestionIds(course, current, req.getQuestionIds());
             writeFixedQuestionIds(quiz, validatedIds);
         }
 
@@ -126,7 +126,7 @@ public class QuizServiceImpl implements QuizService {
         }
 
         if (req.getQuestionIds() != null) {
-            List<Long> validatedIds = validateAndNormalizeQuestionIds(courseId, req.getQuestionIds());
+            List<Long> validatedIds = validateAndNormalizeQuestionIds(quiz.getCourse(), current, req.getQuestionIds());
             writeFixedQuestionIds(quiz, validatedIds);
         }
 
@@ -281,7 +281,7 @@ public class QuizServiceImpl implements QuizService {
         }
     }
 
-    private List<Long> validateAndNormalizeQuestionIds(Long courseId, List<Long> rawIds) {
+    private List<Long> validateAndNormalizeQuestionIds(Course targetCourse, Account current, List<Long> rawIds) {
         if (rawIds == null || rawIds.isEmpty()) return List.of();
         Set<Long> uniqueIds = rawIds.stream()
                 .filter(Objects::nonNull)
@@ -297,8 +297,11 @@ public class QuizServiceImpl implements QuizService {
             if (q == null) {
                 throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Câu hỏi ID " + id + " không tồn tại");
             }
-            if (!q.getCourse().getId().equals(courseId)) {
-                throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Câu hỏi ID " + id + " thuộc khóa học khác");
+            Course questionCourse = q.getCourse();
+            boolean sameCourse = questionCourse != null && questionCourse.getId().equals(targetCourse.getId());
+            if (!sameCourse && (questionCourse == null || !isInstructorOrAdmin(current, questionCourse))) {
+                throw new ErrorHandler(HttpStatus.FORBIDDEN,
+                        "Câu hỏi ID " + id + " thuộc khóa học của giảng viên khác");
             }
             if (q.getStatus() != QuestionStatus.ACTIVE) {
                 throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Câu hỏi ID " + id + " không ở trạng thái ACTIVE");

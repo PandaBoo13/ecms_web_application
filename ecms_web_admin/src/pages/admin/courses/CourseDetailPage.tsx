@@ -1,5 +1,5 @@
 // src/pages/admin/CourseDetailPage.tsx
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useParams, useSearchParams } from 'react-router-dom';
 import {
   Tabs,
@@ -40,7 +40,9 @@ import CourseOverviewTab from '@/components/course/CourseOverviewTab';
 import ResourceManager from '@/components/course/ResourceManager';
 import CourseSessionList from '@/components/course/CourseSessionList';
 import CourseAttendanceMatrix from '@/components/course/CourseAttendanceMatrix';
-import CourseQuestionList from '@/components/course/CourseQuestionList';
+import CourseQuestionList, {
+  type CourseFilterOption,
+} from '@/components/course/CourseQuestionList';
 import QuizListCard from '@/components/course/QuizListCard';
 import CourseEnrollmentList from '@/components/course/CourseEnrollmentList';
 import CourseCertificateTab from '@/components/course/certificate/CourseCertificateTab';
@@ -50,6 +52,30 @@ import type { CourseDetailResponse } from '@/services/types/course';
 import { resolveMaxCertificateScore } from '@/utils/courseScore';
 
 const { Text } = Typography;
+
+type CourseOwnerFields = {
+  teacherId?: number;
+  createdById?: number;
+  teacher?: { id?: number } | null;
+  createdBy?: { id?: number } | null;
+};
+
+const getCourseOwnerIds = (item: unknown): number[] => {
+  const c = item as CourseOwnerFields | null | undefined;
+  if (!c) return [];
+  const ids: number[] = [];
+  const teacherId = c.teacherId ?? c.teacher?.id;
+  const createdById = c.createdById ?? c.createdBy?.id;
+  if (typeof teacherId === 'number' && teacherId > 0) ids.push(teacherId);
+  if (typeof createdById === 'number' && createdById > 0) ids.push(createdById);
+  return ids;
+};
+
+const getPrimaryLecturerAccountId = (item: unknown): number | undefined => {
+  const c = item as CourseOwnerFields | null | undefined;
+  if (!c) return undefined;
+  return c.teacherId ?? c.teacher?.id ?? c.createdById ?? c.createdBy?.id;
+};
 
 const extractErrorMessage = (err: unknown, fallback: string): string => {
   const e = err as {
@@ -65,6 +91,7 @@ const CourseDetailPage = () => {
   const courseId = Number(id);
 
   const [course, setCourse] = useState<CourseDetailResponse | null>(null);
+  const [lecturerCourses, setLecturerCourses] = useState<CourseFilterOption[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
@@ -106,6 +133,48 @@ const CourseDetailPage = () => {
   const handleSilentRefresh = useCallback(() => {
     fetchCourse(true);
   }, [fetchCourse]);
+
+  // Xác định accountId của giảng viên phụ trách / tạo khóa để tải ngân hàng câu hỏi liên khóa
+  const lecturerAccountId = useMemo(
+    () => (course ? getPrimaryLecturerAccountId(course) : undefined),
+    [course],
+  );
+
+  useEffect(() => {
+    if (!lecturerAccountId) {
+      setLecturerCourses([]);
+      return;
+    }
+
+    let cancelled = false;
+
+    // Thay tên hàm/params nếu courseApi.ts dùng tên khác (vd: search / list / getMyCourses)
+    courseApi
+      .getAll({ page: 0, size: 200 })
+      .then((res) => {
+        if (cancelled) return;
+        const list = res.content || [];
+        const owned = list
+          .filter((item) => getCourseOwnerIds(item).includes(lecturerAccountId))
+          .map((item) => ({ id: item.id, title: item.title }));
+        setLecturerCourses(owned);
+      })
+      .catch(() => {
+        if (!cancelled) setLecturerCourses([]);
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [lecturerAccountId]);
+
+  const courseFilterOptions = useMemo<CourseFilterOption[]>(() => {
+    if (!course) return lecturerCourses;
+    const exists = lecturerCourses.some((c) => c.id === course.id);
+    return exists
+      ? lecturerCourses
+      : [{ id: course.id, title: course.title }, ...lecturerCourses];
+  }, [course, lecturerCourses]);
 
   // ══════════════════════════════════════════════════════════════
   // XUẤT BẢN KHÓA HỌC (PUBLISHED)
@@ -370,7 +439,13 @@ const CourseDetailPage = () => {
     {
       key: 'questions',
       label: 'Câu hỏi',
-      children: <CourseQuestionList courseId={courseId} />,
+      children: (
+        <CourseQuestionList
+          courseId={courseId}
+          accountId={lecturerAccountId}
+          courses={courseFilterOptions}
+        />
+      ),
     },
     {
       key: 'quizzes',
@@ -428,7 +503,12 @@ const CourseDetailPage = () => {
     tabItems.splice(3, 0, {
       key: 'attendance',
       label: 'Điểm danh',
-      children: <CourseAttendanceMatrix courseId={courseId} courseStatus={course.status} />,
+      children: (
+        <CourseAttendanceMatrix
+          courseId={courseId}
+          courseStatus={course.status}
+        />
+      ),
     });
   }
 

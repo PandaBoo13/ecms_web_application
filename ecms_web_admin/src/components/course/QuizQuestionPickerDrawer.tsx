@@ -3,7 +3,10 @@ import { Button, Drawer, Space, Tag } from 'antd';
 import { ExpandAltOutlined, CompressOutlined } from '@ant-design/icons';
 import toast from 'react-hot-toast';
 
-import CourseQuestionList from '@/components/course/CourseQuestionList';
+import CourseQuestionList, {
+  type CourseFilterOption,
+  type ViewMode,
+} from '@/components/course/CourseQuestionList';
 import { quizApi } from '@/services/api/course';
 import type { QuizCreateRequest, QuizResponse } from '@/services/types/course';
 
@@ -18,6 +21,8 @@ interface Props {
   open: boolean;
   courseId: number;
   accountId?: number;
+  courses?: CourseFilterOption[];
+  defaultViewMode?: ViewMode;
   quiz: QuizPickerTarget | null;
   onClose: () => void;
   onSaved: () => void;
@@ -38,6 +43,8 @@ const QuizQuestionPickerDrawer = ({
   open,
   courseId,
   accountId,
+  courses,
+  defaultViewMode = 'ALL',
   quiz,
   onClose,
   onSaved,
@@ -191,6 +198,8 @@ const QuizQuestionPickerDrawer = ({
           <CourseQuestionList
             courseId={courseId}
             accountId={accountId}
+            courses={courses}
+            defaultViewMode={defaultViewMode}
             readOnly
             selectionMode
             selectedQuestionIds={draftQuestionIds}

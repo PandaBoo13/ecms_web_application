@@ -50,6 +50,23 @@ import { requestApi } from '@/services/api/request/requestApi';
 import type { CourseDetailResponse } from '@/services/types/course/course';
 import { resolveMaxCertificateScore } from '@/utils/courseScore';
 
+type CourseOwnerFields = {
+  teacherId?: number;
+  createdById?: number;
+  teacher?: { id?: number } | null;
+  createdBy?: { id?: number } | null;
+};
+
+const extractLecturerAccountId = (
+  course: CourseDetailResponse | null,
+): number | undefined => {
+  const c = course as (CourseDetailResponse & CourseOwnerFields) | null;
+  if (!c) return undefined;
+  const candidate =
+    c.teacherId ?? c.teacher?.id ?? c.createdById ?? c.createdBy?.id;
+  return typeof candidate === 'number' && candidate > 0 ? candidate : undefined;
+};
+
 const extractErrorMessage = (err: unknown, fallback: string): string => {
   const e = err as {
     response?: { data?: { message?: string } };
@@ -229,6 +246,21 @@ const CourseEditPage = () => {
     [course?.sessions],
   );
 
+  const lecturerAccountId = useMemo(
+    () => extractLecturerAccountId(course),
+    [course],
+  );
+
+  const loadedCourseId = course?.id;
+  const loadedCourseTitle = course?.title;
+  const currentCourseOption = useMemo(
+    () =>
+      loadedCourseId && loadedCourseTitle
+        ? [{ id: loadedCourseId, title: loadedCourseTitle }]
+        : [],
+    [loadedCourseId, loadedCourseTitle],
+  );
+
   if (isInitialLoading) return <PageLoading tip="Đang tải khóa học..." />;
   if (error) {
     return (
@@ -329,7 +361,13 @@ const CourseEditPage = () => {
           Câu hỏi
         </span>
       ),
-      children: <CourseQuestionList courseId={courseId} />,
+      children: (
+        <CourseQuestionList
+          courseId={courseId}
+          accountId={lecturerAccountId}
+          courses={currentCourseOption}
+        />
+      ),
     },
     {
       key: 'quizzes',
@@ -339,7 +377,13 @@ const CourseEditPage = () => {
           Quiz
         </span>
       ),
-      children: <QuizListCard courseId={courseId} />,
+      children: (
+        <QuizListCard
+          courseId={courseId}
+          accountId={lecturerAccountId}
+          courses={currentCourseOption}
+        />
+      ),
     },
     {
       key: 'enrollments',

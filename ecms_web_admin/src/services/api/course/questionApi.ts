@@ -5,70 +5,59 @@ import type {
   QuestionResponse,
   QuestionCreateRequest,
   QuestionImportResult,
+  QuestionLecturerSearchParams,
 } from '../../types/course/question';
-
-export interface QuestionLecturerSearchParams {
-  accountId: number;
-  courseId?: number | null;
-  lessonId?: number;
-  questionType?: string;
-  status?: string;
-  hashtag?: string;
-  search?: string;
-  page?: number;
-  size?: number;
-}
 
 export const questionApi = {
   search: async (
-    courseId: number, params?: Record<string, unknown>,
+    courseId: number,
+    params?: Record<string, unknown>,
   ): Promise<PageResponse<QuestionResponse>> => {
     const { data } = await api.get<RequestResponse<PageResponse<QuestionResponse>>>(
-      API_ENDPOINT.QUESTIONS(courseId), { params });
+      API_ENDPOINT.QUESTIONS(courseId),
+      { params },
+    );
     return data.data;
   },
 
   searchByLecturer: async (
+    courseId: number,
     params: QuestionLecturerSearchParams,
-    courseId?: number | null,
   ): Promise<PageResponse<QuestionResponse>> => {
-    const targetCourseId = courseId ?? params.courseId;
-    const url = targetCourseId
-      ? API_ENDPOINT.QUESTIONS_BY_LECTURER(targetCourseId)
-      : '/api/instructor/questions'; // đổi đúng route tổng của backend nếu có
-
-    const { courseId: _ignored, ...queryParams } = params;
     const { data } = await api.get<RequestResponse<PageResponse<QuestionResponse>>>(
-      url,
-      {
-        params: {
-          ...queryParams,
-          ...(targetCourseId ? { courseId: targetCourseId } : {}),
-        },
-      },
+      API_ENDPOINT.QUESTIONS_BY_LECTURER(courseId),
+      { params },
     );
     return data.data;
   },
 
   getById: async (courseId: number, id: number): Promise<QuestionResponse> => {
     const { data } = await api.get<RequestResponse<QuestionResponse>>(
-      API_ENDPOINT.QUESTION_DETAIL(courseId, id));
+      API_ENDPOINT.QUESTION_DETAIL(courseId, id),
+    );
     return data.data;
   },
 
   create: async (
-    courseId: number, payload: QuestionCreateRequest,
+    courseId: number,
+    payload: QuestionCreateRequest,
   ): Promise<QuestionResponse> => {
     const { data } = await api.post<RequestResponse<QuestionResponse>>(
-      API_ENDPOINT.QUESTIONS(courseId), payload);
+      API_ENDPOINT.QUESTIONS(courseId),
+      payload,
+    );
     return data.data;
   },
 
   update: async (
-    courseId: number, id: number, payload: QuestionCreateRequest,
+    courseId: number,
+    id: number,
+    payload: QuestionCreateRequest,
   ): Promise<QuestionResponse> => {
     const { data } = await api.put<RequestResponse<QuestionResponse>>(
-      API_ENDPOINT.QUESTION_DETAIL(courseId, id), payload);
+      API_ENDPOINT.QUESTION_DETAIL(courseId, id),
+      payload,
+    );
     return data.data;
   },
 
@@ -77,7 +66,8 @@ export const questionApi = {
   },
 
   importExcel: async (
-    courseId: number, file: File,
+    courseId: number,
+    file: File,
   ): Promise<QuestionImportResult> => {
     const formData = new FormData();
     formData.append('file', file);

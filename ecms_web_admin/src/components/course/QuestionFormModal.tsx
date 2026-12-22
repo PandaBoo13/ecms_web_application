@@ -17,11 +17,11 @@ import { questionApi } from '@/services/api/course/questionApi';
 import type {
   QuestionResponse,
   QuestionCreateRequest,
-  QuestionType,
-  CourseResourceResponse,
   QuestionImportResult,
   QuestionImportRowError,
-} from '@/services/types/course';
+} from '@/services/types/course/question';
+import type { QuestionType } from '@/services/types/course/enums';
+import type { CourseResourceResponse } from '@/services/types/course';
 
 const { Dragger } = Upload;
 
@@ -187,7 +187,7 @@ const QuestionFormModal = ({
         explanation: values.explanation?.trim() || undefined,
         hashtag: values.hashtag?.trim() || undefined,
         points: values.points ?? 1,
-        orderIndex: values.orderIndex,
+        orderIndex: values.orderIndex ?? undefined,
         status: values.status || 'ACTIVE',
       };
 
