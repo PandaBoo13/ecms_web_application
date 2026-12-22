@@ -775,13 +775,17 @@ export default function FaceAttendanceModal({
             {/* Cột trái: Camera */}
             <div className="lg:col-span-6 flex flex-col gap-2.5 min-w-0">
               <div className="relative w-full aspect-[4/3] max-h-[400px] flex items-center justify-center overflow-hidden rounded-2xl border-2 border-slate-800 bg-slate-900 shadow-md">
-                <video
-                  ref={videoRef}
-                  autoPlay
-                  playsInline
-                  muted
-                  className={`w-full h-full object-cover transform -scale-x-100 ${isCameraActive ? 'block' : 'hidden'}`}
-                />
+               <video
+  ref={videoRef}
+  autoPlay
+  playsInline
+  muted
+  style={{
+    transform: 'scaleX(-1)',
+    WebkitTransform: 'scaleX(-1)',
+  }}
+  className={`w-full h-full object-cover ${isCameraActive ? 'block' : 'hidden'}`}
+/>
 
                 {!isCameraActive && (
                   <div className="p-8 text-center text-slate-400 flex flex-col items-center gap-2">
