@@ -44,4 +44,16 @@ public interface QuizAttemptRepository extends IRepository<QuizAttempt, Long> {
     List<QuizAttempt> findExpiredCandidates(
             @Param("status") QuizAttemptStatus status,
             @Param("cutoff") LocalDateTime cutoff);
+
+    @Query("""
+    SELECT COUNT(DISTINCT qa.resource.id) FROM QuizAttempt qa
+    WHERE qa.enrollment.id = :enrollmentId
+      AND qa.course.id = :courseId
+      AND qa.isPassed = true
+      AND qa.resource.status = com.ecms_web_application.OC01.entity.enums.ResourceStatus.PUBLISHED
+      AND qa.resource.resourceType = com.ecms_web_application.OC01.entity.enums.ResourceType.QUIZ
+""")
+    long countPassedPublishedQuizzes(
+            @Param("enrollmentId") Long enrollmentId,
+            @Param("courseId") Long courseId);
 }

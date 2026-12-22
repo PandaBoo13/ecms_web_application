@@ -49,7 +49,8 @@ public class QuizAttempt {
     @Enumerated(EnumType.STRING)
     @Column(nullable = false, length = 20)
     private QuizAttemptStatus status = QuizAttemptStatus.IN_PROGRESS;
-
+    @Column(name = "account_id", nullable = false)
+    private Long accountId;
     @Column(name = "started_at", nullable = false) private LocalDateTime startedAt;
     @Column(name = "submitted_at") private LocalDateTime submittedAt;
     @Column(name = "time_spent")   private Integer timeSpent;

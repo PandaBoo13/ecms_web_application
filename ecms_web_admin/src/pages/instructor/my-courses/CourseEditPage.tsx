@@ -9,19 +9,16 @@ import {
   Col,
   Button,
   Modal,
-  Tooltip,
   Tag,
 } from 'antd';
 import {
   SendOutlined,
   RollbackOutlined,
+  CopyOutlined,
   TeamOutlined,
   DollarOutlined,
   BookOutlined,
   CalendarOutlined,
-  EditOutlined,
-  ClockCircleOutlined,
-  LockOutlined,
   InfoCircleOutlined,
   QuestionCircleOutlined,
   CheckSquareOutlined,
@@ -38,6 +35,7 @@ import StatusTag from '@/components/common/StatusTag';
 import MoneyDisplay from '@/components/common/MoneyDisplay';
 
 import CourseOverviewTab from '@/components/course/CourseOverviewTab';
+import CourseCopyModal from '@/components/course/CourseCopyModal';
 import ResourceManager from '@/components/course/ResourceManager';
 import CourseSessionList from '@/components/course/CourseSessionList';
 import CourseAttendanceMatrix from '@/components/course/CourseAttendanceMatrix';
@@ -51,6 +49,23 @@ import { courseApi } from '@/services/api/course';
 import { requestApi } from '@/services/api/request/requestApi';
 import type { CourseDetailResponse } from '@/services/types/course/course';
 import { resolveMaxCertificateScore } from '@/utils/courseScore';
+
+type CourseOwnerFields = {
+  teacherId?: number;
+  createdById?: number;
+  teacher?: { id?: number } | null;
+  createdBy?: { id?: number } | null;
+};
+
+const extractLecturerAccountId = (
+  course: CourseDetailResponse | null,
+): number | undefined => {
+  const c = course as (CourseDetailResponse & CourseOwnerFields) | null;
+  if (!c) return undefined;
+  const candidate =
+    c.teacherId ?? c.teacher?.id ?? c.createdById ?? c.createdBy?.id;
+  return typeof candidate === 'number' && candidate > 0 ? candidate : undefined;
+};
 
 const extractErrorMessage = (err: unknown, fallback: string): string => {
   const e = err as {
@@ -79,27 +94,6 @@ const CourseEditPage = () => {
   const [isSubmittingReview, setIsSubmittingReview] = useState(false);
   const [isWithdrawingReview, setIsWithdrawingReview] = useState(false);
 
-  useEffect(() => {
-    setActiveTab(requestedTab && COURSE_TAB_KEYS.includes(requestedTab) ? requestedTab : 'info');
-  }, [courseId, requestedTab]);
-
-  const handleTabChange = (key: string) => {
-    setActiveTab(key);
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.set('tab', key);
-    setSearchParams(nextParams, { replace: true });
-  };
-
-  const handleInitialAttendanceSessionOpened = () => {
-    const nextParams = new URLSearchParams(searchParams);
-    nextParams.delete('sessionId');
-    nextParams.delete('enrollmentId');
-    setSearchParams(nextParams, { replace: true });
-  };
-
-  // ══════════════════════════════════════════════════════════════
-  // FETCH COURSE
-  // ══════════════════════════════════════════════════════════════
   const fetchCourse = useCallback(
     async (isSilent = false) => {
       if (!courseId || Number.isNaN(courseId)) {
@@ -131,9 +125,6 @@ const CourseEditPage = () => {
     [fetchCourse],
   );
 
-  // ══════════════════════════════════════════════════════════════
-  // GỬI YÊU CẦU KIỂM DUYỆT
-  // ══════════════════════════════════════════════════════════════
   const handleSubmitReview = () => {
     if (!course) return;
 
@@ -166,9 +157,7 @@ const CourseEditPage = () => {
         className: '!rounded-lg !font-medium',
       },
       cancelText: 'Hủy',
-      cancelButtonProps: {
-        className: '!rounded-lg',
-      },
+      cancelButtonProps: { className: '!rounded-lg' },
       onOk: async () => {
         setIsSubmittingReview(true);
         try {
@@ -199,9 +188,6 @@ const CourseEditPage = () => {
     });
   };
 
-  // ══════════════════════════════════════════════════════════════
-  // THU HỒI YÊU CẦU KIỂM DUYỆT
-  // ══════════════════════════════════════════════════════════════
   const handleWithdrawReview = () => {
     if (!course) return;
 
@@ -235,9 +221,7 @@ const CourseEditPage = () => {
         className: '!rounded-lg !font-medium',
       },
       cancelText: 'Hủy',
-      cancelButtonProps: {
-        className: '!rounded-lg',
-      },
+      cancelButtonProps: { className: '!rounded-lg' },
       onOk: async () => {
         setIsWithdrawingReview(true);
         try {
@@ -255,11 +239,10 @@ const CourseEditPage = () => {
     });
   };
 
-  // ══════════════════════════════════════════════════════════════
-  // DERIVED STATE
-  // ══════════════════════════════════════════════════════════════
   const isOffline = course?.courseType === 'OFFLINE';
   const isLocked = course?.status !== 'DRAFT';
+  const isResourceReadOnly =
+    course?.status !== 'DRAFT' && course?.status !== 'ONGOING';
   const canSubmitReview = course?.status === 'DRAFT';
   const isPendingReview = course?.status === 'PENDING_REVIEW';
 
@@ -268,6 +251,21 @@ const CourseEditPage = () => {
     () =>
       (course?.sessions || []).filter((s) => s.status !== 'CANCELLED').length,
     [course?.sessions],
+  );
+
+  const lecturerAccountId = useMemo(
+    () => extractLecturerAccountId(course),
+    [course],
+  );
+
+  const loadedCourseId = course?.id;
+  const loadedCourseTitle = course?.title;
+  const currentCourseOption = useMemo(
+    () =>
+      loadedCourseId && loadedCourseTitle
+        ? [{ id: loadedCourseId, title: loadedCourseTitle }]
+        : [],
+    [loadedCourseId, loadedCourseTitle],
   );
 
   if (isInitialLoading) return <PageLoading tip="Đang tải khóa học..." />;
@@ -282,49 +280,6 @@ const CourseEditPage = () => {
   }
   if (!course) return <ErrorState description="Không tìm thấy khóa học" />;
 
-  // Chú thích trạng thái gọn ngay trên header
-  const statusHint = (() => {
-    switch (course.status) {
-      case 'DRAFT':
-        return {
-          icon: <EditOutlined className="text-blue-600" />,
-          text: isOffline
-            ? 'Hoàn tất nội dung & lịch buổi học trước khi gửi duyệt'
-            : 'Hoàn tất nội dung & học liệu trước khi gửi duyệt',
-          tooltip:
-            'Khóa học đang ở chế độ chỉnh sửa. Sau khi bấm "Gửi kiểm duyệt", nội dung sẽ tạm khóa cho đến khi có phản hồi.',
-          className: 'text-slate-600 bg-slate-100/90 border-slate-200/80',
-        };
-      case 'PENDING_REVIEW':
-        return {
-          icon: <ClockCircleOutlined className="text-amber-600" />,
-          text: 'Đang chờ duyệt • Tạm khóa chỉnh sửa',
-          tooltip:
-            'Quản trị viên đang kiểm duyệt khóa học. Nếu cần cập nhật lại, hãy bấm "Thu hồi yêu cầu" ở góc phải.',
-          className: 'text-amber-800 bg-amber-50/90 border-amber-200/80',
-        };
-      case 'PLANNED':
-        return {
-          icon: <LockOutlined className="text-indigo-600" />,
-          text: 'Đã duyệt giáo trình • Đang xếp lịch & phòng học',
-          tooltip:
-            'Nội dung giáo trình đã được phê duyệt. Quản trị viên đang hoàn tất lịch và phòng học trước khi mở lớp.',
-          className: 'text-indigo-700 bg-indigo-50/90 border-indigo-200/80',
-        };
-      default:
-        return {
-          icon: <LockOutlined className="text-slate-500" />,
-          text: 'Chế độ chỉ xem cấu trúc & học liệu',
-          tooltip:
-            'Khóa học đã xuất bản nên cấu trúc bài giảng và lịch học được cố định.',
-          className: 'text-slate-600 bg-slate-100/90 border-slate-200/80',
-        };
-    }
-  })();
-
-  // ══════════════════════════════════════════════════════════════
-  // STAT ITEMS
-  // ══════════════════════════════════════════════════════════════
   const statItems = [
     {
       key: 'students',
@@ -374,9 +329,6 @@ const CourseEditPage = () => {
     },
   ];
 
-  // ══════════════════════════════════════════════════════════════
-  // TAB ITEMS
-  // ══════════════════════════════════════════════════════════════
   const tabItems = [
     {
       key: 'info',
@@ -401,9 +353,10 @@ const CourseEditPage = () => {
       children: (
         <ResourceManager
           courseId={courseId}
+          courseStatus={course.status}
           resources={course.resources || []}
           onRefresh={handleSilentRefresh}
-          readOnly={isLocked}
+          readOnly={isResourceReadOnly}
         />
       ),
     },
@@ -415,7 +368,13 @@ const CourseEditPage = () => {
           Câu hỏi
         </span>
       ),
-      children: <CourseQuestionList courseId={courseId} />,
+      children: (
+        <CourseQuestionList
+          courseId={courseId}
+          accountId={lecturerAccountId}
+          courses={currentCourseOption}
+        />
+      ),
     },
     {
       key: 'quizzes',
@@ -425,16 +384,20 @@ const CourseEditPage = () => {
           Quiz
         </span>
       ),
-      children: <QuizListCard courseId={courseId} />,
+      children: (
+        <QuizListCard
+          courseId={courseId}
+          accountId={lecturerAccountId}
+          courses={currentCourseOption}
+        />
+      ),
     },
     {
       key: 'enrollments',
       label: (
         <span className="inline-flex items-center gap-1.5">
           <TeamOutlined />
-          {course.courseType === 'ONLINE'
-            ? 'Người đã mua khóa'
-            : 'Danh sách học viên'}
+          {course.courseType === 'ONLINE' ? 'Người mua' : 'Học viên'}
         </span>
       ),
       children: (
@@ -471,14 +434,10 @@ const CourseEditPage = () => {
       label: (
         <span className="inline-flex items-center gap-1.5">
           <BarChartOutlined />
-          Tiến độ lớp học
+          Tiến độ
         </span>
       ),
-      children: (
-        <div className="flex flex-col gap-6">
-          <CourseProgressCharts courseId={courseId} />
-        </div>
-      ),
+      children: <CourseProgressCharts courseId={courseId} />,
     },
   ];
 
@@ -523,78 +482,66 @@ const CourseEditPage = () => {
     });
   }
 
-  // ══════════════════════════════════════════════════════════════
-  // RENDER
-  // ══════════════════════════════════════════════════════════════
   return (
     <PageContainer>
       <PageHeader
         title={course.title}
         subtitle={
-          <div className="flex flex-wrap items-center gap-2.5 mt-1">
+          <div className="flex flex-wrap items-center gap-2 mt-1">
             <Tag className="!m-0 !font-mono !text-xs !font-medium !rounded-md !bg-slate-50 !border-slate-200 !text-slate-600">
               {course.code}
             </Tag>
             <StatusTag status={course.status} />
             <StatusTag status={course.courseType} />
-
-            <span className="text-slate-300 hidden sm:inline select-none">
-              |
-            </span>
-
-            <Tooltip title={statusHint.tooltip} placement="bottomLeft">
-              <span
-                className={`inline-flex items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-[12px] font-medium cursor-help transition-colors ${statusHint.className}`}
-              >
-                {statusHint.icon}
-                <span>{statusHint.text}</span>
-                <InfoCircleOutlined className="text-[11px] opacity-60" />
-              </span>
-            </Tooltip>
           </div>
         }
         backButton
         backTo="/instructor/courses"
         extra={
-          (canSubmitReview || isPendingReview) && (
-            <Space size={8} wrap>
-              {canSubmitReview && (
-                <Button
-                  type="primary"
-                  icon={<SendOutlined />}
-                  loading={isSubmittingReview}
-                  onClick={handleSubmitReview}
-                  className="!rounded-lg !font-medium"
-                >
-                  Gửi kiểm duyệt
-                </Button>
-              )}
+          <Space size={8} wrap>
+            <Button
+              icon={<CopyOutlined />}
+              onClick={() => setIsCopyModalOpen(true)}
+              className="!rounded-lg !font-medium"
+            >
+              Nhân bản
+            </Button>
 
-              {isPendingReview && (
-                <Button
-                  danger
-                  icon={<RollbackOutlined />}
-                  loading={isWithdrawingReview}
-                  onClick={handleWithdrawReview}
-                  className="!rounded-lg !font-medium"
-                >
-                  Thu hồi yêu cầu
-                </Button>
-              )}
-            </Space>
-          )
+            {canSubmitReview && (
+              <Button
+                type="primary"
+                icon={<SendOutlined />}
+                loading={isSubmittingReview}
+                onClick={handleSubmitReview}
+                className="!rounded-lg !font-medium"
+              >
+                Gửi kiểm duyệt
+              </Button>
+            )}
+
+            {isPendingReview && (
+              <Button
+                danger
+                icon={<RollbackOutlined />}
+                loading={isWithdrawingReview}
+                onClick={handleWithdrawReview}
+                className="!rounded-lg !font-medium"
+              >
+                Thu hồi yêu cầu
+              </Button>
+            )}
+          </Space>
         }
       />
 
-      {/* Hàng thẻ thống kê chỉ số */}
-      <Row gutter={[14, 14]} className="mb-4">
+      <Row gutter={[12, 12]} className="mb-4">
         {statItems.map((item) => (
           <Col xs={12} sm={6} key={item.key}>
             <Card
-              styles={{ body: { padding: '16px 18px' } }}
+              styles={{ body: { padding: '14px 16px' } }}
               className="h-full !rounded-xl border-slate-200/90 shadow-none"
             >
-              <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center justify-between gap-2 mb-2">
                 <span className="text-xs font-medium text-slate-500 uppercase tracking-wide">
                   {item.label}
                 </span>
@@ -604,7 +551,6 @@ const CourseEditPage = () => {
                   {item.icon}
                 </span>
               </div>
-
               <div className="text-lg sm:text-xl font-bold text-slate-900 truncate">
                 {item.value}
               </div>
@@ -613,7 +559,6 @@ const CourseEditPage = () => {
         ))}
       </Row>
 
-      {/* Khối nội dung chi tiết dạng Tabs */}
       <Card
         styles={{ body: { padding: '6px 20px 20px' } }}
         className="!rounded-xl border-slate-200/90 shadow-none"
@@ -622,10 +567,16 @@ const CourseEditPage = () => {
           activeKey={activeTab}
           onChange={handleTabChange}
           items={tabItems}
-          moreIcon={null}
           className="[&_.ant-tabs-nav]:!mb-5 [&_.ant-tabs-nav-list]:!flex-nowrap"
         />
       </Card>
+
+      <CourseCopyModal
+        open={isCopyModalOpen}
+        course={course}
+        mode="instructor"
+        onClose={() => setIsCopyModalOpen(false)}
+      />
     </PageContainer>
   );
 };

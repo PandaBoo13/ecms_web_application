@@ -42,6 +42,7 @@ import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
 import DateDisplay from '@/components/common/DateDisplay';
 import { useDebounce } from '@/hooks/useDebounce';
+import { useTranslation } from '@/hooks/useTranslation';
 import { categoryApi } from '@/services/api/course';
 import type {
   CategoryResponse,
@@ -674,6 +675,7 @@ const CategoryDrawer = ({
 // MAIN PAGE COMPONENT
 // ══════════════════════════════════════════════════════════════════
 const CategoryListPage = () => {
+  const { t } = useTranslation();
   const [treeData, setTreeData] = useState<CategoryTreeNode[]>([]);
   const [loading, setLoading] = useState(false);
   const [searchInput, setSearchInput] = useState('');
@@ -970,8 +972,8 @@ const CategoryListPage = () => {
   return (
     <PageContainer>
       <PageHeader
-        title="Quản lý Danh mục"
-        subtitle="Cấu trúc cây danh mục (Cha - Con) phân loại khóa học của trung tâm"
+        title={t('page.category.title')}
+        subtitle={t('page.category.subtitle')}
         extra={
           <Space size={8}>
             <Button

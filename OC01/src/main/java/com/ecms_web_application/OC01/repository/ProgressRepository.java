@@ -58,4 +58,36 @@ public interface ProgressRepository extends IRepository<Progress, Long> {
           AND p.progressPercentage >= 100
     """)
     int markHasUncompletedNewContent(@Param("courseId") Long courseId);
+    @Query("""
+    SELECT COUNT(DISTINCT p.referenceId) FROM Progress p, CourseResource r
+    WHERE p.enrollment.id = :enrollmentId
+      AND p.course.id = :courseId
+      AND p.progressType = :videoScope
+      AND p.status = com.ecms_web_application.OC01.entity.enums.ProgressStatus.COMPLETED
+      AND r.id = p.referenceId
+      AND r.course.id = :courseId
+      AND r.status = com.ecms_web_application.OC01.entity.enums.ResourceStatus.PUBLISHED
+      AND r.resourceType = com.ecms_web_application.OC01.entity.enums.ResourceType.VIDEO
+""")
+    long countCompletedPublishedVideos(
+            @Param("enrollmentId") Long enrollmentId,
+            @Param("courseId") Long courseId,
+            @Param("videoScope") ProgressScope videoScope);
+    @Query("""
+    SELECT COUNT(DISTINCT p.referenceId) FROM Progress p, CourseResource r
+    WHERE p.enrollment.id = :enrollmentId
+      AND p.course.id = :courseId
+      AND p.progressType = com.ecms_web_application.OC01.entity.enums.ProgressScope.RESOURCE
+      AND p.status IN (
+          com.ecms_web_application.OC01.entity.enums.ProgressStatus.COMPLETED,
+          com.ecms_web_application.OC01.entity.enums.ProgressStatus.PASSED
+      )
+      AND r.id = p.referenceId
+      AND r.course.id = :courseId
+      AND r.status = com.ecms_web_application.OC01.entity.enums.ResourceStatus.PUBLISHED
+      AND r.resourceType = com.ecms_web_application.OC01.entity.enums.ResourceType.VIDEO
+""")
+    long countCompletedPublishedVideos(
+            @Param("enrollmentId") Long enrollmentId,
+            @Param("courseId") Long courseId);
 }

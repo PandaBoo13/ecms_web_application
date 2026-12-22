@@ -77,8 +77,10 @@ const LoginPage = () => {
 
       // Redirect theo role
       const from = (location.state as { from?: { pathname: string } })?.from?.pathname;
-      if (from) {
+      if (from && from !== '/' && from !== '/login') {
         navigate(from, { replace: true });
+      } else if (user.roleCode === ROLE.ACADEMIC_ADMIN) {
+        navigate('/admin/courses', { replace: true });
       } else if (isAdmin()) {
         navigate('/admin/dashboard', { replace: true });
       } else if (isInstructor()) {

@@ -34,6 +34,7 @@ import toast from 'react-hot-toast';
 
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
+import { useTranslation } from '@/hooks/useTranslation';
 import { authApi } from '@/services/api/auth';
 import { fileApi, extractFileUrl } from '../services/api/files';
 import { useAuth } from '@/hooks/useAuth';
@@ -71,6 +72,7 @@ const uploadAvatarFile = async (file: File): Promise<string> => {
 };
 
 const ProfilePage = () => {
+  const { t } = useTranslation();
   const { user, setUser } = useAuth();
   const [profileForm] = Form.useForm<UpdateProfileRequest>();
   const [passwordForm] = Form.useForm<ChangePasswordRequest>();
@@ -235,8 +237,8 @@ const ProfilePage = () => {
   return (
     <PageContainer>
       <PageHeader
-        title="Hồ sơ cá nhân"
-        subtitle="Quản lý thông tin định danh, ảnh đại diện và bảo mật tài khoản của bạn"
+        title={t('page.profile.title')}
+        subtitle={t('page.profile.subtitle')}
       />
 
       <Row gutter={[20, 20]} align="stretch">

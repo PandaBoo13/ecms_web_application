@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Select, Tooltip } from 'antd';
 import toast from 'react-hot-toast';
 import { leadApi } from '@/services/api/leads';
+import { useTranslation } from '@/hooks/useTranslation';
 
 interface Props {
   value?: string;
@@ -9,36 +10,18 @@ interface Props {
   style?: React.CSSProperties;
 }
 
-const WORK_STATUS_OPTIONS = [
-  {
-    value: 'AVAILABLE',
-    label: 'Sẵn sàng nhận khách',
-    color: 'success',
-    tooltip: 'Đang trong ca trực và sẵn sàng nhận thông báo khách mới qua WebSocket.',
-  },
-  {
-    value: 'BUSY',
-    label: 'Đang bận tư vấn',
-    color: 'warning',
-    tooltip: 'Đang trong cuộc gọi tư vấn, tạm thời không nhận thêm lead.',
-  },
-  {
-    value: 'ON_LEAVE',
-    label: 'Nghỉ phép',
-    color: 'default',
-    tooltip: 'Đang nghỉ phép, hệ thống sẽ bỏ qua không gửi thông báo lead mới.',
-  },
-  {
-    value: 'SICK_LEAVE',
-    label: 'Nghỉ bệnh',
-    color: 'error',
-    tooltip: 'Đang nghỉ ốm, hệ thống sẽ bỏ qua không gửi thông báo lead mới.',
-  },
-];
+const WORK_STATUS_KEYS = ['AVAILABLE', 'BUSY', 'ON_LEAVE', 'SICK_LEAVE'] as const;
 
 export const ConsultantWorkStatusWidget = ({ value, onChange, style }: Props) => {
+  const { t } = useTranslation();
   const [currentStatus, setCurrentStatus] = useState<string>(value || 'AVAILABLE');
   const [loading, setLoading] = useState(false);
+
+  const workStatusOptions = WORK_STATUS_KEYS.map((key) => ({
+    value: key,
+    label: t(`workStatus.${key}`),
+    tooltip: t(`workStatus.${key}.tooltip`),
+  }));
 
   useEffect(() => {
     if (value) {
@@ -81,8 +64,8 @@ export const ConsultantWorkStatusWidget = ({ value, onChange, style }: Props) =>
       setCurrentStatus(newVal);
       onChange?.(newVal);
       window.dispatchEvent(new CustomEvent('CONSULTANT_WORK_STATUS_CHANGED', { detail: newVal }));
-      const opt = WORK_STATUS_OPTIONS.find((o) => o.value === newVal);
-      toast.success(`Đã chuyển trạng thái: ${opt?.label || newVal}`);
+      const opt = workStatusOptions.find((o) => o.value === newVal);
+      toast.success(`${t('common.status')}: ${opt?.label || newVal}`);
     } catch (err) {
       const e = err as { message?: string };
       toast.error(e?.message || 'Không thể cập nhật trạng thái làm việc');
@@ -91,16 +74,16 @@ export const ConsultantWorkStatusWidget = ({ value, onChange, style }: Props) =>
     }
   };
 
-  const selectedOpt = WORK_STATUS_OPTIONS.find((o) => o.value === currentStatus);
+  const selectedOpt = workStatusOptions.find((o) => o.value === currentStatus);
 
   return (
-    <Tooltip title={selectedOpt?.tooltip || 'Trạng thái làm việc của tư vấn viên'}>
+    <Tooltip title={selectedOpt?.tooltip || t('common.status')}>
       <Select
         value={currentStatus}
         onChange={handleChange}
         loading={loading}
         style={{ width: 195, height: 38, ...style }}
-        options={WORK_STATUS_OPTIONS.map((o) => ({
+        options={workStatusOptions.map((o) => ({
           value: o.value,
           label: (
             <span style={{ fontSize: 13, fontWeight: 500 }}>

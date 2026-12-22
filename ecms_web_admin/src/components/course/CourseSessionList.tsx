@@ -51,6 +51,7 @@ import { sessionApi } from '@/services/api/course';
 import { adminUserApi } from '@/services/api/admin';
 import type {
   CourseDetailResponse,
+  ProgressType,
   SessionResponse,
   SessionGenerationResult,
 } from '@/services/types/course';
@@ -58,11 +59,28 @@ import type { AccountResponse } from '@/services/types/user';
 
 const { Text } = Typography;
 
+export type SessionCourseInfo = Pick<
+  CourseDetailResponse,
+  | 'status'
+  | 'startDate'
+  | 'endDate'
+  | 'scheduleDays'
+  | 'sessionStartTime'
+  | 'sessionEndTime'
+  | 'totalSessionsExpected'
+  | 'teacherId'
+  | 'roomId'
+> & {
+  progressType?: ProgressType;
+  teacher?: { id?: number };
+  room?: { id?: number };
+};
+
 interface Props {
   courseId: number;
   sessions: SessionResponse[];
   onRefresh: () => void;
-  course?: CourseDetailResponse;
+  course?: SessionCourseInfo;
   readOnly?: boolean;
 }
 
@@ -72,7 +90,7 @@ interface AssignState {
   type: 'substitute' | 'assistant';
 }
 
-// ✅ Đã fix: Mapping theo quy ước Backend (2 = T2, ..., 8 = CN)
+// Mapping theo quy ước Backend (2 = T2, ..., 8 = CN)
 const DAY_LABELS: Record<number, string> = {
   2: 'T2',
   3: 'T3',
@@ -86,7 +104,7 @@ const DAY_LABELS: Record<number, string> = {
 const formatScheduleDays = (days?: number[]): string => {
   if (!days || days.length === 0) return '—';
   return [...days]
-    .sort((a, b) => a - b) // ✅ Đã fix: Sort trực tiếp theo số (2 -> 8)
+    .sort((a, b) => a - b)
     .map((d) => DAY_LABELS[d] ?? `#${d}`)
     .join(', ');
 };
@@ -194,14 +212,8 @@ const CourseSessionList = ({
     const sessionEndTime = course?.sessionEndTime;
     const totalSessionsExpected = course?.totalSessionsExpected;
 
-    const courseWithNested = course as CourseDetailResponse & {
-      teacher?: { id?: number };
-      room?: { id?: number };
-    };
-    const hasTeacher = Boolean(
-      course?.teacherId ?? courseWithNested?.teacher?.id,
-    );
-    const hasRoom = Boolean(course?.roomId ?? courseWithNested?.room?.id);
+    const hasTeacher = Boolean(course?.teacherId ?? course?.teacher?.id);
+    const hasRoom = Boolean(course?.roomId ?? course?.room?.id);
 
     const missing: string[] = [];
     if (!startDate) missing.push('Ngày bắt đầu');
@@ -240,7 +252,6 @@ const CourseSessionList = ({
     [sessions, selectedRowKeys],
   );
 
-  // Không cho xóa các buổi COMPLETED
   const bulkDeletableSessions = useMemo(
     () => selectedSessions.filter((s) => s.status !== 'COMPLETED'),
     [selectedSessions],
@@ -252,7 +263,6 @@ const CourseSessionList = ({
     (s) => s.status === 'SCHEDULED',
   );
 
-  // Tự động dọn dẹp selection nếu session biến mất khỏi danh sách
   useEffect(() => {
     setSelectedRowKeys((prev) => {
       if (prev.length === 0) return prev;
@@ -265,14 +275,11 @@ const CourseSessionList = ({
   // ══════════════════════════════════════════════════════════════
   // HANDLERS
   // ══════════════════════════════════════════════════════════════
-
-  // Handler Xóa hàng loạt
   const handleBulkDelete = useCallback(async () => {
     if (isReadOnly || bulkDeletableSessions.length === 0) return;
     setBulkDeleteLoading(true);
     try {
       const idsToDelete = bulkDeletableSessions.map((s) => s.id);
-
       const result = await sessionApi.bulkDelete(courseId, idsToDelete);
 
       if (result.skippedIds.length === 0) {
@@ -287,7 +294,6 @@ const CourseSessionList = ({
         );
       }
 
-      // Nếu drawer đang mở đúng session vừa xóa → đóng
       setDrawerState((prev) =>
         prev?.session?.id && result.deletedIds.includes(prev.session.id)
           ? null
@@ -297,11 +303,13 @@ const CourseSessionList = ({
       setSelectedRowKeys([]);
       setBulkDeleteOpen(false);
       refreshAll();
-    } catch (err: any) {
+    } catch (err: unknown) {
+      const e = err as {
+        response?: { data?: { message?: string } };
+        message?: string;
+      };
       toast.error(
-        err?.response?.data?.message ||
-          err?.message ||
-          'Xóa hàng loạt thất bại',
+        e?.response?.data?.message || e?.message || 'Xóa hàng loạt thất bại',
       );
     } finally {
       setBulkDeleteLoading(false);
@@ -837,7 +845,7 @@ const CourseSessionList = ({
             ]
       }
       width={560}
-      destroyOnClose
+      destroyOnHidden
       maskClosable={!generateLoading}
       closable={!generateLoading}
     >
@@ -1024,7 +1032,7 @@ const CourseSessionList = ({
     <SessionDrawer
       open={Boolean(drawerState)}
       courseId={courseId}
-      course={course}
+      course={course as CourseDetailResponse | undefined}
       session={drawerState?.session ?? null}
       initialMode={drawerState?.mode ?? 'view'}
       readOnly={isReadOnly}
@@ -1033,12 +1041,15 @@ const CourseSessionList = ({
         refreshAll();
         const targetId = drawerState?.session?.id;
         if (targetId) {
-          sessionApi.list(courseId).then((list) => {
-            const updated = list.find((item) => item.id === targetId);
-            setDrawerState((prev) =>
-              prev && updated ? { ...prev, session: updated } : null,
-            );
-          });
+          sessionApi
+            .list(courseId)
+            .then((list) => {
+              const updated = list.find((item) => item.id === targetId);
+              setDrawerState((prev) =>
+                prev && updated ? { ...prev, session: updated } : null,
+              );
+            })
+            .catch(() => {});
         }
       }}
       onRequestCancel={(s) => openCancel(s)}
@@ -1128,7 +1139,6 @@ const CourseSessionList = ({
           scroll={{ x: 'max-content' }}
           loading={loading}
           size="middle"
-          // Row Selection
           rowSelection={
             isReadOnly
               ? undefined
@@ -1172,7 +1182,7 @@ const CourseSessionList = ({
           okButtonProps={{ danger: true, className: '!rounded-lg' }}
           cancelButtonProps={{ className: '!rounded-lg' }}
           cancelText="Đóng"
-          destroyOnClose
+          destroyOnHidden
         >
           <div className="mt-3">
             <div className="text-xs font-semibold text-slate-600 mb-1.5">
@@ -1220,7 +1230,7 @@ const CourseSessionList = ({
           okButtonProps={{ className: '!rounded-lg' }}
           cancelButtonProps={{ className: '!rounded-lg' }}
           cancelText="Hủy"
-          destroyOnClose
+          destroyOnHidden
         >
           <div className="mt-3 flex flex-col gap-2">
             <Select
@@ -1261,7 +1271,7 @@ const CourseSessionList = ({
           okButtonProps={{ danger: true, className: '!rounded-lg' }}
           cancelButtonProps={{ className: '!rounded-lg' }}
           cancelText="Hủy"
-          destroyOnClose
+          destroyOnHidden
           width={520}
         >
           <div className="mt-3 flex flex-col gap-2.5">

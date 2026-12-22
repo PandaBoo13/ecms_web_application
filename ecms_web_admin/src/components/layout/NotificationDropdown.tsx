@@ -5,6 +5,7 @@ import { BellOutlined, CheckCircleOutlined, CheckOutlined, DeleteOutlined } from
 import toast from 'react-hot-toast';
 
 import { useAuth } from '@/hooks/useAuth';
+import { useTranslation } from '@/hooks/useTranslation';
 import { useWebSocket } from '@/hooks/useWebSocket';
 import { notificationApi } from '@/services/api/notification';
 import { enrollmentApi } from '@/services/api/enrollment';
@@ -77,6 +78,7 @@ const extractLeadId = (item: NotificationResponse): number | null => {
 const NotificationDropdown = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { t } = useTranslation();
   const { subscribe } = useWebSocket();
 
   const [unreadCount, setUnreadCount] = useState(0);
@@ -133,12 +135,10 @@ const NotificationDropdown = () => {
   const isConsultant = user?.roleCode === 'LEAD' || user?.roleCode === 'CONSULTANT';
 
   // ═══ Xác định đường dẫn điều hướng khi click thông báo ═══
+  // ═══ Xác định đường dẫn điều hướng khi click thông báo ═══
   const resolveTargetUrl = useCallback(
     (item: NotificationResponse): string | null => {
       const extra = (item.extraData || {}) as Record<string, unknown>;
-      if (typeof extra.targetUrl === 'string' && extra.targetUrl) {
-        return extra.targetUrl;
-      }
 
       const authUser = user as {
         role?: string;
@@ -156,6 +156,16 @@ const NotificationDropdown = () => {
 
       const isAdmin = roleList.some((r) => r.includes('ADMIN'));
       const isInstructor = roleList.some((r) => r.includes('INSTRUCTOR') || r.includes('TEACHER'));
+
+      if (typeof extra.targetUrl === 'string' && extra.targetUrl) {
+        if (!isAdmin && isInstructor) {
+          return extra.targetUrl.replace(
+            /^\/(?:instructor|admin)\/courses\/(\d+)\/?([?#].*)?$/,
+            (_, id: string, suffix = '') => `/instructor/courses/${id}/edit${suffix}`
+          );
+        }
+        return extra.targetUrl;
+      }
 
       const refType = item.referenceType?.toUpperCase();
       const refId = item.referenceId ?? (extra.courseId as number | undefined);
@@ -176,11 +186,13 @@ const NotificationDropdown = () => {
         const query = item.notificationType === 'SESSION_RESCHEDULED' ? '?tab=sessions' : '';
         if (isAdmin) return `/admin/courses/${extra.courseId}${query}`;
         if (isInstructor) return `/instructor/courses/${extra.courseId}/edit${query}`;
+        if (isInstructor) return `/instructor/courses/${extra.courseId}/edit${query}`;
       }
 
       if (refType === 'REQUEST') {
         if (extra.courseId) {
           if (isAdmin) return `/admin/courses/${extra.courseId}`;
+          if (isInstructor) return `/instructor/courses/${extra.courseId}/edit`;
           if (isInstructor) return `/instructor/courses/${extra.courseId}/edit`;
         }
         if (isAdmin) return '/admin/requests';
@@ -189,6 +201,10 @@ const NotificationDropdown = () => {
 
       if (refType === 'LEAD' && refId) {
         return `/admin/leads?leadId=${refId}`;
+      }
+
+      if (refType === 'STUDENT' && refId) {
+        return `/admin/students?studentId=${refId}`;
       }
 
       return null;
@@ -765,12 +781,12 @@ const NotificationDropdown = () => {
     if (!iso) return '';
     const diff = Date.now() - new Date(iso).getTime();
     const m = Math.floor(diff / 60000);
-    if (m < 1) return 'vừa xong';
-    if (m < 60) return `${m} phút trước`;
+    if (m < 1) return t('notif.justNow');
+    if (m < 60) return `${m} ${t('notif.minutesAgo')}`;
     const h = Math.floor(m / 60);
-    if (h < 24) return `${h} giờ trước`;
+    if (h < 24) return `${h} ${t('notif.hoursAgo')}`;
     const d = Math.floor(h / 24);
-    return `${d} ngày trước`;
+    return `${d} ${t('notif.daysAgo')}`;
   };
 
   // ═══ Content ═══
@@ -806,7 +822,7 @@ const NotificationDropdown = () => {
         }}
       >
         <Text strong style={{ fontSize: 15 }}>
-          Thông báo
+          {t('notif.title')}
         </Text>
         <Button
           type="link"
@@ -816,7 +832,7 @@ const NotificationDropdown = () => {
           disabled={unreadCount === 0}
           style={{ fontSize: 12 }}
         >
-          Đọc tất cả
+          {t('notif.markAllRead')}
         </Button>
       </div>
 
@@ -826,18 +842,18 @@ const NotificationDropdown = () => {
         size="small"
         style={{ padding: '0 8px' }}
         items={[
-          { key: 'all', label: 'Tất cả' },
-          { key: 'unread', label: `Chưa đọc${unreadCount ? ` (${unreadCount})` : ''}` },
+          { key: 'all', label: t('notif.tabAll') },
+          { key: 'unread', label: `${t('notif.tabUnread')}${unreadCount ? ` (${unreadCount})` : ''}` },
         ]}
       />
 
       <div style={{ maxHeight: 460, overflowY: 'auto' }}>
         {loading && notifications.length === 0 ? (
-          <div style={{ padding: 32, textAlign: 'center', color: '#94a3b8' }}>Đang tải...</div>
+          <div style={{ padding: 32, textAlign: 'center', color: '#94a3b8' }}>{t('notif.loading')}</div>
         ) : notifications.length === 0 ? (
           <Empty
             image={Empty.PRESENTED_IMAGE_SIMPLE}
-            description="Không có thông báo"
+            description={t('notif.empty')}
             style={{ padding: 32 }}
           />
         ) : (
@@ -859,10 +875,10 @@ const NotificationDropdown = () => {
                 if (leadId !== null) {
                   if (isClaimed) {
                     const claimedTooltip = isClaimedByMe
-                      ? 'Bạn đã tiếp nhận khách hàng này'
+                      ? t('notif.claimedByMe')
                       : claimInfo?.claimedByName
-                        ? `Đã được ${claimInfo.claimedByName} tiếp nhận`
-                        : 'Khách hàng đã được tư vấn viên khác tiếp nhận';
+                        ? `${t('notif.claimed')}: ${claimInfo.claimedByName}`
+                        : t('notif.claimedByOther');
                     itemActions.push(
                       <Tooltip key="claim" title={claimedTooltip}>
                         <span onClick={(e) => e.stopPropagation()}>
@@ -872,14 +888,14 @@ const NotificationDropdown = () => {
                             icon={<CheckCircleOutlined />}
                             style={{ fontSize: 12, borderRadius: 6 }}
                           >
-                            Đã nhận
+                            {t('notif.claimed')}
                           </Button>
                         </span>
                       </Tooltip>
                     );
                   } else {
                     itemActions.push(
-                      <Tooltip key="claim" title="Nhận tư vấn khách hàng này">
+                      <Tooltip key="claim" title={t('notif.claimTooltip')}>
                         <Button
                           type="primary"
                           size="small"
@@ -889,14 +905,14 @@ const NotificationDropdown = () => {
                           onClick={(e) => handleClaimLead(e, item, leadId)}
                           style={{ fontSize: 12, borderRadius: 6 }}
                         >
-                          Nhận
+                          {t('notif.claim')}
                         </Button>
                       </Tooltip>
                     );
                   }
                 }
                 itemActions.push(
-                  <Tooltip key="del" title="Xóa">
+                  <Tooltip key="del" title={t('notif.deleteTooltip')}>
                     <Button
                       type="text"
                       size="small"
@@ -993,7 +1009,7 @@ const NotificationDropdown = () => {
                   loading={loadingMore}
                   onClick={() => fetchInbox(page + 1, true)}
                 >
-                  Tải thêm thông báo
+                  {t('notif.loadMore')}
                 </Button>
               </div>
             )}

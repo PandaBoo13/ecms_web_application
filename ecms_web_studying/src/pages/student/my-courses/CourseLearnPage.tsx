@@ -41,10 +41,12 @@ import CourseResourceTree from '@/components/course/CourseResourceTree';
 
 import { enrollmentApi } from '@/services/api/enrollment';
 import { courseApi } from '@/services/api/course';
+import { progressApi } from '@/services/api/course/progressApi';
 import { requestApi } from '@/services/api/request';
 import api from '@/services/api/axiosConfig';
 import { API_ENDPOINT } from '@/constants/api-endpoint';
 import type { CourseDetailResponse, CourseResourceResponse } from '@/services/types/course';
+import type { ProgressResponse } from '@/services/types/course/progress';
 import type {
   AttendanceRecordResponse,
   EnrollmentResponse,
@@ -86,6 +88,7 @@ const CourseLearnPage = () => {
 
   const [course, setCourse] = useState<CourseDetailResponse | null>(null);
   const [enrollment, setEnrollment] = useState<EnrollmentResponse | null>(null);
+  const [courseProgress, setCourseProgress] = useState<ProgressResponse | null>(null);
   const [attendance, setAttendance] = useState<AttendanceRecordResponse[]>([]);
   const [documents, setDocuments] = useState<StudentIssuedDocument[]>([]);
   const [loading, setLoading] = useState(true);
@@ -169,9 +172,13 @@ const CourseLearnPage = () => {
       enrollmentApi
         .myEnrollments({ courseId, page: 0, size: 10 })
         .catch(() => null),
+      progressApi
+        .getMyCourseProgress(courseId)
+        .catch(() => null),
     ])
-      .then(async ([courseData, issuedDocs, enrollments]) => {
+      .then(async ([courseData, issuedDocs, enrollments, progressData]) => {
         setCourse(courseData);
+        setCourseProgress(progressData);
         setDocuments(issuedDocs.filter((doc) => doc.courseId === courseId && (doc.status === 'ISSUED' || doc.status === 'REVOKED')));
         const rows = enrollments?.content ?? [];
         const matchedEnrollment =
@@ -195,11 +202,9 @@ const CourseLearnPage = () => {
       .finally(() => setLoading(false));
   }, [courseId, refreshToken]);
 
-  // 🆕 Hàm điều hướng sang trang xem tài liệu
+  // Hàm điều hướng sang trang xem tài liệu
   const handleSelectResource = (resource: CourseResourceResponse) => {
-    // Nếu là Chương (CHAPTER) thì không chuyển trang
     if (resource.resourceType === 'CHAPTER') return;
-    // Chuyển sang trang Viewer
     navigate(`/student/courses/${courseId}/learn/${resource.id}`);
   };
 
@@ -325,75 +330,54 @@ const CourseLearnPage = () => {
   }
 
   const progressPercent = Math.round(
-    (enrollment as { progressPercentage?: number } | null)
-      ?.progressPercentage ?? 0,
+    Number(
+      courseProgress?.progressPercentage
+      ?? (enrollment as { progressPercentage?: number } | null)
+        ?.progressPercentage
+      ?? 0,
+    ),
   );
-  const isCompleted = enrollment?.status === 'COMPLETED';
-  const enrollmentStatusMeta: Record<
-    EnrollmentResponse['status'],
-    { label: string; color: string }
-  > = {
-    PENDING: { label: 'Chờ khai giảng', color: 'warning' },
-    ACTIVE: { label: 'Đang học', color: 'processing' },
-    COMPLETED: { label: 'Hoàn thành', color: 'success' },
-    RESERVED: { label: 'Bảo lưu', color: 'purple' },
-    TERMINATED: { label: 'Chấm dứt ghi danh', color: 'error' },
-  };
-  const completedStatusLabel = `Hoàn thành (${enrollment?.completionResult === 'PASSED'
-    ? 'Đạt'
-    : enrollment?.completionResult === 'FAILED'
-      ? 'Không đạt'
-      : 'Chưa có kết quả'})`;
-  const enrollmentStatusLabel = enrollment?.status === 'COMPLETED'
-    ? completedStatusLabel
-    : enrollment?.status
-      ? enrollmentStatusMeta[enrollment.status].label
-      : 'Đã ghi danh';
-  const enrollmentStatusColor = enrollment?.status === 'COMPLETED'
-    && enrollment.completionResult === 'FAILED'
-    ? 'error'
-    : enrollment?.status
-      ? enrollmentStatusMeta[enrollment.status].color
-      : 'default';
+  const isCompleted =
+    enrollment?.status === 'COMPLETED' || progressPercent === 100;
 
   const statusHint = isCompleted
     ? {
-        icon: <CheckCircleOutlined className="text-emerald-600" />,
-        text: 'Đã hoàn thành khóa học • Có thể xem lại toàn bộ học liệu',
-        tooltip: 'Bạn đã hoàn thành chương trình học của khóa này.',
-        className: 'text-emerald-800 bg-emerald-50/90 border-emerald-200/80',
-      }
+      icon: <CheckCircleOutlined className="text-emerald-600" />,
+      text: 'Đã hoàn thành khóa học • Có thể xem lại toàn bộ học liệu',
+      tooltip: 'Bạn đã hoàn thành chương trình học của khóa này.',
+      className: 'text-emerald-800 bg-emerald-50/90 border-emerald-200/80',
+    }
     : enrollment?.status === 'ACTIVE'
       ? {
-          icon: <PlayCircleOutlined className="text-blue-600" />,
-          text: isOffline
-            ? 'Đang theo học • Theo dõi học liệu & lịch buổi học bên dưới'
-            : 'Đang theo học • Chọn bài giảng bên dưới để tiếp tục',
-          tooltip: 'Tài khoản của bạn đã được kích hoạt đầy đủ quyền học tập.',
-          className: 'text-slate-600 bg-slate-100/90 border-slate-200/80',
-        }
+        icon: <PlayCircleOutlined className="text-blue-600" />,
+        text: isOffline
+          ? 'Đang theo học • Theo dõi học liệu & lịch buổi học bên dưới'
+          : 'Đang theo học • Chọn bài giảng bên dưới để tiếp tục',
+        tooltip: 'Tài khoản của bạn đã được kích hoạt đầy đủ quyền học tập.',
+        className: 'text-slate-600 bg-slate-100/90 border-slate-200/80',
+      }
       : enrollment?.status === 'PENDING'
         ? {
-            icon: <ClockCircleOutlined className="text-amber-600" />,
-            text: 'Chờ khai giảng',
-            tooltip: 'Ghi danh đã được tạo. Khóa học sẽ chuyển sang trạng thái đang học khi đến ngày khai giảng.',
-            className: 'text-amber-800 bg-amber-50/90 border-amber-200/80',
-          }
+          icon: <ClockCircleOutlined className="text-amber-600" />,
+          text: 'Chờ khai giảng',
+          tooltip: 'Ghi danh đã được tạo. Khóa học sẽ chuyển sang trạng thái đang học khi đến ngày khai giảng.',
+          className: 'text-amber-800 bg-amber-50/90 border-amber-200/80',
+        }
         : enrollment?.status === 'RESERVED'
           ? {
-              icon: <ClockCircleOutlined className="text-purple-600" />,
-              text: 'Ghi danh bảo lưu',
-              tooltip: 'Ghi danh của bạn đang được bảo lưu.',
-              className: 'text-purple-800 bg-purple-50/90 border-purple-200/80',
-            }
+            icon: <ClockCircleOutlined className="text-purple-600" />,
+            text: 'Ghi danh bảo lưu',
+            tooltip: 'Ghi danh của bạn đang được bảo lưu.',
+            className: 'text-purple-800 bg-purple-50/90 border-purple-200/80',
+          }
           : enrollment?.status === 'TERMINATED'
             ? {
-                icon: <InfoCircleOutlined className="text-red-600" />,
-                text: 'Ghi danh đã chấm dứt',
-                tooltip: 'Ghi danh của bạn tại khóa học này đã chấm dứt.',
-                className: 'text-red-800 bg-red-50/90 border-red-200/80',
-              }
-          : {
+              icon: <InfoCircleOutlined className="text-red-600" />,
+              text: 'Ghi danh đã chấm dứt',
+              tooltip: 'Ghi danh của bạn tại khóa học này đã chấm dứt.',
+              className: 'text-red-800 bg-red-50/90 border-red-200/80',
+            }
+            : {
               icon: <ClockCircleOutlined className="text-amber-600" />,
               text: 'Ghi danh đang chờ xử lý',
               tooltip: 'Trạng thái ghi danh hiện tại chưa ở mức ACTIVE.',
@@ -462,11 +446,10 @@ const CourseLearnPage = () => {
           Nội dung ({course.resources?.length || 0})
         </span>
       ),
-      // 🆕 Truyền sự kiện onSelectResource vào Tree
       children: (
-        <CourseResourceTree 
-          resources={course.resources || []} 
-          onSelectResource={handleSelectResource} 
+        <CourseResourceTree
+          resources={course.resources || []}
+          onSelectResource={handleSelectResource}
         />
       ),
     },
@@ -584,11 +567,9 @@ const CourseLearnPage = () => {
                   ? 'Chỉ học viên đang học mới có thể tạo đơn xin nghỉ phép'
                   : sessionEnded
                     ? 'Buổi học đã kết thúc — không thể tạo đơn xin nghỉ'
-                    : attendanceTaken
-                      ? 'Buổi học này đã được điểm danh — không thể tạo đơn xin nghỉ phép'
-                      : absenceThresholdReached
-                        ? `Bạn đã đạt ngưỡng vắng tối đa ${course?.maxAbsencePercent ?? 20}%, không thể tạo đơn xin nghỉ phép`
-                        : null;
+                    : absenceThresholdReached
+                      ? `Bạn đã đạt ngưỡng vắng tối đa ${course?.maxAbsencePercent ?? 20}%, không thể tạo đơn xin nghỉ phép`
+                      : null;
 
                 if (row.leaveRequestStatus === 'PENDING') {
                   return (

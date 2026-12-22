@@ -3,7 +3,7 @@ package com.ecms_web_application.OC01.service.impl.course;
 import com.ecms_web_application.OC01.entity.course.QuizAttempt;
 import com.ecms_web_application.OC01.entity.enums.QuizAttemptStatus;
 import com.ecms_web_application.OC01.repository.QuizAttemptRepository;
-import com.ecms_web_application.OC01.service.QuizService;
+import com.ecms_web_application.OC01.service.QuizAttemptService;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -19,7 +19,7 @@ import java.util.List;
  * Chạy mỗi 60 giây.
  * - Load tất cả attempt IN_PROGRESS có timeLimit > 0 và startedAt <= (now - 1 phút)
  *   (1 phút là timeLimit nhỏ nhất có thể — tránh load dư).
- * - Filter chính xác: elapsed >= timeLimit → gọi QuizService.autoSubmitTimedOutAttempt
+ * - Filter chính xác: elapsedSeconds > timeLimit * 60 → gọi QuizAttemptService.autoSubmitTimedOutAttempt
  * - Mỗi attempt chạy trong transaction riêng (nhờ @Transactional trên service method) —
  *   lỗi 1 attempt không ảnh hưởng attempt khác.
  */
@@ -29,7 +29,7 @@ import java.util.List;
 public class QuizTimeoutScheduler {
 
     private final QuizAttemptRepository quizAttemptRepository;
-    private final QuizService quizService;
+    private final QuizAttemptService quizAttemptService;
 
     @Scheduled(fixedDelay = 60_000, initialDelay = 45_000)
     public void autoSubmitTimedOutAttempts() {
@@ -53,12 +53,13 @@ public class QuizTimeoutScheduler {
         int failed = 0;
         for (QuizAttempt attempt : candidates) {
             try {
+                if (attempt.getStartedAt() == null || attempt.getResource() == null) continue;
                 Integer limit = attempt.getResource().getTimeLimit();
                 if (limit == null || limit <= 0) continue;
 
-                long elapsedMinutes = Duration.between(attempt.getStartedAt(), now).toMinutes();
-                if (elapsedMinutes >= limit) {
-                    quizService.autoSubmitTimedOutAttempt(attempt.getId());
+                long elapsedSeconds = Duration.between(attempt.getStartedAt(), now).getSeconds();
+                if (elapsedSeconds > limit * 60L) {
+                    quizAttemptService.autoSubmitTimedOutAttempt(attempt.getId());
                     submitted++;
                 }
             } catch (Exception e) {

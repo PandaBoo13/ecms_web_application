@@ -19,7 +19,7 @@ import CourseLearnPage from '@/pages/student/my-courses/CourseLearnPage';
 
 // 🆕 Import trang xem tài liệu chuyên dụng
 import CourseResourceViewerPage from '@/pages/student/my-courses/CourseResourceViewerPage';
-
+import QuizHistoryPage from '@/pages/student/assignments/QuizHistoryPage';
 import AssignmentListPage from '@/pages/student/assignments/AssignmentListPage';
 import AssignmentDetailPage from '@/pages/student/assignments/AssignmentDetailPage';
 import GradesPage from '@/pages/student/grades/GradesPage';
@@ -77,10 +77,14 @@ export default function AppRouter() {
           <Route path="/student/courses/:id/learn/:resourceId" element={<CourseResourceViewerPage />} />
 
           <Route path="/student/assignments" element={<AssignmentListPage />} />
-          <Route path="/student/assignments/:id" element={<AssignmentDetailPage />} />
+          {/* 🆕 Chi tiết bài tập: cần courseId + quizId để startAttempt & load metadata */}
+          <Route path="/student/assignments/:courseId/:quizId" element={<AssignmentDetailPage />} />
           <Route path="/student/grades" element={<GradesPage />} />
           <Route path="/student/profile" element={<ProfilePage />} />
-
+<Route
+  path="/student/assignments/:courseId/:quizId/history"
+  element={<QuizHistoryPage />}
+/>
           {/* 🆕 Trang Đăng ký khuôn mặt */}
           <Route path="/student/face-enroll" element={<StudentFaceEnrollPage />} />
         </Route>

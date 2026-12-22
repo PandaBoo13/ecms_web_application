@@ -1,10 +1,14 @@
 import { Divider } from 'antd';
 import CourseGeneralInfoTab from './CourseGeneralInfoTab';
 import CourseProgressCharts from './CourseProgressCharts';
-import type { CourseDetailResponse } from '@/services/types/course';
+import type { CourseDetailResponse, ProgressType } from '@/services/types/course';
+
+export type OverviewCourse = Omit<CourseDetailResponse, 'progressType'> & {
+  progressType?: ProgressType;
+};
 
 interface Props {
-  course: CourseDetailResponse;
+  course: OverviewCourse;
   onRefresh: () => void;
 }
 
@@ -16,7 +20,10 @@ const CourseOverviewTab = ({ course, onRefresh }: Props) => {
   return (
     <div className="flex flex-col gap-6">
       {/* 1. Form thông tin chi tiết khóa học */}
-      <CourseGeneralInfoTab course={course} onRefresh={onRefresh} />
+      <CourseGeneralInfoTab
+        course={course as CourseDetailResponse}
+        onRefresh={onRefresh}
+      />
 
       <Divider className="!my-0 border-slate-200" />
 

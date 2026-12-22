@@ -20,23 +20,29 @@ const SearchInput = ({
 }: Props) => {
   const [value, setValue] = useState(propValue ?? '');
   const debounced = useDebounce(value, delay);
-  const isFirstMount = useRef(true);
+  const onSearchRef = useRef(onSearch);
+  onSearchRef.current = onSearch;
+  const lastEmittedRef = useRef(propValue ?? '');
 
   // Synchronize with external value prop (e.g., reset button)
   useEffect(() => {
-    if (propValue !== undefined && propValue !== value) {
+    if (propValue !== undefined && propValue !== lastEmittedRef.current) {
+      lastEmittedRef.current = propValue;
       setValue(propValue);
     }
   }, [propValue]);
 
   useEffect(() => {
-    // Avoid double firing on first render if initial value is empty
-    if (isFirstMount.current) {
-      isFirstMount.current = false;
-      if (!debounced) return;
-    }
-    onSearch(debounced);
-  }, [debounced, onSearch]);
+    if (debounced === lastEmittedRef.current) return;
+    lastEmittedRef.current = debounced;
+    onSearchRef.current(debounced);
+  }, [debounced]);
+
+  const handlePressEnter = () => {
+    if (value === lastEmittedRef.current) return;
+    lastEmittedRef.current = value;
+    onSearchRef.current(value);
+  };
 
   return (
     <Input
@@ -45,7 +51,7 @@ const SearchInput = ({
       placeholder={placeholder}
       value={value}
       onChange={(e) => setValue(e.target.value)}
-      onPressEnter={() => onSearch(value)}
+      onPressEnter={handlePressEnter}
       style={{
         width,
         borderRadius: 8,

@@ -2,7 +2,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Card,
-  Table,
   Button,
   Space,
   Tag,
@@ -14,8 +13,9 @@ import {
   Select,
   Popconfirm,
   Tooltip,
+  Empty,
+  Spin,
 } from 'antd';
-import type { ColumnsType } from 'antd/es/table';
 import {
   PlusOutlined,
   DeleteOutlined,
@@ -25,50 +25,118 @@ import {
   CheckSquareOutlined,
   LockOutlined,
   ClockCircleOutlined,
+  OrderedListOutlined,
+  TrophyOutlined,
+  RedoOutlined,
 } from '@ant-design/icons';
 import toast from 'react-hot-toast';
 
 import DateDisplay from '@/components/common/DateDisplay';
 import InlineEdit from '@/components/common/InlineEdit';
 import QuizAttemptsModal from '@/components/course/QuizAttemptsModal';
+import QuizQuestionPickerDrawer, {
+  type QuizPickerTarget,
+} from '@/components/course/QuizQuestionPickerDrawer';
+import type { CourseFilterOption } from '@/components/course/CourseQuestionList';
 
 import { quizApi, resourceApi } from '@/services/api/course';
-import type { QuizResponse, QuizCreateRequest } from '@/services/types/course';
+import type {
+  QuizResponse,
+  QuizCreateRequest,
+  ResourceStatus,
+} from '@/services/types/course';
 
 type QuizStatusValue = 'DRAFT' | 'PUBLISHED' | 'ARCHIVED';
 
-interface QuizWithStatus extends QuizResponse {
-  status?: QuizStatusValue;
-}
+interface QuizWithStatus extends QuizPickerTarget {}
 
 interface QuizPayloadWithStatus extends QuizCreateRequest {
   status?: QuizStatusValue;
+  questionIds?: number[];
 }
 
 interface Props {
   courseId: number;
+  accountId?: number;
+  courses?: CourseFilterOption[];
   readOnly?: boolean;
 }
 
 const QUIZ_STATUS_META: Record<
   QuizStatusValue,
-  { label: string; dotColor: string }
+  {
+    label: string;
+    bgColor: string;
+    textColor: string;
+    borderColor: string;
+    accentColor: string;
+    cardBorderHover: string;
+  }
 > = {
   PUBLISHED: {
     label: 'Đang mở',
-    dotColor: '#10b981',
+    bgColor: '#eaf2ff',
+    textColor: '#3b82f6',
+    borderColor: '#dbeafe',
+    accentColor: '#3b82f6',
+    cardBorderHover: 'hover:border-blue-300',
   },
   DRAFT: {
     label: 'Tạm ẩn (Nháp)',
-    dotColor: '#64748b',
+    bgColor: '#f1f5f9',
+    textColor: '#475569',
+    borderColor: '#e2e8f0',
+    accentColor: '#94a3b8',
+    cardBorderHover: 'hover:border-slate-400',
   },
   ARCHIVED: {
     label: 'Đã đóng',
-    dotColor: '#f59e0b',
+    bgColor: '#fef3c7',
+    textColor: '#d97706',
+    borderColor: '#fde68a',
+    accentColor: '#f59e0b',
+    cardBorderHover: 'hover:border-amber-300',
   },
 };
 
-const QuizListCard = ({ courseId, readOnly = false }: Props) => {
+const normalizeQuestionIds = (raw: unknown): number[] => {
+  if (!Array.isArray(raw)) return [];
+  return Array.from(
+    new Set(
+      raw
+        .map((v) => Number(v))
+        .filter((n) => Number.isFinite(n) && n > 0),
+    ),
+  );
+};
+
+const toResourceStatus = (status?: QuizStatusValue): ResourceStatus => {
+  if (status === 'ARCHIVED') return 'HIDDEN';
+  return (status ?? 'PUBLISHED') as ResourceStatus;
+};
+
+const StatusPill = ({ status }: { status: QuizStatusValue }) => {
+  const meta = QUIZ_STATUS_META[status];
+  return (
+    <span
+      className="inline-flex items-center px-3 py-1 rounded-xl text-[12.5px] font-medium leading-none select-none"
+      style={{
+        backgroundColor: meta.bgColor,
+        color: meta.textColor,
+        border: `1px solid ${meta.borderColor}`,
+      }}
+    >
+      {meta.label}
+    </span>
+  );
+};
+
+const QuizListCard = ({
+  courseId,
+  accountId,
+  courses,
+  readOnly = false,
+}: Props) => {
   const [data, setData] = useState<QuizWithStatus[]>([]);
   const [loading, setLoading] = useState(false);
   const [updatingStatusId, setUpdatingStatusId] = useState<number | null>(null);
@@ -80,6 +148,9 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
 
   const [attemptModalOpen, setAttemptModalOpen] = useState(false);
   const [selectedQuiz, setSelectedQuiz] = useState<QuizResponse | null>(null);
+
+  const [pickerOpen, setPickerOpen] = useState(false);
+  const [pickingQuiz, setPickingQuiz] = useState<QuizWithStatus | null>(null);
 
   const fetchData = useCallback(async () => {
     setLoading(true);
@@ -97,7 +168,7 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
   }, [courseId]);
 
   useEffect(() => {
-    fetchData();
+    void fetchData();
   }, [fetchData]);
 
   const openCreateModal = () => {
@@ -137,16 +208,19 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
 
       if (editingQuiz) {
         if (readOnly) {
-          // Khi khóa học đã khóa cấu trúc, gọi resourceApi.update với đúng trường status
           await resourceApi.update(courseId, editingQuiz.id, {
-            status: values.status,
+            status: toResourceStatus(values.status),
           });
           toast.success('Đã cập nhật trạng thái Quiz');
         } else {
+          const existingQuestionIds = normalizeQuestionIds(editingQuiz.questionIds);
           await quizApi.update(
             courseId,
             editingQuiz.id,
-            values as QuizCreateRequest,
+            {
+              ...(values as QuizCreateRequest),
+              questionIds: existingQuestionIds,
+            } as QuizCreateRequest,
           );
           toast.success('Cập nhật cấu hình Quiz thành công');
         }
@@ -158,7 +232,7 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
       setModalOpen(false);
       setEditingQuiz(null);
       form.resetFields();
-      fetchData();
+      void fetchData();
     } catch (err) {
       if ((err as { errorFields?: unknown }).errorFields) return;
       toast.error((err as { message?: string })?.message || 'Lưu Quiz thất bại');
@@ -167,7 +241,6 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
     }
   };
 
-  // Đổi trạng thái trực tiếp trên từng dòng qua resourceApi.update (hỗ trợ cả khi course != DRAFT)
   const handleStatusChange = async (
     record: QuizWithStatus,
     nextStatus: QuizStatusValue,
@@ -176,7 +249,7 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
     setUpdatingStatusId(record.id);
     try {
       await resourceApi.update(courseId, record.id, {
-        status: nextStatus,
+        status: toResourceStatus(nextStatus),
       });
 
       toast.success(
@@ -199,7 +272,7 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
     try {
       await quizApi.delete(courseId, id);
       toast.success('Đã xóa quiz');
-      fetchData();
+      void fetchData();
     } catch (err) {
       toast.error((err as { message?: string })?.message || 'Xóa thất bại');
     }
@@ -222,10 +295,11 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
         totalQuestions: record.totalQuestions,
         hashtagFilter: record.hashtagFilter,
         status: record.status,
+        questionIds: normalizeQuestionIds(record.questionIds),
       };
       await quizApi.update(courseId, id, payload as QuizCreateRequest);
       toast.success('Đã cập nhật tiêu đề Quiz');
-      fetchData();
+      void fetchData();
     } catch (err) {
       toast.error((err as { message?: string })?.message || 'Cập nhật thất bại');
       throw err;
@@ -237,210 +311,26 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
     setAttemptModalOpen(true);
   };
 
-  const columns: ColumnsType<QuizWithStatus> = [
-    {
-      title: '#',
-      dataIndex: 'id',
-      width: 64,
-      align: 'center',
-      render: (id: number) => (
-        <span className="font-mono text-xs text-slate-400">#{id}</span>
-      ),
-    },
-    {
-      title: 'Tên bài kiểm tra',
-      dataIndex: 'title',
-      minWidth: 220,
-      ellipsis: true,
-      render: (title: string, record) => (
-        <div className="flex flex-col gap-0.5 min-w-0">
-          {readOnly ? (
-            <span className="font-semibold text-slate-800 text-[13.5px] truncate">
-              {title}
-            </span>
-          ) : (
-            <div className="font-semibold text-slate-800 text-[13.5px]">
-              <InlineEdit
-                value={title}
-                onSave={(newVal) => handleUpdateTitle(record.id, newVal, record)}
-              />
-            </div>
-          )}
-          {record.hashtagFilter && (
-            <span className="text-[11px] font-mono text-slate-400 truncate">
-              #{record.hashtagFilter}
-            </span>
-          )}
-        </div>
-      ),
-    },
-    {
-      title: 'Trạng thái',
-      dataIndex: 'status',
-      width: 175,
-      align: 'center',
-      render: (status: QuizStatusValue | undefined, record) => {
-        const current: QuizStatusValue = status || 'PUBLISHED';
-        return (
-          <Select<QuizStatusValue>
-            size="small"
-            value={current}
-            loading={updatingStatusId === record.id}
-            onChange={(val) => void handleStatusChange(record, val)}
-            className="w-[155px]"
-            popupMatchSelectWidth={false}
-            options={(Object.keys(QUIZ_STATUS_META) as QuizStatusValue[]).map(
-              (key) => {
-                const meta = QUIZ_STATUS_META[key];
-                return {
-                  value: key,
-                  label: (
-                    <span className="inline-flex items-center gap-2 text-[12px] font-medium text-slate-700">
-                      <span
-                        className="w-2 h-2 rounded-full shrink-0"
-                        style={{ backgroundColor: meta.dotColor }}
-                      />
-                      <span>{meta.label}</span>
-                    </span>
-                  ),
-                };
-              },
-            )}
-          />
-        );
-      },
-    },
-    {
-      title: 'Phân loại',
-      dataIndex: 'quizType',
-      width: 115,
-      align: 'center',
-      render: (t: string) => (
-        <Tag
-          color={t === 'MANDATORY' ? 'purple' : 'default'}
-          className="!m-0 !rounded-full !text-[11.5px] !font-medium !px-2.5"
-        >
-          {t === 'MANDATORY' ? 'Bắt buộc' : 'Tự chọn'}
-        </Tag>
-      ),
-    },
-    {
-      title: 'Điểm đạt',
-      dataIndex: 'passingScore',
-      width: 95,
-      align: 'center',
-      render: (v?: number) =>
-        v !== undefined && v !== null ? (
-          <span className="font-semibold text-slate-700 tabular-nums text-[13px]">
-            {v}%
-          </span>
-        ) : (
-          <span className="text-slate-300">—</span>
-        ),
-    },
-    {
-      title: 'Lượt làm',
-      dataIndex: 'maxAttempts',
-      width: 95,
-      align: 'center',
-      render: (v?: number) => (
-        <span className="text-slate-600 tabular-nums text-[13px]">
-          {v ?? 'Không giới hạn'}
-        </span>
-      ),
-    },
-    {
-      title: 'Số câu',
-      dataIndex: 'totalQuestions',
-      width: 85,
-      align: 'center',
-      render: (v?: number) => (
-        <span className="font-medium text-slate-700 tabular-nums text-[13px]">
-          {v ?? '—'}
-        </span>
-      ),
-    },
-    {
-      title: 'Thời gian',
-      dataIndex: 'timeLimit',
-      width: 105,
-      align: 'center',
-      render: (v?: number) =>
-        v ? (
-          <span className="inline-flex items-center gap-1 text-slate-600 tabular-nums text-[12.5px]">
-            <ClockCircleOutlined className="text-slate-400 text-[11px]" />
-            {v} phút
-          </span>
-        ) : (
-          <span className="text-slate-300">—</span>
-        ),
-    },
-    {
-      title: 'Ngày tạo',
-      dataIndex: 'createdAt',
-      width: 120,
-      render: (v: string) => (
-        <span className="text-slate-500 text-[12.5px]">
-          <DateDisplay value={v} />
-        </span>
-      ),
-    },
-    {
-      title: 'Thao tác',
-      key: 'actions',
-      width: 120,
-      align: 'center',
-      fixed: 'right',
-      render: (_, record) => (
-        <Space size={4}>
-          <Tooltip title="Lịch sử làm bài của học viên">
-            <Button
-              type="text"
-              size="small"
-              icon={<EyeOutlined />}
-              onClick={() => openAttempts(record)}
-              className="!text-slate-500 hover:!text-blue-600"
-            />
-          </Tooltip>
-
-          <Tooltip
-            title={
-              readOnly ? 'Điều chỉnh trạng thái Quiz' : 'Chỉnh sửa cấu hình Quiz'
-            }
-          >
-            <Button
-              type="text"
-              size="small"
-              icon={<EditOutlined />}
-              onClick={() => openEditModal(record)}
-              className="!text-slate-500 hover:!text-indigo-600"
-            />
-          </Tooltip>
-
-          {!readOnly && (
-            <Popconfirm
-              title="Xóa bài kiểm tra này?"
-              description="Dữ liệu đề thi sẽ bị xóa vĩnh viễn."
-              okText="Xóa"
-              cancelText="Hủy"
-              okButtonProps={{ danger: true }}
-              onConfirm={() => handleDelete(record.id)}
-            >
-              <Tooltip title="Xóa Quiz">
-                <Button type="text" size="small" danger icon={<DeleteOutlined />} />
-              </Tooltip>
-            </Popconfirm>
-          )}
-        </Space>
-      ),
-    },
-  ];
+  const openQuestionPicker = (record: QuizWithStatus) => {
+    setPickingQuiz(record);
+    setPickerOpen(true);
+  };
 
   return (
     <>
       <Card
-        className="!rounded-xl border-slate-200/90 shadow-none"
-        styles={{ body: { padding: '14px 16px' } }}
+        className="!rounded-xl !border-slate-200/90 shadow-none overflow-hidden"
+        styles={{
+          header: {
+            background: '#ffffff',
+            borderBottom: '1px solid #e2e8f0',
+            padding: '12px 18px',
+          },
+          body: {
+            padding: '18px',
+            background: '#f8fafc',
+          },
+        }}
         title={
           <div className="flex flex-wrap items-center gap-2.5">
             <CheckSquareOutlined className="text-purple-600" />
@@ -471,8 +361,8 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
             <Button
               size="small"
               icon={<ReloadOutlined />}
-              onClick={fetchData}
-              className="!rounded-lg"
+              onClick={() => void fetchData()}
+              className="!rounded-lg !bg-white"
             >
               Làm mới
             </Button>
@@ -490,16 +380,231 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
           </Space>
         }
       >
-        <Table<QuizWithStatus>
-          columns={columns}
-          dataSource={data}
-          loading={loading}
-          rowKey="id"
-          size="middle"
-          pagination={false}
-          scroll={{ x: 'max-content' }}
-          locale={{ emptyText: 'Chưa có bài kiểm tra nào trong khóa học' }}
-        />
+        <Spin spinning={loading}>
+          {data.length === 0 ? (
+            <div className="py-10 rounded-xl bg-white border border-dashed border-slate-200">
+              <Empty
+                image={Empty.PRESENTED_IMAGE_SIMPLE}
+                description="Chưa có bài kiểm tra nào trong khóa học"
+              />
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+              {data.map((record) => {
+                const currentStatus: QuizStatusValue = record.status || 'PUBLISHED';
+                const statusMeta = QUIZ_STATUS_META[currentStatus];
+                const fixedCount = normalizeQuestionIds(record.questionIds).length;
+                const accentGradient =
+                  record.quizType === 'MANDATORY'
+                    ? 'linear-gradient(90deg, #7c3aed 0%, #a855f7 100%)'
+                    : `linear-gradient(90deg, ${statusMeta.accentColor} 0%, #38bdf8 100%)`;
+
+                return (
+                  <div
+                    key={record.id}
+                    className={`group relative rounded-xl border border-slate-300/80 bg-white overflow-hidden flex flex-col justify-between gap-3.5 shadow-[0_1px_3px_rgba(15,23,42,0.06)] transition-all hover:-translate-y-0.5 hover:shadow-[0_8px_20px_-6px_rgba(15,23,42,0.12)] ${statusMeta.cardBorderHover}`}
+                  >
+                    <div
+                      className="h-1 w-full shrink-0"
+                      style={{ background: accentGradient }}
+                    />
+
+                    <div className="px-4 pt-3 flex flex-col justify-between flex-1 gap-3.5">
+                      <div className="flex flex-col gap-2">
+                        <div className="flex items-center justify-between gap-2 flex-wrap">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span className="font-mono text-xs text-slate-500 bg-slate-100 border border-slate-200 px-1.5 py-0.5 rounded">
+                              #{record.id}
+                            </span>
+                            <Tag
+                              color={
+                                record.quizType === 'MANDATORY'
+                                  ? 'purple'
+                                  : 'default'
+                              }
+                              className="!m-0 !rounded-full !text-[11px] !font-medium !px-2"
+                            >
+                              {record.quizType === 'MANDATORY'
+                                ? 'Bắt buộc'
+                                : 'Tự chọn'}
+                            </Tag>
+                            {fixedCount > 0 && (
+                              <Tag
+                                color="indigo"
+                                className="!m-0 !rounded-full !text-[10.5px] !px-2"
+                              >
+                                {fixedCount} cố định
+                              </Tag>
+                            )}
+                          </div>
+
+                          <Tooltip title="Nhấp để đổi trạng thái">
+                            <Select<QuizStatusValue>
+                              size="small"
+                              variant="borderless"
+                              value={currentStatus}
+                              loading={updatingStatusId === record.id}
+                              onChange={(val) =>
+                                void handleStatusChange(record, val)
+                              }
+                              popupMatchSelectWidth={false}
+                              className="!p-0 [&_.ant-select-selector]:!p-0 [&_.ant-select-arrow]:!text-slate-400"
+                              labelRender={() => (
+                                <StatusPill status={currentStatus} />
+                              )}
+                              options={(
+                                Object.keys(
+                                  QUIZ_STATUS_META,
+                                ) as QuizStatusValue[]
+                              ).map((key) => ({
+                                value: key,
+                                label: <StatusPill status={key} />,
+                              }))}
+                            />
+                          </Tooltip>
+                        </div>
+
+                        <div className="min-w-0">
+                          {readOnly ? (
+                            <div className="font-semibold text-slate-800 text-[14.5px] leading-snug line-clamp-2">
+                              {record.title}
+                            </div>
+                          ) : (
+                            <div className="font-semibold text-slate-800 text-[14.5px] leading-snug">
+                              <InlineEdit
+                                value={record.title}
+                                onSave={(newVal) =>
+                                  handleUpdateTitle(record.id, newVal, record)
+                                }
+                              />
+                            </div>
+                          )}
+                          {record.hashtagFilter && (
+                            <div className="text-[11px] font-mono text-slate-500 truncate mt-1">
+                              #{record.hashtagFilter}
+                            </div>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2 rounded-lg bg-slate-100/80 border border-slate-200/75 p-2.5 text-[12.5px]">
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-slate-500 inline-flex items-center gap-1">
+                            <TrophyOutlined className="text-[11px] text-amber-500" />
+                            Điểm đạt
+                          </span>
+                          <span className="font-semibold text-slate-800 tabular-nums">
+                            {record.passingScore !== undefined &&
+                            record.passingScore !== null
+                              ? `${record.passingScore}%`
+                              : '—'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-slate-500 inline-flex items-center gap-1">
+                            <CheckSquareOutlined className="text-[11px] text-purple-500" />
+                            Số câu
+                          </span>
+                          <span className="font-semibold text-slate-800 tabular-nums">
+                            {record.totalQuestions ?? '—'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-slate-500 inline-flex items-center gap-1">
+                            <RedoOutlined className="text-[11px] text-slate-400" />
+                            Lượt làm
+                          </span>
+                          <span className="text-slate-700 tabular-nums truncate">
+                            {record.maxAttempts ?? 'Không giới hạn'}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-1">
+                          <span className="text-slate-500 inline-flex items-center gap-1">
+                            <ClockCircleOutlined className="text-[11px] text-slate-400" />
+                            Thời gian
+                          </span>
+                          <span className="text-slate-700 tabular-nums">
+                            {record.timeLimit ? `${record.timeLimit} phút` : '—'}
+                          </span>
+                        </div>
+                      </div>
+
+                      <div className="flex items-center justify-between gap-2 py-2.5 border-t border-slate-200/70">
+                        <span className="text-slate-500 text-[12px]">
+                          <DateDisplay value={record.createdAt} />
+                        </span>
+
+                        <Space size={4}>
+                          <Tooltip title="Lịch sử làm bài của học viên">
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<EyeOutlined />}
+                              onClick={() => openAttempts(record)}
+                              className="!text-slate-500 hover:!text-blue-600 hover:!bg-blue-50"
+                            />
+                          </Tooltip>
+
+                          {!readOnly && (
+                            <Tooltip title="Chọn hàng loạt câu hỏi cố định">
+                              <Button
+                                type="text"
+                                size="small"
+                                icon={<OrderedListOutlined />}
+                                onClick={() => openQuestionPicker(record)}
+                                className="!text-slate-500 hover:!text-purple-600 hover:!bg-purple-50"
+                              />
+                            </Tooltip>
+                          )}
+
+                          <Tooltip
+                            title={
+                              readOnly
+                                ? 'Điều chỉnh trạng thái Quiz'
+                                : 'Chỉnh sửa cấu hình Quiz'
+                            }
+                          >
+                            <Button
+                              type="text"
+                              size="small"
+                              icon={<EditOutlined />}
+                              onClick={() => openEditModal(record)}
+                              className="!text-slate-500 hover:!text-indigo-600 hover:!bg-indigo-50"
+                            />
+                          </Tooltip>
+
+                          {!readOnly && (
+                            <Popconfirm
+                              title="Xóa bài kiểm tra này?"
+                              description="Dữ liệu đề thi sẽ bị xóa vĩnh viễn."
+                              okText="Xóa"
+                              cancelText="Hủy"
+                              okButtonProps={{ danger: true }}
+                              onConfirm={() => void handleDelete(record.id)}
+                            >
+                              <Tooltip title="Xóa Quiz">
+                                <Button
+                                  type="text"
+                                  size="small"
+                                  danger
+                                  icon={<DeleteOutlined />}
+                                  className="hover:!bg-red-50"
+                                />
+                              </Tooltip>
+                            </Popconfirm>
+                          )}
+                        </Space>
+                      </div>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </Spin>
       </Card>
 
       {/* Modal Tạo / Chỉnh sửa Quiz */}
@@ -518,7 +623,7 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
           setModalOpen(false);
           setEditingQuiz(null);
         }}
-        onOk={handleSaveModal}
+        onOk={() => void handleSaveModal()}
         confirmLoading={submitting}
         okText={editingQuiz ? 'Lưu thay đổi' : 'Tạo Quiz'}
         cancelText="Hủy"
@@ -535,21 +640,10 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
           >
             <Select
               options={(Object.keys(QUIZ_STATUS_META) as QuizStatusValue[]).map(
-                (key) => {
-                  const meta = QUIZ_STATUS_META[key];
-                  return {
-                    value: key,
-                    label: (
-                      <span className="inline-flex items-center gap-2 font-medium">
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: meta.dotColor }}
-                        />
-                        <span>{meta.label}</span>
-                      </span>
-                    ),
-                  };
-                },
+                (key) => ({
+                  value: key,
+                  label: <StatusPill status={key} />,
+                }),
               )}
             />
           </Form.Item>
@@ -643,6 +737,20 @@ const QuizListCard = ({ courseId, readOnly = false }: Props) => {
           </Form.Item>
         </Form>
       </Modal>
+
+      <QuizQuestionPickerDrawer
+        open={pickerOpen}
+        courseId={courseId}
+        accountId={accountId}
+        courses={courses}
+        defaultViewMode="ALL"
+        quiz={pickingQuiz}
+        onClose={() => {
+          setPickerOpen(false);
+          setPickingQuiz(null);
+        }}
+        onSaved={() => void fetchData()}
+      />
 
       {selectedQuiz && (
         <QuizAttemptsModal

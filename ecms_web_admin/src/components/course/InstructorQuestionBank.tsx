@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   Card,
   Button,
@@ -27,11 +27,9 @@ import {
 import toast from 'react-hot-toast';
 
 import { questionApi } from '@/services/api/course/questionApi';
-import type {
-  QuestionResponse,
-  QuestionType,
-  CourseResourceResponse,
-} from '@/services/types/course';
+import type { QuestionResponse } from '@/services/types/course/question';
+import type { QuestionType } from '@/services/types/course/enums';
+import type { CourseResourceResponse } from '@/services/types/course';
 import QuestionFormModal from './QuestionFormModal';
 
 export interface InstructorCourseOption {
@@ -57,6 +55,8 @@ const QUESTION_TYPE_BADGE: Record<
   TRUE_FALSE: { label: 'Đúng / Sai', color: 'purple' },
   SHORT_ANSWER: { label: 'Trả lời ngắn', color: 'cyan' },
 };
+
+const ALL_MODE_FETCH_SIZE = 500;
 
 const InstructorQuestionBank = ({
   accountId,
@@ -85,16 +85,31 @@ const InstructorQuestionBank = ({
   const [editingQuestion, setEditingQuestion] = useState<QuestionResponse | null>(
     null,
   );
-  // Khóa học mục tiêu khi mở Drawer tạo mới (ở chế độ BY_COURSE là selectedCourseId, ở ALL cho phép chọn hoặc fallback khóa đầu)
   const [createTargetCourseId, setCreateTargetCourseId] = useState<
     number | undefined
   >(defaultCourseId ?? courses[0]?.id);
 
+  const requestIdRef = useRef(0);
+
+  // Ổn định danh sách ID khóa học bằng chuỗi primitive để tránh lặp gọi API
+  const courseIdsKey = useMemo(
+    () => Array.from(new Set(courses.map((c) => c.id))).join(','),
+    [courses],
+  );
+
+  const courseIds = useMemo(
+    () => (courseIdsKey ? courseIdsKey.split(',').map(Number) : []),
+    [courseIdsKey],
+  );
+
   useEffect(() => {
-    if (!selectedCourseId && courses.length > 0) {
-      setSelectedCourseId(defaultCourseId ?? courses[0].id);
+    if (!selectedCourseId && courseIds.length > 0) {
+      setSelectedCourseId(defaultCourseId ?? courseIds[0]);
     }
-  }, [courses, defaultCourseId, selectedCourseId]);
+    if (!createTargetCourseId && courseIds.length > 0) {
+      setCreateTargetCourseId(defaultCourseId ?? courseIds[0]);
+    }
+  }, [courseIds, defaultCourseId, selectedCourseId, createTargetCourseId]);
 
   const courseMap = useMemo(() => {
     const map = new Map<number, InstructorCourseOption>();
@@ -113,44 +128,119 @@ const InstructorQuestionBank = ({
   }, [editingQuestion, createTargetCourseId, courseMap]);
 
   const fetchQuestions = useCallback(async () => {
-    if (!accountId) return;
-    if (viewMode === 'BY_COURSE' && !selectedCourseId) {
+    const reqId = ++requestIdRef.current;
+
+    if (!accountId) {
       setQuestions([]);
       setTotal(0);
+      setLoading(false);
+      return;
+    }
+
+    const baseFilterParams = {
+      accountId,
+      questionType: questionType !== 'ALL' ? questionType : undefined,
+      status: status !== 'ALL' ? status : undefined,
+      hashtag: hashtag.trim() || undefined,
+      search: search.trim() || undefined,
+    };
+
+    if (viewMode === 'BY_COURSE') {
+      if (!selectedCourseId) {
+        setQuestions([]);
+        setTotal(0);
+        setLoading(false);
+        return;
+      }
+
+      setLoading(true);
+      try {
+        const res = await questionApi.searchByLecturer(selectedCourseId, {
+          ...baseFilterParams,
+          page: page - 1,
+          size,
+        });
+        if (reqId !== requestIdRef.current) return;
+        setQuestions(res.content || []);
+        setTotal(res.totalElements || 0);
+      } catch (err) {
+        if (reqId !== requestIdRef.current) return;
+        toast.error(
+          (err as { message?: string })?.message ||
+            'Không thể tải danh sách câu hỏi',
+        );
+      } finally {
+        if (reqId === requestIdRef.current) {
+          setLoading(false);
+        }
+      }
+      return;
+    }
+
+    // Chế độ ALL: gọi qua từng khóa của giảng viên (khớp route /api/courses/{courseId}/questions/by-lecturer)
+    if (courseIds.length === 0) {
+      setQuestions([]);
+      setTotal(0);
+      setLoading(false);
       return;
     }
 
     setLoading(true);
     try {
-      const targetCourseId =
-        viewMode === 'BY_COURSE' ? selectedCourseId : undefined;
-
-      const res = await questionApi.searchByLecturer(
-        {
-          accountId,
-          courseId: targetCourseId,
-          questionType: questionType !== 'ALL' ? questionType : undefined,
-          status: status !== 'ALL' ? status : undefined,
-          hashtag: hashtag.trim() || undefined,
-          search: search.trim() || undefined,
-          page: page - 1,
-          size,
-        },
-        targetCourseId,
+      const results = await Promise.allSettled(
+        courseIds.map((cId) =>
+          questionApi.searchByLecturer(cId, {
+            ...baseFilterParams,
+            page: 0,
+            size: ALL_MODE_FETCH_SIZE,
+          }),
+        ),
       );
 
-      setQuestions(res.content || []);
-      setTotal(res.totalElements || 0);
+      if (reqId !== requestIdRef.current) return;
+
+      const fulfilled = results.filter(
+        (
+          r,
+        ): r is PromiseFulfilledResult<
+          Awaited<ReturnType<typeof questionApi.searchByLecturer>>
+        > => r.status === 'fulfilled',
+      );
+
+      if (fulfilled.length === 0) {
+        const firstRejected = results.find(
+          (r): r is PromiseRejectedResult => r.status === 'rejected',
+        );
+        throw firstRejected?.reason;
+      }
+
+      const uniqueMap = new Map<number, QuestionResponse>();
+      for (const item of fulfilled) {
+        for (const q of item.value.content || []) {
+          if (!uniqueMap.has(q.id)) {
+            uniqueMap.set(q.id, q);
+          }
+        }
+      }
+
+      const merged = Array.from(uniqueMap.values());
+      const start = (page - 1) * size;
+      setQuestions(merged.slice(start, start + size));
+      setTotal(merged.length);
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       toast.error(
         (err as { message?: string })?.message ||
           'Không thể tải danh sách câu hỏi',
       );
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
   }, [
     accountId,
+    courseIds,
     viewMode,
     selectedCourseId,
     questionType,
@@ -168,8 +258,8 @@ const InstructorQuestionBank = ({
   const handleSwitchMode = (mode: QuestionViewMode) => {
     setViewMode(mode);
     setPage(1);
-    if (mode === 'BY_COURSE' && !selectedCourseId && courses[0]) {
-      setSelectedCourseId(courses[0].id);
+    if (mode === 'BY_COURSE' && !selectedCourseId && courseIds[0]) {
+      setSelectedCourseId(courseIds[0]);
     }
   };
 
@@ -178,7 +268,7 @@ const InstructorQuestionBank = ({
     const defaultTarget =
       viewMode === 'BY_COURSE'
         ? selectedCourseId
-        : (selectedCourseId ?? courses[0]?.id);
+        : (selectedCourseId ?? courseIds[0]);
     setCreateTargetCourseId(defaultTarget);
     setDrawerOpen(true);
   };
@@ -242,7 +332,7 @@ const InstructorQuestionBank = ({
               type="primary"
               icon={<PlusOutlined />}
               onClick={handleOpenCreate}
-              disabled={courses.length === 0}
+              disabled={courseIds.length === 0}
             >
               Thêm câu hỏi
             </Button>

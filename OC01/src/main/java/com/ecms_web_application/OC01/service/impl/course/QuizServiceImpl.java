@@ -2,66 +2,53 @@ package com.ecms_web_application.OC01.service.impl.course;
 
 import com.ecms_web_application.OC01.config.SecurityUtils;
 import com.ecms_web_application.OC01.dto.request.course.QuizCreateRequest;
-import com.ecms_web_application.OC01.dto.request.course.QuizSubmitRequest;
-import com.ecms_web_application.OC01.dto.response.course.QuizAttemptResponse;
 import com.ecms_web_application.OC01.dto.response.course.QuizDetailResponse;
 import com.ecms_web_application.OC01.dto.response.course.QuizQuestionView;
 import com.ecms_web_application.OC01.dto.response.course.QuizResponse;
 import com.ecms_web_application.OC01.entity.Account;
-import com.ecms_web_application.OC01.entity.Enrollment;
-import com.ecms_web_application.OC01.entity.Student;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.course.CourseResource;
-import com.ecms_web_application.OC01.entity.course.Progress;
 import com.ecms_web_application.OC01.entity.course.Question;
-import com.ecms_web_application.OC01.entity.course.QuizAttempt;
-import com.ecms_web_application.OC01.entity.enums.*;
+import com.ecms_web_application.OC01.entity.enums.CourseStatus;
+import com.ecms_web_application.OC01.entity.enums.QuestionStatus;
+import com.ecms_web_application.OC01.entity.enums.QuizCategory;
+import com.ecms_web_application.OC01.entity.enums.ResourceStatus;
+import com.ecms_web_application.OC01.entity.enums.ResourceType;
 import com.ecms_web_application.OC01.exception.ErrorHandler;
 import com.ecms_web_application.OC01.generic.mapper.CourseModuleMapper;
-import com.ecms_web_application.OC01.repository.*;
+import com.ecms_web_application.OC01.repository.CourseRepository;
+import com.ecms_web_application.OC01.repository.CourseResourceRepository;
+import com.ecms_web_application.OC01.repository.QuestionRepository;
 import com.ecms_web_application.OC01.service.AuditLogService;
-import com.ecms_web_application.OC01.service.ProgressCalculationService;
 import com.ecms_web_application.OC01.service.QuizService;
-import com.fasterxml.jackson.core.type.TypeReference;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import lombok.RequiredArgsConstructor;
-import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
-import java.math.RoundingMode;
-import java.time.Duration;
-import java.time.LocalDateTime;
-import java.util.*;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.Collections;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
-@Slf4j
 public class QuizServiceImpl implements QuizService {
 
-    private static final BigDecimal DEFAULT_PASSING_SCORE = BigDecimal.valueOf(70);
+    private static final String SETTINGS_QUESTION_IDS_KEY = "questionIds";
 
     private final CourseRepository courseRepository;
     private final CourseResourceRepository resourceRepository;
     private final QuestionRepository questionRepository;
-    private final QuizAttemptRepository quizAttemptRepository;
-    private final ProgressRepository progressRepository;
-    private final EnrollmentRepository enrollmentRepository;
-    private final StudentRepository studentRepository;
-    private final ProgressCalculationService progressCalculationService;
     private final AuditLogService auditLogService;
-    private final ObjectMapper objectMapper;
     private final CourseModuleMapper mapper;
-
-    private Long resolveAccountId(Enrollment enrollment) {
-        if (enrollment == null) return null;
-        return studentRepository.findById(enrollment.getStudentId())
-                .map(Student::getUserId)
-                .orElse(null);
-    }
 
     @Override
     @Transactional
@@ -96,6 +83,12 @@ public class QuizServiceImpl implements QuizService {
             }
             quiz.setParent(parent);
         }
+
+        if (req.getQuestionIds() != null) {
+            List<Long> validatedIds = validateAndNormalizeQuestionIds(course, current, req.getQuestionIds());
+            writeFixedQuestionIds(quiz, validatedIds);
+        }
+
         quiz.setCreatedBy(current);
         CourseResource saved = resourceRepository.save(quiz);
         auditLogService.log("CREATE", "QUIZ", saved.getId(), "Tạo quiz: " + saved.getTitle());
@@ -131,6 +124,12 @@ public class QuizServiceImpl implements QuizService {
             }
             quiz.setParent(parent);
         }
+
+        if (req.getQuestionIds() != null) {
+            List<Long> validatedIds = validateAndNormalizeQuestionIds(quiz.getCourse(), current, req.getQuestionIds());
+            writeFixedQuestionIds(quiz, validatedIds);
+        }
+
         CourseResource saved = resourceRepository.save(quiz);
         auditLogService.log("UPDATE", "QUIZ", quizId, null);
         return mapper.toQuizResponse(saved);
@@ -151,12 +150,12 @@ public class QuizServiceImpl implements QuizService {
     public List<QuizResponse> listQuizzes(Long courseId) {
         Course course = loadCourse(courseId);
         Account current = SecurityUtils.requireCurrentAccount();
-        boolean staff = isInstructorOrAdmin(current, course);
-
-        List<CourseResource> quizzes = resourceRepository.findByCourse_IdAndResourceTypeOrderByOrderIndexAsc(courseId, ResourceType.QUIZ);
-        if (!staff) {
-            quizzes = quizzes.stream().filter(q -> q.getStatus() == ResourceStatus.PUBLISHED).toList();
+        if (!isInstructorOrAdmin(current, course)) {
+            throw new ErrorHandler(HttpStatus.FORBIDDEN, "Chỉ chủ khóa học mới có quyền xem danh sách quiz");
         }
+
+        List<CourseResource> quizzes = resourceRepository
+                .findByCourse_IdAndResourceTypeOrderByOrderIndexAsc(courseId, ResourceType.QUIZ);
         return quizzes.stream().map(mapper::toQuizResponse).toList();
     }
 
@@ -180,288 +179,48 @@ public class QuizServiceImpl implements QuizService {
         return res;
     }
 
-    @Override
-    @Transactional
-    public QuizAttemptResponse startAttempt(Long courseId, Long quizId) {
-        CourseResource quiz = loadQuiz(courseId, quizId);
-        Account current = SecurityUtils.requireCurrentAccount();
-        boolean staff = isInstructorOrAdmin(current, quiz.getCourse());
-
-        Enrollment enrollment = null;
-        if (!staff) {
-            enrollment = getActiveEnrollment(current.getId(), courseId);
-        }
-
-        LocalDateTime now = LocalDateTime.now();
-        if (quiz.getAvailableFrom() != null && now.isBefore(quiz.getAvailableFrom())) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Quiz chưa mở");
-        }
-        if (quiz.getAvailableUntil() != null && now.isAfter(quiz.getAvailableUntil())) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Quiz đã đóng");
-        }
-
-        if (enrollment != null) {
-            Optional<QuizAttempt> existingOpt = quizAttemptRepository
-                    .findFirstByResource_IdAndEnrollment_IdOrderByAttemptNumberDesc(quizId, enrollment.getId())
-                    .filter(a -> a.getStatus() == QuizAttemptStatus.IN_PROGRESS);
-            if (existingOpt.isPresent()) {
-                QuizAttempt ex = existingOpt.get();
-                boolean expired = quiz.getTimeLimit() != null && quiz.getTimeLimit() > 0
-                        && Duration.between(ex.getStartedAt(), now).toMinutes() > quiz.getTimeLimit();
-                if (expired) {
-                    log.info("[QuizStart] Attempt {} đã hết giờ, delegate auto-submit trước khi tạo mới", ex.getId());
-                    autoSubmitTimedOutAttempt(ex.getId());
-                } else {
-                    List<Question> qs = questionRepository.findAllById(ex.getQuestionIds());
-                    return mapper.toQuizAttemptResponse(ex, qs, false, resolveAccountId(enrollment));
-                }
-            }
-
-            long attemptsCount = quizAttemptRepository.countByResource_IdAndEnrollment_Id(quizId, enrollment.getId());
-            if (quiz.getMaxAttempts() != null && attemptsCount >= quiz.getMaxAttempts()) {
-                throw new ErrorHandler(HttpStatus.CONFLICT, "Đã đạt số lần làm tối đa");
-            }
-
-            if (quiz.getQuizCategory() == QuizCategory.MANDATORY
-                    && !quizAttemptRepository.findPassedAttempts(quizId, enrollment.getId()).isEmpty()) {
-                throw new ErrorHandler(HttpStatus.CONFLICT, "Bạn đã pass quiz này");
-            }
-        }
-
-        List<Question> pool = pickQuestions(quiz);
-        if (pool.isEmpty()) throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Quiz chưa có câu hỏi");
-        if (Boolean.TRUE.equals(quiz.getShuffleQuestions())) Collections.shuffle(pool);
-
-        int total = quiz.getTotalQuestions() != null ? quiz.getTotalQuestions() : pool.size();
-        total = Math.min(Math.max(1, total), pool.size());
-        List<Question> selected = new ArrayList<>(pool.subList(0, total));
-
-        Integer nextAttempt = enrollment != null
-                ? quizAttemptRepository.maxAttemptNumber(quizId, enrollment.getId()) + 1 : 1;
-
-        QuizAttempt attempt = new QuizAttempt();
-        attempt.setEnrollment(enrollment);
-        attempt.setCourse(quiz.getCourse());
-        attempt.setResource(quiz);
-        attempt.setAttemptNumber(nextAttempt);
-        attempt.setQuestionIds(selected.stream().map(Question::getId).toList());
-        attempt.setMaxScore(selected.stream().map(q -> q.getPoints() != null ? q.getPoints() : BigDecimal.ZERO).reduce(BigDecimal.ZERO, BigDecimal::add));
-        attempt.setPassingScore(quiz.getPassingScore() != null ? quiz.getPassingScore() : DEFAULT_PASSING_SCORE);
-        attempt.setStatus(QuizAttemptStatus.IN_PROGRESS);
-        attempt.setStartedAt(now);
-
-        QuizAttempt saved = quizAttemptRepository.save(attempt);
-        auditLogService.log("START_QUIZ", "QUIZ", quizId, "enrollmentId=" + (enrollment != null ? enrollment.getId() : "staff") + ", attempt=" + nextAttempt);
-
-        Long targetAccountId = enrollment != null ? resolveAccountId(enrollment) : current.getId();
-        return mapper.toQuizAttemptResponse(saved, selected, false, targetAccountId);
-    }
-
-    @Override
-    @Transactional
-    public QuizAttemptResponse submitAttempt(Long courseId, Long quizId, QuizSubmitRequest req) {
-        Account current = SecurityUtils.requireCurrentAccount();
-        QuizAttempt attempt = quizAttemptRepository.findById(req.getAttemptId())
-                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Attempt không tồn tại"));
-
-        if (!isAttemptOwnedByAccount(attempt.getEnrollment(), current.getId())) {
-            throw new ErrorHandler(HttpStatus.FORBIDDEN, "Attempt không thuộc về bạn");
-        }
-        if (!attempt.getResource().getId().equals(quizId) || !attempt.getCourse().getId().equals(courseId)) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Attempt không khớp quiz");
-        }
-        if (attempt.getStatus() != QuizAttemptStatus.IN_PROGRESS) {
-            throw new ErrorHandler(HttpStatus.CONFLICT, "Attempt đã kết thúc");
-        }
-
-        LocalDateTime now = LocalDateTime.now();
-        Integer timeLimit = attempt.getResource().getTimeLimit();
-        if (timeLimit != null && timeLimit > 0) {
-            long elapsedMinutes = Duration.between(attempt.getStartedAt(), now).toMinutes();
-            if (elapsedMinutes > timeLimit) {
-                log.info("[QuizSubmit] Attempt {} vượt quá timeLimit ({} > {} phút), đánh TIMEOUT", attempt.getId(), elapsedMinutes, timeLimit);
-                autoSubmitTimedOutAttempt(attempt.getId());
-                QuizAttempt updated = quizAttemptRepository.findById(attempt.getId())
-                        .orElseThrow(() -> new ErrorHandler(HttpStatus.INTERNAL_SERVER_ERROR, "Lỗi xử lý timeout"));
-                List<Question> qs = questionRepository.findAllById(updated.getQuestionIds());
-                return mapper.toQuizAttemptResponse(updated, qs, true, current.getId());
-            }
-        }
-
-        Map<String, Object> answersMap;
-        try {
-            answersMap = objectMapper.readValue(req.getAnswers(), new TypeReference<Map<String, Object>>() {});
-        } catch (Exception e) {
-            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Định dạng answers không hợp lệ (JSON object required)");
-        }
-
-        List<Question> questions = questionRepository.findAllById(attempt.getQuestionIds());
-        Map<Long, Question> qMap = questions.stream().collect(Collectors.toMap(Question::getId, q -> q));
-
-        BigDecimal earned = BigDecimal.ZERO;
-        BigDecimal total = BigDecimal.ZERO;
-        for (Long qid : attempt.getQuestionIds()) {
-            Question q = qMap.get(qid);
-            if (q == null) continue;
-            BigDecimal qPoints = q.getPoints() != null ? q.getPoints() : BigDecimal.ZERO;
-            total = total.add(qPoints);
-
-            List<String> studentAns = normalizeAnswers(answersMap.get(qid.toString()));
-            List<String> correct = q.getCorrectAnswer() != null ? q.getCorrectAnswer() : List.of();
-            if (isCorrect(studentAns, correct, q.getQuestionType())) {
-                earned = earned.add(qPoints);
-            }
-        }
-
-        BigDecimal scorePercent = total.signum() > 0 ? earned.multiply(BigDecimal.valueOf(100)).divide(total, 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
-        BigDecimal passing = attempt.getPassingScore() != null ? attempt.getPassingScore() : DEFAULT_PASSING_SCORE;
-
-        attempt.setAnswers(answersMap);
-        attempt.setScore(earned);
-        attempt.setMaxScore(total);
-        attempt.setIsPassed(scorePercent.compareTo(passing) >= 0);
-        attempt.setStatus(QuizAttemptStatus.GRADED);
-        attempt.setSubmittedAt(now);
-        attempt.setTimeSpent((int) Math.max(0, Duration.between(attempt.getStartedAt(), now).getSeconds()));
-
-        QuizAttempt saved = quizAttemptRepository.save(attempt);
-
-        if (saved.getEnrollment() != null) {
-            updateProgressAfterAttempt(saved, attempt.getResource());
-        }
-
-        auditLogService.log("SUBMIT_QUIZ", "QUIZ", quizId, "attemptId=" + saved.getId() + ", score=" + scorePercent + "%");
-        return mapper.toQuizAttemptResponse(saved, questions, true, current.getId());
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public List<QuizAttemptResponse> getMyAttempts(Long courseId, Long quizId) {
-        Account current = SecurityUtils.requireCurrentAccount();
-        loadQuiz(courseId, quizId);
-
-        Enrollment enrollment = getActiveEnrollment(current.getId(), courseId);
-        Long accountId = resolveAccountId(enrollment);
-        return quizAttemptRepository
-                .findByResource_IdAndEnrollment_IdOrderByAttemptNumberDesc(quizId, enrollment.getId())
-                .stream().map(a -> {
-                    List<Question> qs = questionRepository.findAllById(a.getQuestionIds());
-                    return mapper.toQuizAttemptResponse(a, qs, a.getStatus() == QuizAttemptStatus.GRADED, accountId);
-                }).toList();
-    }
-
-    @Override
-    @Transactional(readOnly = true)
-    public QuizAttemptResponse getAttemptDetail(Long courseId, Long quizId, Long attemptId) {
-        Account current = SecurityUtils.requireCurrentAccount();
-        loadQuiz(courseId, quizId);
-        QuizAttempt a = quizAttemptRepository.findById(attemptId)
-                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Attempt không tồn tại"));
-
-        if (!isAttemptViewableByAccount(a.getEnrollment(), courseId, current.getId())) {
-            throw new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không có quyền xem attempt này");
-        }
-        List<Question> qs = questionRepository.findAllById(a.getQuestionIds());
-        boolean showAnswer = a.getStatus() == QuizAttemptStatus.GRADED || a.getStatus() == QuizAttemptStatus.TIMEOUT;
-        return mapper.toQuizAttemptResponse(a, qs, showAnswer, resolveAccountId(a.getEnrollment()));
-    }
-
-    @Override
-    @Transactional
-    public void autoSubmitTimedOutAttempt(Long attemptId) {
-        QuizAttempt attempt = quizAttemptRepository.findById(attemptId).orElse(null);
-        if (attempt == null || attempt.getStatus() != QuizAttemptStatus.IN_PROGRESS) {
-            return;
-        }
-
-        Map<String, Object> answers = attempt.getAnswers() != null ? attempt.getAnswers() : new HashMap<>();
-        List<Question> questions = questionRepository.findAllById(attempt.getQuestionIds());
-        Map<Long, Question> qMap = questions.stream().collect(Collectors.toMap(Question::getId, q -> q));
-
-        BigDecimal earned = BigDecimal.ZERO;
-        BigDecimal total = BigDecimal.ZERO;
-        for (Long qid : attempt.getQuestionIds()) {
-            Question q = qMap.get(qid);
-            if (q == null) continue;
-            BigDecimal qPoints = q.getPoints() != null ? q.getPoints() : BigDecimal.ZERO;
-            total = total.add(qPoints);
-
-            List<String> studentAns = normalizeAnswers(answers.get(qid.toString()));
-            List<String> correct = q.getCorrectAnswer() != null ? q.getCorrectAnswer() : List.of();
-            if (isCorrect(studentAns, correct, q.getQuestionType())) {
-                earned = earned.add(qPoints);
-            }
-        }
-
-        BigDecimal scorePercent = total.signum() > 0 ? earned.multiply(BigDecimal.valueOf(100)).divide(total, 2, RoundingMode.HALF_UP) : BigDecimal.ZERO;
-        BigDecimal passing = attempt.getPassingScore() != null ? attempt.getPassingScore() : DEFAULT_PASSING_SCORE;
-
-        LocalDateTime now = LocalDateTime.now();
-        attempt.setAnswers(answers);
-        attempt.setScore(earned);
-        attempt.setMaxScore(total);
-        attempt.setIsPassed(scorePercent.compareTo(passing) >= 0);
-        attempt.setStatus(QuizAttemptStatus.TIMEOUT);
-        attempt.setSubmittedAt(now);
-        attempt.setTimeSpent((int) Math.max(0, Duration.between(attempt.getStartedAt(), now).getSeconds()));
-
-        QuizAttempt saved = quizAttemptRepository.save(attempt);
-
-        if (saved.getEnrollment() != null) {
-            updateProgressAfterAttempt(saved, saved.getResource());
-        }
-
-        auditLogService.log("AUTO_SUBMIT_TIMEOUT", "QUIZ", saved.getResource().getId(), "attemptId=" + saved.getId() + ", score=" + scorePercent + "%");
-        log.info("[QuizTimeout] Auto-submitted attemptId={}, enrollmentId={}, score={}%", saved.getId(),
-                saved.getEnrollment() != null ? saved.getEnrollment().getId() : null, scorePercent);
-    }
-
-    private Enrollment getActiveEnrollment(Long accountId, Long courseId) {
-        Student student = studentRepository.findByUserId(accountId)
-                .orElseThrow(() -> new ErrorHandler(HttpStatus.FORBIDDEN, "Tài khoản chưa được liên kết với hồ sơ học viên"));
-        return enrollmentRepository.findByCourseIdAndStudentId(courseId, student.getId()).stream()
-                .filter(e -> e.getStatus() == EnrollmentStatus.ACTIVE || e.getStatus() == EnrollmentStatus.COMPLETED)
-                .findFirst().orElseThrow(() -> new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không thuộc khóa học này hoặc chưa được kích hoạt"));
-    }
-
-    private boolean isAttemptOwnedByAccount(Enrollment enrollment, Long accountId) {
-        if (enrollment == null) return SecurityUtils.hasRole("ADMIN") || SecurityUtils.hasRole("INSTRUCTOR");
-        return studentRepository.findById(enrollment.getStudentId()).map(Student::getUserId).filter(Objects::nonNull).map(accountId::equals).orElse(false);
-    }
-
-    private boolean isAttemptViewableByAccount(Enrollment enrollment, Long courseId, Long accountId) {
-        if (enrollment == null) return SecurityUtils.hasRole("ADMIN") || SecurityUtils.hasRole("INSTRUCTOR");
-        boolean isOwner = studentRepository.findById(enrollment.getStudentId()).map(Student::getUserId).filter(Objects::nonNull).map(accountId::equals).orElse(false);
-        if (isOwner) return true;
-        if (SecurityUtils.hasRole("ADMIN")) return true;
-        if (SecurityUtils.hasRole("INSTRUCTOR")) {
-            Course course = courseRepository.findById(courseId).orElse(null);
-            return course != null && course.getTeacher() != null && course.getTeacher().getId().equals(accountId);
-        }
-        return false;
-    }
-
     private Course loadCourse(Long courseId) {
-        return courseRepository.findById(courseId).orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
+        return courseRepository.findById(courseId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
     }
 
     private CourseResource loadQuiz(Long courseId, Long quizId) {
         CourseResource quiz = resourceRepository.findById(quizId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Quiz không tồn tại"));
-        if (quiz.getResourceType() != ResourceType.QUIZ) throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Resource không phải QUIZ");
-        if (!quiz.getCourse().getId().equals(courseId)) throw new ErrorHandler(HttpStatus.NOT_FOUND, "Quiz không tồn tại trong khóa này");
+        if (quiz.getResourceType() != ResourceType.QUIZ) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Resource không phải QUIZ");
+        }
+        if (!quiz.getCourse().getId().equals(courseId)) {
+            throw new ErrorHandler(HttpStatus.NOT_FOUND, "Quiz không tồn tại trong khóa này");
+        }
         return quiz;
     }
 
+    /**
+     * Cho phép sửa Quiz khi khóa học ở DRAFT hoặc ONGOING.
+     * Các trạng thái khác (PENDING_REVIEW, PLANNED, PUBLISHED, FINISHED,
+     * CANCELLED, ARCHIVED) vẫn bị khoá như trước.
+     */
     private void assertCanEdit(Course course, Account current) {
         if (!current.isAdmin()) {
             boolean isTeacher = course.getTeacher() != null && course.getTeacher().getId().equals(current.getId());
             boolean isCreator = course.getCreatedBy() != null && course.getCreatedBy().getId().equals(current.getId());
-            if (!isTeacher && !isCreator) throw new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không có quyền chỉnh sửa quiz của khóa này");
+            if (!isTeacher && !isCreator) {
+                throw new ErrorHandler(HttpStatus.FORBIDDEN, "Bạn không có quyền chỉnh sửa quiz của khóa này");
+            }
         }
-        if (course.getStatus() != CourseStatus.DRAFT) {
-            String hint = (course.getStatus() == CourseStatus.PENDING_REVIEW) ? " Vui lòng thu hồi yêu cầu kiểm duyệt (POST /api/courses/" + course.getId() + "/withdraw-review) trước khi sửa." : (course.getStatus() == CourseStatus.PLANNED ? " Khóa đã duyệt nội dung — không thể sửa. Nếu cần sửa, hãy tạo bản nháp mới từ chức năng Nhân bản." : "");
-            throw new ErrorHandler(HttpStatus.CONFLICT, "Chỉ có thể chỉnh sửa QUIZ khi khóa học ở trạng thái DRAFT (hiện tại: " + course.getStatus() + ")." + hint);
+
+        CourseStatus st = course.getStatus();
+        boolean editable = st == CourseStatus.DRAFT || st == CourseStatus.ONGOING;
+        if (!editable) {
+            String hint = (st == CourseStatus.PENDING_REVIEW)
+                    ? " Vui lòng thu hồi yêu cầu kiểm duyệt (POST /api/courses/" + course.getId() + "/withdraw-review) trước khi sửa."
+                    : (st == CourseStatus.PLANNED
+                    ? " Khóa đã duyệt nội dung — không thể sửa. Nếu cần sửa, hãy tạo bản nháp mới từ chức năng Nhân bản."
+                    : "");
+            throw new ErrorHandler(HttpStatus.CONFLICT,
+                    "Chỉ có thể chỉnh sửa QUIZ khi khóa học ở trạng thái DRAFT hoặc ONGOING (hiện tại: "
+                            + st + ")." + hint);
         }
     }
 
@@ -474,91 +233,128 @@ public class QuizServiceImpl implements QuizService {
     }
 
     private List<Question> pickQuestions(CourseResource quiz) {
-        List<Question> pool;
+        Long courseId = quiz.getCourse().getId();
+        boolean shuffle = Boolean.TRUE.equals(quiz.getShuffleQuestions());
+        Map<Long, Question> selected = new LinkedHashMap<>();
+
+        List<Long> fixedIds = extractFixedQuestionIds(quiz);
+        if (!fixedIds.isEmpty()) {
+            addPool(selected, loadQuestionsOrderedByIds(fixedIds), shuffle);
+        }
+
+        List<Question> activeCourseQuestions = questionRepository.findByCourse_Id(courseId).stream()
+                .filter(q -> q.getStatus() == QuestionStatus.ACTIVE)
+                .toList();
+
         String filter = quiz.getHashtagFilter();
         if (filter != null && !filter.isBlank()) {
-            List<String> hashtags = Arrays.stream(filter.split(",")).map(String::trim).filter(s -> !s.isEmpty()).toList();
-            pool = questionRepository.findActiveByCourseAndHashtags(quiz.getCourse().getId(), hashtags);
-        } else {
-            pool = questionRepository.findByCourse_Id(quiz.getCourse().getId()).stream().filter(q -> q.getStatus() == QuestionStatus.ACTIVE).toList();
-        }
-        return new ArrayList<>(pool);
-    }
-
-    private List<String> normalizeAnswers(Object raw) {
-        if (raw == null) return List.of();
-        if (raw instanceof List<?> list) {
-            return list.stream().filter(Objects::nonNull).map(Object::toString).map(String::trim).filter(s -> !s.isEmpty()).toList();
-        }
-        String s = raw.toString().trim();
-        return s.isEmpty() ? List.of() : List.of(s);
-    }
-
-    private boolean isCorrect(List<String> a, List<String> c, QuestionType type) {
-        if (a.isEmpty() || c.isEmpty()) return false;
-        switch (type) {
-            case MULTIPLE_CHOICE: {
-                Set<String> sa = a.stream().map(this::normalizeForCompare).collect(Collectors.toSet());
-                Set<String> sc = c.stream().map(this::normalizeForCompare).collect(Collectors.toSet());
-                return sa.equals(sc);
+            List<String> hashtags = Arrays.stream(filter.split(","))
+                    .map(String::trim)
+                    .filter(s -> !s.isEmpty())
+                    .toList();
+            if (!hashtags.isEmpty()) {
+                List<Question> hashtagPool = questionRepository.findActiveByCourseAndHashtags(courseId, hashtags);
+                addPool(selected, hashtagPool, shuffle);
             }
-            case SINGLE_CHOICE:
-            case TRUE_FALSE:
-                return normalizeForCompare(a.get(0)).equalsIgnoreCase(normalizeForCompare(c.get(0)));
-            case SHORT_ANSWER: {
-                String ans = normalizeForCompare(a.get(0));
-                return c.stream().anyMatch(correct -> normalizeForCompare(correct).equalsIgnoreCase(ans));
+        }
+
+        CourseResource parent = quiz.getParent();
+        if (parent != null && parent.getResourceType() == ResourceType.LESSON) {
+            Long lessonId = parent.getId();
+            List<Question> lessonPool = activeCourseQuestions.stream()
+                    .filter(q -> q.getLesson() != null && lessonId.equals(q.getLesson().getId()))
+                    .toList();
+            addPool(selected, lessonPool, shuffle);
+        }
+
+        addPool(selected, activeCourseQuestions, shuffle);
+
+        return new ArrayList<>(selected.values());
+    }
+
+    private void addPool(Map<Long, Question> target, List<Question> pool, boolean shuffle) {
+        if (pool == null || pool.isEmpty()) return;
+        List<Question> copy = new ArrayList<>(pool);
+        if (shuffle) Collections.shuffle(copy);
+        for (Question q : copy) {
+            target.putIfAbsent(q.getId(), q);
+        }
+    }
+
+    private List<Long> validateAndNormalizeQuestionIds(Course targetCourse, Account current, List<Long> rawIds) {
+        if (rawIds == null || rawIds.isEmpty()) return List.of();
+        Set<Long> uniqueIds = rawIds.stream()
+                .filter(Objects::nonNull)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        if (uniqueIds.isEmpty()) return List.of();
+
+        List<Question> found = questionRepository.findAllById(uniqueIds);
+        Map<Long, Question> byId = found.stream().collect(Collectors.toMap(Question::getId, q -> q));
+
+        List<Long> validOrdered = new ArrayList<>();
+        for (Long id : uniqueIds) {
+            Question q = byId.get(id);
+            if (q == null) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Câu hỏi ID " + id + " không tồn tại");
             }
-            default: return false;
+            Course questionCourse = q.getCourse();
+            boolean sameCourse = questionCourse != null && questionCourse.getId().equals(targetCourse.getId());
+            if (!sameCourse && (questionCourse == null || !isInstructorOrAdmin(current, questionCourse))) {
+                throw new ErrorHandler(HttpStatus.FORBIDDEN,
+                        "Câu hỏi ID " + id + " thuộc khóa học của giảng viên khác");
+            }
+            if (q.getStatus() != QuestionStatus.ACTIVE) {
+                throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Câu hỏi ID " + id + " không ở trạng thái ACTIVE");
+            }
+            validOrdered.add(id);
         }
+        return validOrdered;
     }
 
-    private String normalizeForCompare(String s) {
-        if (s == null) return "";
-        String normalized = java.text.Normalizer.normalize(s.trim(), java.text.Normalizer.Form.NFC);
-        return normalized.replaceAll("\\s+", " ");
+    private List<Long> extractFixedQuestionIds(CourseResource quiz) {
+        Map<String, Object> settings = quiz.getSettings();
+        if (settings == null) return List.of();
+        Object raw = settings.get(SETTINGS_QUESTION_IDS_KEY);
+        if (!(raw instanceof List<?> list)) return List.of();
+
+        Set<Long> unique = new LinkedHashSet<>();
+        for (Object item : list) {
+            if (item instanceof Number num) {
+                unique.add(num.longValue());
+            } else if (item != null) {
+                try {
+                    unique.add(Long.parseLong(item.toString().trim()));
+                } catch (NumberFormatException ignored) {
+                    // Bỏ qua phần tử không phải ID hợp lệ trong JSONB
+                }
+            }
+        }
+        return new ArrayList<>(unique);
     }
 
-    private void updateProgressAfterAttempt(QuizAttempt attempt, CourseResource quiz) {
-        Long enrollmentId = attempt.getEnrollment().getId();
-        Long courseId = attempt.getCourse().getId();
-        Long quizId = quiz.getId();
+    private void writeFixedQuestionIds(CourseResource quiz, List<Long> questionIds) {
+        Map<String, Object> settings = quiz.getSettings() != null
+                ? new LinkedHashMap<>(quiz.getSettings())
+                : new LinkedHashMap<>();
+        settings.put(SETTINGS_QUESTION_IDS_KEY, questionIds);
+        quiz.setSettings(settings);
+    }
 
-        Progress p = progressRepository.findByEnrollment_IdAndCourse_IdAndProgressTypeAndReferenceId(enrollmentId, courseId, ProgressScope.RESOURCE, quizId)
-                .orElseGet(() -> {
-                    Progress np = new Progress();
-                    np.setEnrollment(attempt.getEnrollment());
-                    np.setCourse(attempt.getCourse());
-                    np.setProgressType(ProgressScope.RESOURCE);
-                    np.setReferenceId(quizId);
-                    np.setReferenceType("QUIZ");
-                    return np;
-                });
+    private List<Question> loadQuestionsOrderedByIds(List<Long> ids) {
+        if (ids == null || ids.isEmpty()) return List.of();
+        List<Long> uniqueIds = ids.stream().filter(Objects::nonNull).distinct().toList();
+        if (uniqueIds.isEmpty()) return List.of();
 
-        p.setAttempts(attempt.getAttemptNumber());
-        p.setScore(attempt.getScore());
-        p.setMaxScore(attempt.getMaxScore());
-        p.setIsPassed(attempt.getIsPassed());
-        p.setLastAccessedAt(LocalDateTime.now());
-        if (p.getStartedAt() == null) p.setStartedAt(attempt.getStartedAt());
-        if (attempt.getTimeSpent() != null) {
-            int cur = p.getTotalTimeSpent() != null ? p.getTotalTimeSpent() : 0;
-            p.setTotalTimeSpent(cur + attempt.getTimeSpent());
+        Map<Long, Question> byId = questionRepository.findAllById(uniqueIds).stream()
+                .collect(Collectors.toMap(Question::getId, q -> q));
+
+        List<Question> ordered = new ArrayList<>(ids.size());
+        for (Long id : ids) {
+            Question q = byId.get(id);
+            if (q != null) {
+                ordered.add(q);
+            }
         }
-
-        if (Boolean.TRUE.equals(attempt.getIsPassed())) {
-            p.setStatus(ProgressStatus.PASSED);
-            if (p.getProgressPercentage() == null || p.getProgressPercentage().compareTo(BigDecimal.valueOf(100)) < 0) p.setProgressPercentage(BigDecimal.valueOf(100));
-            if (p.getCompletedAt() == null) p.setCompletedAt(LocalDateTime.now());
-        } else {
-            boolean everPassed = !quizAttemptRepository.findPassedAttempts(quizId, enrollmentId).isEmpty();
-            if (!everPassed) p.setStatus(ProgressStatus.FAILED);
-        }
-
-        progressRepository.save(p);
-
-        if (Boolean.TRUE.equals(attempt.getIsPassed()) && Boolean.TRUE.equals(quiz.getIsRequired())) {
-            progressCalculationService.onQuizGraded(enrollmentId, courseId);
-        }
+        return ordered;
     }
 }

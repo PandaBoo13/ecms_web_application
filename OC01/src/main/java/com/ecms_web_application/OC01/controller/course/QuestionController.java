@@ -129,11 +129,14 @@ public class QuestionController {
     /**
      * API: Tìm kiếm và phân trang câu hỏi theo giảng viên làm chủ khóa học
      * Method: GET /api/courses/{courseId}/questions/by-lecturer
+     * - allCourses=true  : Lấy tất cả câu hỏi thuộc mọi khóa của giảng viên
+     * - allCourses=false : Chỉ lấy câu hỏi thuộc khóa {courseId} hiện tại
      */
     @GetMapping("/by-lecturer")
     public ResponseEntity<RequestResponse> searchByLecturer(
             @PathVariable Long courseId,
             @RequestParam Long accountId,
+            @RequestParam(defaultValue = "true") boolean allCourses,
             @RequestParam(required = false) Long lessonId,
             @RequestParam(required = false) String questionType,
             @RequestParam(required = false) String status,
@@ -142,9 +145,10 @@ public class QuestionController {
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
 
-        Pageable pageable = PageRequest.of(page, size, Sort.by("orderIndex").ascending());
+        Long targetCourseId = allCourses ? null : courseId;
+        Pageable pageable = PageRequest.of(page, size);
         Page<QuestionResponse> data = questionService.searchByLecturer(
-                accountId, courseId, lessonId, questionType, status, hashtag, search, pageable);
+                accountId, targetCourseId, lessonId, questionType, status, hashtag, search, pageable);
         return ResponseEntity.ok(new RequestResponse(data, "Lấy danh sách câu hỏi của giảng viên thành công"));
     }
 }

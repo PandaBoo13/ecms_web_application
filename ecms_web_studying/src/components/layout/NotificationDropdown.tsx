@@ -13,6 +13,7 @@ import { requestApi } from '@/services/api/request';
 import api from '@/services/api/axiosConfig';
 import { API_ENDPOINT } from '@/constants/api-endpoint';
 import type { NotificationResponse } from '@/services/types/notification';
+import { isStudent } from '@/utils/permission';
 
 const { Text } = Typography;
 
@@ -46,8 +47,6 @@ const NotificationDropdown = () => {
   const resolveTargetUrl = useCallback(
     (item: NotificationResponse): string | null => {
       const extra = (item.extraData || {}) as Record<string, unknown>;
-      const direct = extra.targetUrl ?? extra.url;
-      if (typeof direct === 'string' && direct) return direct;
 
       const authUser = user as {
         role?: string;
@@ -64,10 +63,22 @@ const NotificationDropdown = () => {
         .map((r) => String(r).toUpperCase());
 
       const isAdmin = roleList.some((r) => r.includes('ADMIN'));
-      const isInstructor = roleList.some((r) => r.includes('INSTRUCTOR') || r.includes('TEACHER'));
+      const isInstructor = roleList.some(
+        (r) => r.includes('INSTRUCTOR') || r.includes('TEACHER')
+      );
+      const isStudent = !isAdmin && !isInstructor;
+
+      const direct = extra.targetUrl ?? extra.url;
+      if (typeof direct === 'string' && direct) {
+        if (isStudent) {
+          const match = direct.match(/^\/courses\/(\d+)(?:\/.*)?$/);
+          if (match) return `/student/courses/${match[1]}/learn`;
+        }
+        return direct;
+      }
 
       const refType = item.referenceType?.toUpperCase();
-      const refId = item.referenceId ?? (extra.courseId as number | undefined);
+      const refId = item.referenceId ?? (extra.courseId as number | string | undefined);
 
       // Học viên: điều hướng theo luồng enrollment/tuition
       if (refType === 'ENROLLMENT') return '/student/courses';
@@ -76,7 +87,7 @@ const NotificationDropdown = () => {
       if (refType === 'COURSE' && refId) {
         if (isAdmin) return `/admin/courses/${refId}`;
         if (isInstructor) return `/instructor/courses/${refId}`;
-        return `/courses/${refId}`;
+        return `/student/courses/${refId}/learn`;
       }
 
       if (refType === 'SESSION') {
@@ -84,6 +95,7 @@ const NotificationDropdown = () => {
         if (extra.courseId) {
           if (isAdmin) return `/admin/courses/${extra.courseId}${query}`;
           if (isInstructor) return `/instructor/courses/${extra.courseId}${query}`;
+          return `/student/courses/${extra.courseId}/learn${query}`;
         }
         return '/student/grades';
       }
@@ -92,6 +104,7 @@ const NotificationDropdown = () => {
         if (extra.courseId) {
           if (isAdmin) return `/admin/courses/${extra.courseId}`;
           if (isInstructor) return `/instructor/courses/${extra.courseId}`;
+          return `/student/courses/${extra.courseId}/learn`;
         }
         if (isAdmin) return '/admin/requests';
         if (isInstructor) return '/instructor/requests';

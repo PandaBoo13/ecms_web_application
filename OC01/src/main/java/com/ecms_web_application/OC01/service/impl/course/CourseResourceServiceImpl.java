@@ -33,6 +33,8 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.math.BigDecimal;
 import java.util.*;
@@ -81,7 +83,7 @@ public class CourseResourceServiceImpl implements CourseResourceService {
     public CourseResourceResponse create(Long courseId, ResourceCreateRequest request) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
-        assertCourseEditable(course);
+        assertCanMutateByType(course, request.getResourceType());
 
         Account current = SecurityUtils.getCurrentAccount();
 
@@ -150,7 +152,9 @@ public class CourseResourceServiceImpl implements CourseResourceService {
         String previousFileUrl = r.getFileUrl();
         String previousTitle = r.getTitle();
 
-        if (course.getStatus() != CourseStatus.DRAFT) {
+        if (isStructureNode(r.getResourceType())) {
+            assertCourseEditable(course);
+        } else if (course.getStatus() == CourseStatus.PUBLISHED) {
             if (r.getResourceType() == ResourceType.QUIZ && isQuizStatusOnlyUpdate(request)) {
                 if (request.getStatus() != null) {
                     r.setStatus(request.getStatus());
@@ -168,8 +172,9 @@ public class CourseResourceServiceImpl implements CourseResourceService {
                 auditLogService.log("UPDATE_STATUS", "RESOURCE", id, "Cập nhật trạng thái Quiz: " + saved.getStatus());
                 return mapper.toCourseResourceResponse(saved);
             }
-
-            assertCourseEditable(course);
+            assertCourseCanEditResource(course);
+        } else {
+            assertCourseCanEditResource(course);
         }
 
         if (Boolean.TRUE.equals(request.getDetachParent())) {
@@ -271,7 +276,7 @@ public class CourseResourceServiceImpl implements CourseResourceService {
                 r.setFileName(newFileName);
             }
             if (previousFileUrl != null && !previousFileUrl.isBlank() && !previousFileUrl.equals(updatedUrl)) {
-                fileStorageService.deleteFileSafely(previousFileUrl);
+                scheduleDeleteIfUnused(previousFileUrl);
             }
         }
     }
@@ -314,17 +319,65 @@ public class CourseResourceServiceImpl implements CourseResourceService {
     @Transactional
     public void delete(Long id) {
         CourseResource r = getOrThrow(id);
-        assertCourseEditable(r.getCourse());
+        assertCanMutateByType(r.getCourse(), r.getResourceType());
 
         if (resourceRepository.existsByParent_Id(id)) {
             throw new ErrorHandler(HttpStatus.CONFLICT, "Không thể xóa — còn resource con");
         }
+
+        String fileUrl = r.getFileUrl();
+        String thumbnailUrl = r.getThumbnailUrl();
         boolean needRecalc = Boolean.TRUE.equals(r.getIsRequired())
                 && (r.getCourse().getStatus() == CourseStatus.PUBLISHED || r.getCourse().getStatus() == CourseStatus.ONGOING);
         Long courseIdForRecalc = r.getCourse().getId();
+
         resourceRepository.delete(r);
+        resourceRepository.flush();
+
+        scheduleDeleteIfUnused(fileUrl);
+        scheduleDeleteIfUnused(thumbnailUrl);
+
         auditLogService.log("DELETE", "RESOURCE", id, null);
         if (needRecalc) progressCalculationService.onResourceChanged(courseIdForRecalc);
+    }
+
+    private void scheduleDeleteIfUnused(String fileUrl) {
+        if (fileUrl == null || fileUrl.isBlank() || fileStorageService.isExternalUrl(fileUrl)) {
+            return;
+        }
+        if (isFileStillReferenced(fileUrl)) {
+            log.info("[Resource] Giữ lại file {} vì đang được resource khác tham chiếu", fileUrl);
+            return;
+        }
+
+        Runnable deleteAction = () -> {
+            if (isFileStillReferenced(fileUrl)) {
+                return;
+            }
+            try {
+                boolean deleted = fileStorageService.deleteFileSafely(fileUrl);
+                if (!deleted) {
+                    log.warn("[Resource] Không xóa được file vật lý (có thể không tồn tại hoặc sai path): {}", fileUrl);
+                }
+            } catch (Exception e) {
+                log.warn("[Resource] Lỗi khi xóa file vật lý {}: {}", fileUrl, e.getMessage());
+            }
+        };
+
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    deleteAction.run();
+                }
+            });
+        } else {
+            deleteAction.run();
+        }
+    }
+
+    private boolean isFileStillReferenced(String url) {
+        return resourceRepository.existsByFileUrl(url) || resourceRepository.existsByThumbnailUrl(url);
     }
 
     @Override
@@ -332,7 +385,6 @@ public class CourseResourceServiceImpl implements CourseResourceService {
     public void reorder(Long courseId, ResourceReorderRequest request) {
         Course course = courseRepository.findById(courseId)
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"));
-        assertCourseEditable(course);
 
         List<CourseResource> toUpdate = new ArrayList<>();
         Map<Long, Set<Integer>> usedIndices = new HashMap<>();
@@ -342,6 +394,7 @@ public class CourseResourceServiceImpl implements CourseResourceService {
             if (!r.getCourse().getId().equals(courseId)) {
                 throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Resource " + item.getId() + " không thuộc khóa học này");
             }
+            assertCanMutateByType(course, r.getResourceType());
             Long parentKey = r.getParent() != null ? r.getParent().getId() : -1L;
             Set<Integer> indices = usedIndices.computeIfAbsent(parentKey, k -> new HashSet<>());
             if (!indices.add(item.getOrderIndex())) {
@@ -360,12 +413,37 @@ public class CourseResourceServiceImpl implements CourseResourceService {
         return resourceRepository.findById(id).orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Resource không tồn tại"));
     }
 
+    private boolean isStructureNode(ResourceType type) {
+        return type == ResourceType.CHAPTER || type == ResourceType.LESSON;
+    }
+
+    private void assertCanMutateByType(Course course, ResourceType type) {
+        if (isStructureNode(type)) {
+            assertCourseEditable(course);
+        } else {
+            assertCourseCanEditResource(course);
+        }
+    }
+
+    private void assertCourseCanEditResource(Course course) {
+        if (course.getStatus() == CourseStatus.DRAFT || course.getStatus() == CourseStatus.ONGOING) {
+            return;
+        }
+        String hint = (course.getStatus() == CourseStatus.PENDING_REVIEW)
+                ? " Vui lòng thu hồi yêu cầu kiểm duyệt (POST /api/courses/" + course.getId() + "/withdraw-review) trước khi sửa."
+                : "";
+        throw new ErrorHandler(
+                HttpStatus.CONFLICT,
+                "Không thể thay đổi RESOURCE khi khóa học ở trạng thái " + course.getStatus() + "." + hint
+        );
+    }
+
     private void assertCourseEditable(Course course) {
         if (course.getStatus() != CourseStatus.DRAFT) {
             String hint = (course.getStatus() == CourseStatus.PENDING_REVIEW)
                     ? " Vui lòng thu hồi yêu cầu kiểm duyệt (POST /api/courses/" + course.getId() + "/withdraw-review) trước khi sửa."
                     : "";
-            throw new ErrorHandler(HttpStatus.CONFLICT, "Không thể thay đổi RESOURCE khi khóa học ở trạng thái " + course.getStatus() + ". Chỉ DRAFT mới được sửa." + hint);
+            throw new ErrorHandler(HttpStatus.CONFLICT, "Không thể thay đổi cấu trúc (CHAPTER/LESSON) khi khóa học ở trạng thái " + course.getStatus() + ". Chỉ DRAFT mới được sửa." + hint);
         }
     }
 

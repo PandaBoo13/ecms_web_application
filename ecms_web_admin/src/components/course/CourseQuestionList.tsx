@@ -1,4 +1,4 @@
-import { useEffect, useState, useCallback, useMemo } from 'react';
+import { useEffect, useState, useCallback, useMemo, useRef } from 'react';
 import {
   Card, Table, Tag, Space, Empty, Select, Button, Popconfirm, Tooltip, Input,
 } from 'antd';
@@ -6,29 +6,40 @@ import {
   PlusOutlined, EditOutlined, DeleteOutlined, ReloadOutlined,
   CheckCircleOutlined, CheckSquareOutlined, QuestionCircleOutlined,
   FileTextOutlined, SearchOutlined, TagOutlined, BookOutlined,
-  AppstoreOutlined, UnorderedListOutlined,
+  AppstoreOutlined, UnorderedListOutlined, ClearOutlined,
 } from '@ant-design/icons';
-import type { ColumnsType } from 'antd/es/table';
+import type { ColumnsType, TableRowSelection } from 'antd/es/table/interface';
 import toast from 'react-hot-toast';
 
 import StatusTag from '@/components/common/StatusTag';
 import QuestionFormModal from './QuestionFormModal';
-import { questionApi, resourceApi } from '@/services/api/course';
-import type { QuestionResponse, QuestionType, CourseResourceResponse } from '@/services/types/course';
+import { questionApi } from '@/services/api/course/questionApi';
+import { resourceApi } from '@/services/api/course';
+import type { QuestionResponse } from '@/services/types/course/question';
+import type { QuestionType } from '@/services/types/course/enums';
+import type { CourseResourceResponse } from '@/services/types/course';
 
 export interface CourseFilterOption {
   id: number;
   title: string;
 }
 
+export type ViewMode = 'ALL' | 'BY_COURSE';
+
 interface Props {
   courseId: number;
   accountId?: number;
   courses?: CourseFilterOption[];
+  defaultViewMode?: ViewMode;
   readOnly?: boolean;
+  /** Bật chế độ chọn hàng loạt câu hỏi cố định cho Quiz */
+  selectionMode?: boolean;
+  selectedQuestionIds?: number[];
+  onSelectionChange?: (ids: number[]) => void;
 }
 
-type ViewMode = 'ALL' | 'BY_COURSE';
+const EMPTY_COURSES: CourseFilterOption[] = [];
+const EMPTY_IDS: number[] = [];
 
 const QUESTION_TYPE_META: Record<
   QuestionType,
@@ -60,13 +71,26 @@ const QUESTION_TYPE_META: Record<
   },
 };
 
+const normalizeIds = (ids: Array<number | string>): number[] =>
+  Array.from(
+    new Set(
+      ids
+        .map((v) => Number(v))
+        .filter((n) => Number.isFinite(n) && n > 0),
+    ),
+  );
+
 const CourseQuestionList = ({
   courseId,
   accountId,
-  courses = [],
+  courses = EMPTY_COURSES,
+  defaultViewMode = 'BY_COURSE',
   readOnly = false,
+  selectionMode = false,
+  selectedQuestionIds = EMPTY_IDS,
+  onSelectionChange,
 }: Props) => {
-  const [viewMode, setViewMode] = useState<ViewMode>('BY_COURSE');
+  const [viewMode, setViewMode] = useState<ViewMode>(defaultViewMode);
   const [selectedCourseId, setSelectedCourseId] = useState<number>(courseId);
 
   const [data, setData] = useState<QuestionResponse[]>([]);
@@ -81,9 +105,13 @@ const CourseQuestionList = ({
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState<QuestionResponse | null>(null);
 
+  const requestIdRef = useRef(0);
+
   useEffect(() => {
     setSelectedCourseId(courseId);
-  }, [courseId]);
+    setViewMode(defaultViewMode);
+    setPage(0);
+  }, [courseId, defaultViewMode]);
 
   const activeCourseId = viewMode === 'BY_COURSE' ? selectedCourseId : courseId;
 
@@ -102,45 +130,51 @@ const CourseQuestionList = ({
   }, [courses, courseId]);
 
   const fetchData = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+    const trimmedSearch = keyword.trim() || undefined;
+
     setLoading(true);
     try {
       if (accountId) {
-        const targetCourse = viewMode === 'BY_COURSE' ? selectedCourseId : undefined;
-        const res = await questionApi.searchByLecturer(
-          {
-            accountId,
-            courseId: targetCourse,
-            questionType: typeFilter,
-            search: keyword.trim() || undefined,
-            page,
-            size,
-          },
-          targetCourse,
-        );
+        const res = await questionApi.searchByLecturer(activeCourseId, {
+          accountId,
+          allCourses: viewMode === 'ALL',
+          questionType: typeFilter,
+          search: trimmedSearch,
+          page,
+          size,
+        });
+        if (reqId !== requestIdRef.current) return;
         setData(res.content || []);
         setTotal(res.totalElements || 0);
       } else {
         const params: Record<string, unknown> = { page, size };
         if (typeFilter) params.questionType = typeFilter;
-        if (keyword.trim()) params.keyword = keyword.trim();
+        if (trimmedSearch) params.search = trimmedSearch;
         const res = await questionApi.search(selectedCourseId, params);
+        if (reqId !== requestIdRef.current) return;
         setData(res.content || []);
         setTotal(res.totalElements || 0);
       }
     } catch (err) {
+      if (reqId !== requestIdRef.current) return;
       toast.error((err as { message?: string })?.message || 'Không tải được câu hỏi');
       setData([]);
       setTotal(0);
     } finally {
-      setLoading(false);
+      if (reqId === requestIdRef.current) {
+        setLoading(false);
+      }
     }
-  }, [accountId, viewMode, selectedCourseId, page, size, typeFilter, keyword]);
+  }, [accountId, activeCourseId, selectedCourseId, viewMode, page, size, typeFilter, keyword]);
 
   useEffect(() => {
     if (!selectedCourseId) return;
+    let cancelled = false;
     resourceApi
       .getTree(selectedCourseId)
       .then((tree) => {
+        if (cancelled) return;
         const flat: CourseResourceResponse[] = [];
         const walk = (nodes: CourseResourceResponse[]) => {
           nodes.forEach((n) => {
@@ -152,6 +186,9 @@ const CourseQuestionList = ({
         setResources(flat);
       })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [selectedCourseId]);
 
   const lessonLabelMap = useMemo(() => {
@@ -172,14 +209,13 @@ const CourseQuestionList = ({
     void fetchData();
   }, [fetchData]);
 
-  useEffect(() => {
-    setPage(0);
-  }, [viewMode, selectedCourseId, typeFilter, keyword]);
-
   const handleDelete = async (record: QuestionResponse) => {
     try {
       await questionApi.delete(record.courseId || activeCourseId, record.id);
       toast.success('Đã xóa câu hỏi');
+      if (selectionMode && onSelectionChange) {
+        onSelectionChange(selectedQuestionIds.filter((id) => id !== record.id));
+      }
       void fetchData();
     } catch (err) {
       toast.error((err as { message?: string })?.message || 'Xóa thất bại');
@@ -187,16 +223,38 @@ const CourseQuestionList = ({
   };
 
   const openCreate = () => {
-    if (readOnly) return;
+    if (readOnly || selectionMode) return;
     setEditing(null);
     setModalOpen(true);
   };
 
   const openEdit = (q: QuestionResponse) => {
-    if (readOnly) return;
+    if (readOnly || selectionMode) return;
     setEditing(q);
     setModalOpen(true);
   };
+
+  const rowSelection: TableRowSelection<QuestionResponse> | undefined = useMemo(() => {
+    if (!selectionMode) return undefined;
+
+    const currentPageIds = data.map((item) => item.id);
+    const currentPageSet = new Set(currentPageIds);
+
+    return {
+      selectedRowKeys: selectedQuestionIds,
+      preserveSelectedRowKeys: true,
+      getCheckboxProps: (record) => ({
+        disabled: record.status !== 'ACTIVE' && !selectedQuestionIds.includes(record.id),
+      }),
+      onChange: (keys) => {
+        const normalizedKeys = normalizeIds(keys as Array<number | string>);
+        const keptOutsidePage = selectedQuestionIds.filter((id) => !currentPageSet.has(id));
+        const selectedOnPage = normalizedKeys.filter((id) => currentPageSet.has(id));
+        const ordered = normalizeIds([...keptOutsidePage, ...selectedOnPage]);
+        onSelectionChange?.(ordered);
+      },
+    };
+  }, [selectionMode, data, selectedQuestionIds, onSelectionChange]);
 
   const columns: ColumnsType<QuestionResponse> = [
     {
@@ -214,8 +272,14 @@ const CourseQuestionList = ({
       render: (content: string, record) => {
         const optionCount = Array.isArray(record.options) ? record.options.length : 0;
         const lessonName =
-          record.lessonTitle || (record.lessonId ? lessonLabelMap.get(record.lessonId) : undefined);
-        const courseLabel = courseNameMap.get(record.courseId) || `Khóa #${record.courseId}`;
+          record.lessonTitle ||
+          (record.courseId === selectedCourseId && record.lessonId
+            ? lessonLabelMap.get(record.lessonId)
+            : undefined);
+        const courseLabel =
+          (record as QuestionResponse & { courseTitle?: string }).courseTitle ||
+          courseNameMap.get(record.courseId) ||
+          `Khóa #${record.courseId}`;
 
         return (
           <div className="flex flex-col gap-1.5 py-0.5 max-w-[540px]">
@@ -300,7 +364,7 @@ const CourseQuestionList = ({
       align: 'center',
       render: (s: string) => <StatusTag status={s} />,
     },
-    ...(!readOnly
+    ...(!readOnly && !selectionMode
       ? [
           {
             title: 'Thao tác',
@@ -338,6 +402,10 @@ const CourseQuestionList = ({
       : []),
   ];
 
+  const hasFilter = Boolean(typeFilter || keyword.trim());
+  const showCreateButton = !readOnly && !selectionMode && !hasFilter;
+  const showViewAllButton = Boolean(accountId && viewMode === 'BY_COURSE' && !hasFilter);
+
   return (
     <>
       <Card
@@ -346,18 +414,37 @@ const CourseQuestionList = ({
         title={
           <div className="flex items-center gap-2">
             <QuestionCircleOutlined className="text-blue-600" />
-            <span className="font-semibold text-slate-800 text-[15px]">Ngân hàng câu hỏi</span>
+            <span className="font-semibold text-slate-800 text-[15px]">
+              {selectionMode ? 'Chọn câu hỏi từ ngân hàng' : 'Ngân hàng câu hỏi'}
+            </span>
             <Tag color="blue" className="!m-0 !rounded-full !text-[11.5px] font-semibold tabular-nums">
               {total}
             </Tag>
+            {selectionMode && (
+              <Tag color="indigo" className="!m-0 !rounded-full !text-[11.5px] font-semibold tabular-nums">
+                Đã chọn: {selectedQuestionIds.length}
+              </Tag>
+            )}
           </div>
         }
         extra={
           <Space size={8} wrap>
+            {selectionMode && selectedQuestionIds.length > 0 && (
+              <Button
+                size="small"
+                icon={<ClearOutlined />}
+                onClick={() => onSelectionChange?.([])}
+              >
+                Bỏ chọn tất cả
+              </Button>
+            )}
             <Input
               allowClear
               value={keyword}
-              onChange={(e) => setKeyword(e.target.value)}
+              onChange={(e) => {
+                setKeyword(e.target.value);
+                setPage(0);
+              }}
               prefix={<SearchOutlined className="text-slate-400" />}
               placeholder="Tìm nội dung, hashtag..."
               className="w-[200px]"
@@ -367,7 +454,10 @@ const CourseQuestionList = ({
               allowClear
               className="w-[175px]"
               value={typeFilter}
-              onChange={setTypeFilter}
+              onChange={(val) => {
+                setTypeFilter(val);
+                setPage(0);
+              }}
               options={Object.entries(QUESTION_TYPE_META).map(([value, meta]) => ({
                 value,
                 label: (
@@ -381,7 +471,7 @@ const CourseQuestionList = ({
             <Tooltip title="Làm mới danh sách">
               <Button icon={<ReloadOutlined />} onClick={() => void fetchData()} />
             </Tooltip>
-            {!readOnly && (
+            {!readOnly && !selectionMode && (
               <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
                 Tạo câu hỏi
               </Button>
@@ -389,27 +479,17 @@ const CourseQuestionList = ({
           </Space>
         }
       >
-        {/* Thanh chuyển 2 chế độ: Hiện tất cả / Hiện theo khóa */}
+        {/* Thanh chuyển 2 chế độ: Hiện theo khóa / Hiện tất cả */}
         {accountId && (
           <div className="mb-3.5 pb-3 border-b border-slate-100 flex items-center justify-between gap-2 flex-wrap">
             <div className="flex items-center gap-2 flex-wrap">
               <div className="inline-flex items-center gap-1 rounded-lg bg-slate-100/90 p-1">
                 <button
                   type="button"
-                  onClick={() => setViewMode('ALL')}
-                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-medium transition-all cursor-pointer ${
-                    viewMode === 'ALL'
-                      ? 'bg-white text-blue-600 shadow-2xs font-semibold'
-                      : 'text-slate-600 hover:text-slate-900'
-                  }`}
-                >
-                  <AppstoreOutlined className="text-[11.5px]" />
-                  <span>Hiện tất cả</span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => setViewMode('BY_COURSE')}
+                  onClick={() => {
+                    setViewMode('BY_COURSE');
+                    setPage(0);
+                  }}
                   className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-medium transition-all cursor-pointer ${
                     viewMode === 'BY_COURSE'
                       ? 'bg-white text-blue-600 shadow-2xs font-semibold'
@@ -419,12 +499,31 @@ const CourseQuestionList = ({
                   <UnorderedListOutlined className="text-[11.5px]" />
                   <span>Hiện theo khóa</span>
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    setViewMode('ALL');
+                    setPage(0);
+                  }}
+                  className={`inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-[12px] font-medium transition-all cursor-pointer ${
+                    viewMode === 'ALL'
+                      ? 'bg-white text-blue-600 shadow-2xs font-semibold'
+                      : 'text-slate-600 hover:text-slate-900'
+                  }`}
+                >
+                  <AppstoreOutlined className="text-[11.5px]" />
+                  <span>Hiện tất cả</span>
+                </button>
               </div>
 
-              {viewMode === 'BY_COURSE' && (
+              {viewMode === 'BY_COURSE' && courseSelectOptions.length > 1 && (
                 <Select
                   value={selectedCourseId}
-                  onChange={(val) => setSelectedCourseId(val)}
+                  onChange={(val) => {
+                    setSelectedCourseId(val);
+                    setPage(0);
+                  }}
                   options={courseSelectOptions}
                   placeholder="Chọn khóa học"
                   className="min-w-[220px]"
@@ -448,16 +547,32 @@ const CourseQuestionList = ({
               image={Empty.PRESENTED_IMAGE_SIMPLE}
               description={
                 <span className="text-slate-400">
-                  {typeFilter || keyword.trim()
+                  {hasFilter
                     ? 'Không tìm thấy câu hỏi phù hợp với bộ lọc'
-                    : 'Chưa có câu hỏi nào trong ngân hàng của khóa học'}
+                    : viewMode === 'ALL'
+                      ? 'Chưa có câu hỏi nào thuộc các khóa học của giảng viên'
+                      : 'Chưa có câu hỏi nào trong ngân hàng của khóa học này'}
                 </span>
               }
             >
-              {!readOnly && !typeFilter && !keyword.trim() && (
-                <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
-                  Tạo câu hỏi đầu tiên
-                </Button>
+              {(showCreateButton || showViewAllButton) && (
+                <Space wrap>
+                  {showCreateButton && (
+                    <Button type="primary" icon={<PlusOutlined />} onClick={openCreate}>
+                      Tạo câu hỏi đầu tiên
+                    </Button>
+                  )}
+                  {showViewAllButton && (
+                    <Button
+                      onClick={() => {
+                        setViewMode('ALL');
+                        setPage(0);
+                      }}
+                    >
+                      Xem tất cả câu hỏi của giảng viên
+                    </Button>
+                  )}
+                </Space>
               )}
             </Empty>
           </div>
@@ -467,6 +582,7 @@ const CourseQuestionList = ({
             dataSource={data}
             loading={loading}
             rowKey="id"
+            rowSelection={rowSelection}
             size="middle"
             scroll={{ x: 'max-content' }}
             pagination={{
@@ -484,7 +600,7 @@ const CourseQuestionList = ({
         )}
       </Card>
 
-      {!readOnly && (
+      {!readOnly && !selectionMode && (
         <QuestionFormModal
           courseId={editing?.courseId ?? activeCourseId}
           open={modalOpen}

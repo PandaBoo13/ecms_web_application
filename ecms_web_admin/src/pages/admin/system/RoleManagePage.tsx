@@ -24,6 +24,7 @@ import {
 import toast from 'react-hot-toast';
 
 import PageContainer from '@/components/common/PageContainer';
+import { useTranslation } from '@/hooks/useTranslation';
 import {
   adminRoleApi,
   adminPermissionApi,
@@ -111,6 +112,7 @@ const GUARD_OPTIONS = [
 ];
 
 const RoleManagePage = () => {
+  const { t } = useTranslation();
   // ── View mode: 'list' | 'create' | 'edit' ──
   const [view, setView] = useState<'list' | 'create' | 'edit'>('list');
 
@@ -120,6 +122,7 @@ const RoleManagePage = () => {
   const [allPerms, setAllPerms] = useState<Permission[]>([]);
   const [permsLoading, setPermsLoading] = useState(false);
   const [rolePermsMap, setRolePermsMap] = useState<Record<number, AccountPermissionResponse[]>>({});
+  const [expandedRoleIds, setExpandedRoleIds] = useState<Set<number>>(new Set());
 
   // ── Edit/Create form state ──
   const [editingRole, setEditingRole] = useState<Role | null>(null);
@@ -351,6 +354,15 @@ const RoleManagePage = () => {
     }
   };
 
+  const toggleExpandRolePerms = (roleId: number) => {
+    setExpandedRoleIds((prev) => {
+      const next = new Set(prev);
+      if (next.has(roleId)) next.delete(roleId);
+      else next.add(roleId);
+      return next;
+    });
+  };
+
   // ══════════════════════════════════════════════════════════════
   // RENDER: VIEW 1 — ROLE MANAGEMENT LIST (Image 1)
   // ══════════════════════════════════════════════════════════════
@@ -361,18 +373,18 @@ const RoleManagePage = () => {
         <div className="max-w-[1400px] mx-auto py-2">
           {/* Header */}
           <div className="flex items-center justify-between mb-4 px-1">
-            <h1 className="text-xl font-bold text-slate-800 m-0">Role Management</h1>
+            <h1 className="text-xl font-bold text-slate-800 m-0">{t('role.title')}</h1>
             <div className="flex items-center gap-2.5">
               <Button
                 icon={<ReloadOutlined />}
                 onClick={() => {
                   fetchRoles();
                   fetchPermissions();
-                  toast.success('Đã làm mới dữ liệu');
+                  toast.success(t('common.refresh'));
                 }}
                 className="!h-9 !rounded-lg text-slate-600 hover:border-blue-500"
               >
-                Làm mới
+                {t('common.refresh')}
               </Button>
               <Button
                 type="primary"
@@ -380,7 +392,7 @@ const RoleManagePage = () => {
                 onClick={handleOpenCreate}
                 className="!h-9 !rounded-lg !bg-[#0090ff] hover:!bg-blue-600 !font-semibold !px-4 shadow-sm"
               >
-                + Create New Role
+                {t('role.createBtn')}
               </Button>
             </div>
           </div>
@@ -390,11 +402,11 @@ const RoleManagePage = () => {
             {rolesLoading && roles.length === 0 ? (
               <div className="p-16 text-center">
                 <Spin size="large" />
-                <div className="text-xs text-slate-400 mt-3">Đang tải danh sách vai trò...</div>
+                <div className="text-xs text-slate-400 mt-3">{t('role.loadingRoles')}</div>
               </div>
             ) : roles.length === 0 ? (
               <div className="p-16 text-center">
-                <Empty description="Chưa có vai trò nào trong hệ thống" />
+                <Empty description={t('role.emptyRoles')} />
               </div>
             ) : (
               <div className="overflow-x-auto">
@@ -403,11 +415,11 @@ const RoleManagePage = () => {
                     <tr className="border-b border-slate-200 bg-white">
                       <th className="py-3 px-4 text-xs font-bold text-slate-700 w-14 text-center">#</th>
                       <th className="py-3 px-4 text-xs font-bold text-slate-700 w-44">
-                        Role Name<br />(code)
+                        {t('role.colName')}
                       </th>
-                      <th className="py-3 px-4 text-xs font-bold text-slate-700 w-40">Guard (scope)</th>
-                      <th className="py-3 px-4 text-xs font-bold text-slate-700">Permissions</th>
-                      <th className="py-3 px-4 text-xs font-bold text-slate-700 w-28 text-center">Actions</th>
+                      <th className="py-3 px-4 text-xs font-bold text-slate-700 w-40">{t('role.colGuard')}</th>
+                      <th className="py-3 px-4 text-xs font-bold text-slate-700">{t('role.colPermissions')}</th>
+                      <th className="py-3 px-4 text-xs font-bold text-slate-700 w-28 text-center">{t('role.colActions')}</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
@@ -440,33 +452,55 @@ const RoleManagePage = () => {
                           {/* Permissions */}
                           <td className="py-4 px-4 align-top">
                             {permsLoading || (rolesLoading && perms.length === 0) ? (
-                              <span className="text-xs text-slate-400 italic">Đang tải quyền...</span>
+                              <span className="text-xs text-slate-400 italic">{t('role.loadingPerms')}</span>
                             ) : activePerms.length === 0 ? (
-                              <span className="text-xs text-slate-400 italic">Chưa được gán quyền</span>
+                              <span className="text-xs text-slate-400 italic">{t('role.noPermsAssigned')}</span>
                             ) : (
-                              <div className="flex flex-wrap gap-1.5 items-center">
-                                {activePerms.map((p) => {
-                                  const { tagCode } = getPermissionAction(p);
-                                  return (
-                                    <Tooltip
-                                      key={p.permissionId || p.endpointPattern}
-                                      title={
-                                        <div className="text-xs">
-                                          <div className="font-bold text-emerald-300">
-                                            {p.method} {p.endpointPattern}
-                                          </div>
-                                          <div>{p.description || p.module}</div>
-                                        </div>
-                                      }
-                                      placement="top"
-                                    >
-                                      <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] rounded-md px-2 py-0.5 text-[11px] font-mono font-medium hover:bg-[#d1fae5] transition-colors cursor-default select-none">
-                                        {tagCode}
-                                      </span>
-                                    </Tooltip>
-                                  );
-                                })}
-                              </div>
+                              (() => {
+                                const MAX_VISIBLE = 10;
+                                const isExpanded = expandedRoleIds.has(role.id);
+                                const hasMore = activePerms.length > MAX_VISIBLE;
+                                const visiblePerms = isExpanded
+                                  ? activePerms
+                                  : activePerms.slice(0, MAX_VISIBLE);
+
+                                return (
+                                  <div className="flex flex-wrap gap-1.5 items-center">
+                                    {visiblePerms.map((p) => {
+                                      const { tagCode } = getPermissionAction(p);
+                                      return (
+                                        <Tooltip
+                                          key={p.permissionId || p.endpointPattern}
+                                          title={
+                                            <div className="text-xs">
+                                              <div className="font-bold text-emerald-300">
+                                                {p.method} {p.endpointPattern}
+                                              </div>
+                                              <div>{p.description || p.module}</div>
+                                            </div>
+                                          }
+                                          placement="top"
+                                        >
+                                          <span className="bg-[#ecfdf5] text-[#047857] border border-[#a7f3d0] rounded-md px-2 py-0.5 text-[11px] font-mono font-medium hover:bg-[#d1fae5] transition-colors cursor-default select-none">
+                                            {tagCode}
+                                          </span>
+                                        </Tooltip>
+                                      );
+                                    })}
+                                    {hasMore && (
+                                      <button
+                                        type="button"
+                                        onClick={() => toggleExpandRolePerms(role.id)}
+                                        className="bg-slate-100 hover:bg-blue-50 text-slate-600 hover:text-blue-600 border border-slate-200 hover:border-blue-200 rounded-md px-2 py-0.5 text-[11px] font-semibold transition-colors cursor-pointer"
+                                      >
+                                        {isExpanded
+                                          ? t('role.collapse')
+                                          : `+${activePerms.length - MAX_VISIBLE} ${t('role.morePerms')}`}
+                                      </button>
+                                    )}
+                                  </div>
+                                );
+                              })()
                             )}
                           </td>
 
@@ -474,7 +508,7 @@ const RoleManagePage = () => {
                           <td className="py-4 px-4 align-top text-center">
                             <div className="flex items-center justify-center gap-2">
                               {/* Edit Button */}
-                              <Tooltip title="Chỉnh sửa vai trò & phân quyền">
+                              <Tooltip title={t('role.editTooltip')}>
                                 <button
                                   type="button"
                                   onClick={() => handleOpenEdit(role)}
@@ -486,14 +520,13 @@ const RoleManagePage = () => {
 
                               {/* Delete Button */}
                               <Popconfirm
-                                title={`Xóa vai trò ${role.code}?`}
-                                description="Các tài khoản đang gán vai trò này sẽ mất quyền tương ứng."
-                                okText="Xóa"
-                                cancelText="Hủy"
+                                title={`${t('common.delete')} ${role.code}?`}
+                                okText={t('common.delete')}
+                                cancelText={t('common.cancel')}
                                 okButtonProps={{ danger: true }}
                                 onConfirm={() => handleDeleteRole(role)}
                               >
-                                <Tooltip title="Xóa vai trò">
+                                <Tooltip title={t('role.deleteTooltip')}>
                                   <button
                                     type="button"
                                     className="w-8 h-8 rounded-lg bg-[#ef4444] hover:bg-[#dc2626] text-white flex items-center justify-center transition-colors shadow-xs cursor-pointer border-none"
@@ -533,16 +566,16 @@ const RoleManagePage = () => {
         {/* Breadcrumb Header */}
         <div className="flex items-center justify-between mb-4">
           <div className="flex items-center gap-2 text-sm text-slate-500">
-            <span className="font-bold text-slate-800 text-base">Role Management</span>
+            <span className="font-bold text-slate-800 text-base">{t('role.title')}</span>
             <span className="text-slate-300">/</span>
             <span
               onClick={handleBackToList}
               className="hover:text-blue-600 cursor-pointer flex items-center gap-1"
             >
-              <HomeOutlined className="text-xs" /> Home
+              <HomeOutlined className="text-xs" /> {t('role.home')}
             </span>
             <span className="text-slate-300">/</span>
-            <span className="text-blue-600 font-medium">Role Management</span>
+            <span className="text-blue-600 font-medium">{t('role.title')}</span>
           </div>
 
           <Button
@@ -550,14 +583,14 @@ const RoleManagePage = () => {
             onClick={handleBackToList}
             className="!h-9 !rounded-lg text-slate-600 hover:border-blue-500"
           >
-            Quay lại danh sách
+            {t('role.backToList')}
           </Button>
         </div>
 
         {/* Form Container Card */}
         <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs p-6 mb-6">
           <h2 className="text-base font-bold text-slate-900 mb-6">
-            {editingRole ? `Edit Role: ${editingRole.code}` : 'Create New Role'}
+            {editingRole ? `${t('role.editTitle')}: ${editingRole.code}` : t('role.createTitle')}
           </h2>
 
           <Form form={form} layout="vertical">
@@ -569,17 +602,17 @@ const RoleManagePage = () => {
                   name="code"
                   label={
                     <span className="text-xs font-bold text-slate-700">
-                      Role Name (code) <span className="text-red-500">*</span>
+                      {t('role.colName')} <span className="text-red-500">*</span>
                     </span>
                   }
                   rules={[
-                    { required: true, message: 'Vui lòng nhập tên vai trò' },
-                    { pattern: /^[A-Z0-9_]+$/, message: 'Chữ in hoa, số và dấu gạch dưới (VD: HR_MANAGER)' },
+                    { required: true, message: t('role.namePlaceholder') },
+                    { pattern: /^[A-Z0-9_]+$/, message: t('role.namePlaceholder') },
                   ]}
                   className="!mb-1"
                 >
                   <Input
-                    placeholder="Enter role name (e.g., hr_manager)"
+                    placeholder={t('role.namePlaceholder')}
                     size="large"
                     className="!rounded-lg !border-slate-300 text-sm"
                     onChange={(e) => {
@@ -593,7 +626,7 @@ const RoleManagePage = () => {
               <div>
                 <Form.Item
                   name="guard"
-                  label={<span className="text-xs font-bold text-slate-700">Guard (scope)</span>}
+                  label={<span className="text-xs font-bold text-slate-700">{t('role.colGuard')}</span>}
                   className="!mb-1"
                 >
                   <Select
@@ -613,7 +646,7 @@ const RoleManagePage = () => {
                   </Select>
                 </Form.Item>
                 <div className="text-[11px] text-slate-400 mt-1">
-                  Guard will automatically change when you switch tabs below
+                  {t('role.guardHint')}
                 </div>
               </div>
             </div>
@@ -623,30 +656,30 @@ const RoleManagePage = () => {
               <div>
                 <Form.Item
                   name="prefix"
-                  label={<span className="text-xs font-bold text-slate-700">Staff code prefix</span>}
+                  label={<span className="text-xs font-bold text-slate-700">{t('role.staffPrefix')}</span>}
                   className="!mb-1"
                 >
                   <Input placeholder="FS" size="large" className="!rounded-lg !border-slate-300 text-sm" />
                 </Form.Item>
                 <div className="text-[11px] text-slate-400 mt-1">
-                  Used to build the staff code, e.g. FS -&gt; FS-0001. Optional.
+                  {t('role.staffPrefixHint')}
                 </div>
               </div>
 
               <div>
                 <Form.Item
                   name="description"
-                  label={<span className="text-xs font-bold text-slate-700">Mô tả vai trò</span>}
+                  label={<span className="text-xs font-bold text-slate-700">{t('role.description')}</span>}
                   className="!mb-1"
                 >
                   <Input
-                    placeholder="Mô tả phạm vi quyền hạn của vai trò này"
+                    placeholder={t('role.descriptionPlaceholder')}
                     size="large"
                     className="!rounded-lg !border-slate-300 text-sm"
                   />
                 </Form.Item>
                 <div className="text-[11px] text-slate-400 mt-1">
-                  Mô tả ngắn gọn mục đích sử dụng trong hệ thống
+                  {t('role.descriptionHint')}
                 </div>
               </div>
             </div>
@@ -680,7 +713,7 @@ const RoleManagePage = () => {
               {/* Quick Select Buttons */}
               <div className="flex items-center gap-3 pb-2">
                 <span className="text-xs text-slate-500 font-medium">
-                  Đã chọn: <b className="text-blue-600">{selectedPermIds.size}</b> / {allPerms.length} quyền
+                  {t('role.selectedCount')}: <b className="text-blue-600">{selectedPermIds.size}</b> / {allPerms.length} {t('role.permCount')}
                 </span>
                 <Button
                   size="small"
@@ -688,7 +721,7 @@ const RoleManagePage = () => {
                   onClick={selectAllPermissions}
                   className="!text-xs !rounded"
                 >
-                  Chọn tất cả
+                  {t('role.selectAll')}
                 </Button>
                 <Button
                   size="small"
@@ -696,7 +729,7 @@ const RoleManagePage = () => {
                   onClick={deselectAllPermissions}
                   className="!text-xs !rounded"
                 >
-                  Bỏ chọn tất cả
+                  {t('role.deselectAll')}
                 </Button>
               </div>
             </div>
@@ -706,8 +739,8 @@ const RoleManagePage = () => {
               <table className="w-full text-left border-collapse">
                 <thead>
                   <tr className="bg-slate-50/70 border-b border-slate-200">
-                    <th className="py-3 px-5 text-xs font-bold text-slate-700 w-56 uppercase">Module</th>
-                    <th className="py-3 px-5 text-xs font-bold text-slate-700 uppercase">Permissions</th>
+                    <th className="py-3 px-5 text-xs font-bold text-slate-700 w-56 uppercase">{t('role.module')}</th>
+                    <th className="py-3 px-5 text-xs font-bold text-slate-700 uppercase">{t('role.permissions')}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-slate-100">
@@ -715,13 +748,13 @@ const RoleManagePage = () => {
                     <tr>
                       <td colSpan={2} className="py-12 text-center">
                         <Spin />
-                        <div className="text-xs text-slate-400 mt-2">Đang tải danh sách permissions...</div>
+                        <div className="text-xs text-slate-400 mt-2">{t('role.loadingPerms')}</div>
                       </td>
                     </tr>
                   ) : groupedByModule.length === 0 ? (
                     <tr>
                       <td colSpan={2} className="py-8 text-center text-xs text-slate-400">
-                        Không có dữ liệu permission
+                        {t('role.noPermData')}
                       </td>
                     </tr>
                   ) : (
@@ -749,7 +782,7 @@ const RoleManagePage = () => {
                             </div>
                             <div className="text-[10px] text-slate-400 pl-6 mt-0.5">
                               {permsInModule.filter((p) => selectedPermIds.has(p.id)).length}/
-                              {permsInModule.length} quyền
+                              {permsInModule.length} {t('role.permCount')}
                             </div>
                           </td>
 
@@ -802,7 +835,7 @@ const RoleManagePage = () => {
                 onClick={handleBackToList}
                 className="!h-10 !rounded-lg text-slate-600 px-5"
               >
-                Hủy bỏ
+                {t('role.cancel')}
               </Button>
               <Button
                 type="primary"
@@ -812,7 +845,7 @@ const RoleManagePage = () => {
                 onClick={handleSaveRole}
                 className="!h-10 !rounded-lg !bg-[#0090ff] hover:!bg-blue-600 !font-semibold px-6 shadow-sm"
               >
-                {editingRole ? 'Lưu thay đổi' : 'Tạo vai trò mới'}
+                {editingRole ? t('role.saveChanges') : t('role.createSubmit')}
               </Button>
             </div>
           </Form>

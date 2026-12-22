@@ -36,6 +36,7 @@ import toast from 'react-hot-toast';
 
 import PageContainer from '@/components/common/PageContainer';
 import PageHeader from '@/components/common/PageHeader';
+import { useTranslation } from '@/hooks/useTranslation';
 import DataTable from '@/components/common/DataTable';
 import StatusTag from '@/components/common/StatusTag';
 import DateDisplay from '@/components/common/DateDisplay';
@@ -327,6 +328,7 @@ const MyScheduleTab = () => {
 // MAIN PAGE: KHÔNG GIAN LÀM VIỆC GIẢNG VIÊN
 // ══════════════════════════════════════════════════════════════
 const MyCoursesPage = () => {
+  const { t } = useTranslation();
   const navigate = useNavigate();
   const { user } = useAuth();
 
@@ -689,8 +691,8 @@ const MyCoursesPage = () => {
   return (
     <PageContainer>
       <PageHeader
-        title="Không gian làm việc Giảng viên"
-        subtitle="Quản lý nội dung khóa học, theo dõi tiến độ kiểm duyệt và lịch giảng dạy của bạn"
+        title={t('page.instructorCourses.title')}
+        subtitle={t('page.instructorCourses.subtitle')}
         extra={
           <Button
             type="primary"

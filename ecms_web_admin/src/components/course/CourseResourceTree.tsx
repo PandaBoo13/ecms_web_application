@@ -56,6 +56,7 @@ interface Props {
   onSelectLesson?: (lesson: CourseResourceResponse) => void;
   onDropResourceToLesson?: (resourceId: number, lessonId: number) => void;
   editable?: boolean;
+  isDraft?: boolean;
   draggable?: boolean;
   canAddLesson?: boolean;
   onSaveTitle?: (id: number, title: string) => Promise<void>;
@@ -77,6 +78,7 @@ const CourseResourceTree = ({
   onSelectLesson,
   onDropResourceToLesson,
   editable = false,
+  isDraft = true,
   draggable = false,
   canAddLesson = false,
   onSaveTitle,
@@ -88,6 +90,9 @@ const CourseResourceTree = ({
   onAddLesson,
   onUpdateStatus,
 }: Props) => {
+  const canEditStructure = editable && isDraft;
+  const canEditResource = editable;
+
   const structureResources = useMemo(
     () =>
       resources.filter(
@@ -173,6 +178,10 @@ const CourseResourceTree = ({
     sorted.forEach((r) => {
       const isChapter = r.resourceType === 'CHAPTER';
       const isLesson = r.resourceType === 'LESSON';
+      const isStructure = isChapter || isLesson;
+      const canMutateNode = isStructure ? canEditStructure : canEditResource;
+      const showDragHandle = draggable && (isStructure ? isDraft : true);
+
       const isSelected = isLesson && selectedLessonId === r.id;
       const isDropTarget = isLesson && dragOverLessonId === r.id;
       const lessonCount = lessonCountByChapter.get(r.id) || 0;
@@ -198,7 +207,7 @@ const CourseResourceTree = ({
               }
             }}
             onDragOver={(e) => {
-              if (!editable || !isExternalResourceDrag(e)) return;
+              if (!canEditResource || !isExternalResourceDrag(e)) return;
               if (isChapter) {
                 e.preventDefault();
                 scheduleExpandChapter(r.id);
@@ -222,7 +231,7 @@ const CourseResourceTree = ({
               }
             }}
             onDrop={(e) => {
-              if (!editable || !isLesson || !isExternalResourceDrag(e)) return;
+              if (!canEditResource || !isLesson || !isExternalResourceDrag(e)) return;
               e.preventDefault();
               e.stopPropagation();
               setDragOverLessonId(null);
@@ -235,7 +244,7 @@ const CourseResourceTree = ({
           >
             {/* Cụm trái: Icon + Tên (mặc định tối đa 2 dòng, hover hiện đầy đủ) */}
             <div className="flex items-start gap-1.5 min-w-0 flex-1">
-              {draggable && (
+              {showDragHandle && (
                 <span
                   onClick={(e) => e.stopPropagation()}
                   className="mt-1 cursor-grab active:cursor-grabbing text-slate-300 hover:text-slate-500 flex items-center shrink-0"
@@ -275,7 +284,7 @@ const CourseResourceTree = ({
               <div
                 title={r.title}
                 onClick={(e) => {
-                  if (editable && onSaveTitle) e.stopPropagation();
+                  if (canMutateNode && onSaveTitle) e.stopPropagation();
                 }}
                 className={`resource-title-clamp min-w-0 flex-1 w-full leading-snug ${
                   isChapter
@@ -285,7 +294,7 @@ const CourseResourceTree = ({
                       : 'font-medium text-[13px] text-slate-700'
                 }`}
               >
-                {editable && onSaveTitle ? (
+                {canMutateNode && onSaveTitle ? (
                   <InlineEdit
                     value={r.title}
                     onSave={(val) => onSaveTitle(r.id, val)}
@@ -304,6 +313,7 @@ const CourseResourceTree = ({
               {onUpdateStatus && (
                 <Dropdown
                   trigger={['click']}
+                  disabled={isStructure && !canEditStructure}
                   menu={{
                     items: Object.entries(STATUS_META).map(([key, val]) => ({
                       key,
@@ -319,10 +329,16 @@ const CourseResourceTree = ({
                   <Tag
                     color={statusMeta.color}
                     onClick={(e) => e.stopPropagation()}
-                    className="!m-0 !cursor-pointer !text-[10.5px] !rounded-md !border-dashed hover:!border-solid hover:opacity-80 flex items-center gap-1 shrink-0 transition-all font-medium"
+                    className={`!m-0 !text-[10.5px] !rounded-md !border-dashed flex items-center gap-1 shrink-0 transition-all font-medium ${
+                      isStructure && !canEditStructure
+                        ? '!cursor-not-allowed opacity-70'
+                        : '!cursor-pointer hover:!border-solid hover:opacity-80'
+                    }`}
                   >
                     {statusMeta.label}
-                    <DownOutlined className="text-[8px]" />
+                    {!(isStructure && !canEditStructure) && (
+                      <DownOutlined className="text-[8px]" />
+                    )}
                   </Tag>
                 </Dropdown>
               )}
@@ -347,7 +363,7 @@ const CourseResourceTree = ({
                 </span>
               )}
 
-              {editable && isChapter && onAddLesson && (
+              {canEditStructure && isChapter && onAddLesson && (
                 <Button
                   size="small"
                   type="dashed"
@@ -359,7 +375,7 @@ const CourseResourceTree = ({
                 </Button>
               )}
 
-              {editable && (
+              {canMutateNode && (
                 <div className="resource-row-actions flex items-center gap-0.5">
                   {onEdit && (
                     <Tooltip title="Chỉnh sửa">
@@ -434,7 +450,9 @@ const CourseResourceTree = ({
     dragOverLessonId,
     lessonCountByChapter,
     materialCountByLesson,
-    editable,
+    canEditStructure,
+    canEditResource,
+    isDraft,
     draggable,
     expandedKeys,
     onSelectLesson,
@@ -453,6 +471,20 @@ const CourseResourceTree = ({
     const dragRecord = structureResources.find((r) => r.id === dragKey);
     const dropRecord = structureResources.find((r) => r.id === dropKey);
     if (!dragRecord || !dropRecord || dragRecord.id === dropRecord.id) return;
+
+    const isStructureDrag =
+      dragRecord.resourceType === 'CHAPTER' ||
+      dragRecord.resourceType === 'LESSON' ||
+      dropRecord.resourceType === 'CHAPTER' ||
+      dropRecord.resourceType === 'LESSON';
+
+    if (isStructureDrag && !isDraft) {
+      toast.error(
+        'Chỉ có thể đổi thứ tự Chương/Bài học khi khóa học ở trạng thái Bản nháp.',
+      );
+      return;
+    }
+
     if (dragRecord.parentId !== dropRecord.parentId) {
       toast.error('Chỉ có thể đổi thứ tự các mục cùng cấp.');
       return;
@@ -520,7 +552,7 @@ const CourseResourceTree = ({
               </Tooltip>
             )}
 
-            {editable && onAddChapter && (
+            {canEditStructure && onAddChapter && (
               <Tooltip title="Thêm chương">
                 <Button
                   size="small"
@@ -532,7 +564,7 @@ const CourseResourceTree = ({
               </Tooltip>
             )}
 
-            {editable && onAddHeaderLesson && (
+            {canEditStructure && onAddHeaderLesson && (
               <Tooltip title="Thêm bài học">
                 <Button
                   size="small"
@@ -691,7 +723,7 @@ const CourseResourceTree = ({
             selectable={false}
             expandedKeys={expandedKeys}
             onExpand={(keys) => setExpandedKeys(keys)}
-            draggable={draggable ? { icon: false } : true}
+            draggable={draggable ? { icon: false } : false}
             onDrop={handleDrop}
             treeData={treeData}
           />

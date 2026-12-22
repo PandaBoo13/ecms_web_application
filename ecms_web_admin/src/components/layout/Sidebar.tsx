@@ -50,36 +50,42 @@ const ICON_MAP: Record<string, React.ReactNode> = {
 
 const MENU_KEY_TRANSLATION_MAP: Record<string, string> = {
   '/admin/dashboard': 'menu.dashboard',
-  '/admin/finance-overview': 'Tổng quan tài chính',
+  '/admin/finance-overview': 'menu.financeOverview',
+  '/admin/test/face-recognize': 'menu.faceRecognizeTest',
+  '/admin/test/face-enroll': 'menu.faceEnrollTest',
   'leads': 'menu.leads',
   '/admin/leads': 'menu.leadList',
   '/admin/leads/statistics': 'menu.leadStatistics',
   'students': 'menu.students',
   '/admin/students': 'menu.studentList',
-  'tuition': 'Tài chính',
-  '/admin/tuition': 'Quản lý hóa đơn',
-  '/admin/refunds': 'Hoàn tiền',
-  '/admin/reconciliation': 'Đối soát thanh toán',
-  '/admin/reports/revenue': 'Báo cáo doanh thu',
-  'enrollment': 'Ghi danh',
-  '/admin/enrollments': 'Danh sách ghi danh',
+  'tuition': 'menu.tuition',
+  '/admin/tuition': 'menu.invoices',
+  '/admin/refunds': 'menu.refunds',
+  '/admin/reconciliation': 'menu.reconciliation',
+  '/admin/reports/revenue': 'menu.revenueReport',
+  'enrollment': 'menu.enrollment',
+  '/admin/enrollments': 'menu.enrollmentList',
   'courses': 'menu.courses',
   '/admin/courses': 'menu.courseList',
   '/admin/categories': 'menu.categories',
-  '/admin/rooms': 'Phòng học',
+  '/admin/rooms': 'menu.rooms',
+  'requests': 'menu.requests',
+  '/admin/requests': 'menu.requestList',
   'users': 'menu.users',
   '/admin/users': 'menu.userList',
   'system': 'menu.system',
   '/admin/roles': 'menu.roles',
+  '/admin/permissions': 'menu.permissions',
   '/admin/audit-logs': 'menu.auditLogs',
   'reports': 'menu.reports',
   '/admin/reports': 'menu.generalReports',
   '/instructor/dashboard': 'menu.dashboard',
-  '/instructor/schedule': 'Lịch giảng dạy',
+  '/instructor/schedule': 'menu.instructorSchedule',
   '/instructor/courses': 'menu.myCourses',
   '/instructor/students': 'menu.students',
   '/instructor/assignments': 'menu.assignments',
   '/instructor/profile': 'common.profile',
+  '/instructor/test/face-enroll': 'menu.faceEnrollTest',
 };
 
 interface Props {
@@ -155,13 +161,8 @@ const Sidebar = ({ collapsed }: Props) => {
           height: 64,
           display: 'flex',
           alignItems: 'center',
-          justifyContent: 'center',
-          gap: 12,
-          padding: collapsed && !isMobile ? '0 12px' : '0 16px',
-          color: '#fff',
-          fontSize: 20,
-          fontWeight: 700,
-          letterSpacing: 1,
+          justifyContent: collapsed && !isMobile ? 'center' : 'flex-start',
+          padding: '0 12px',
           borderBottom: '1px solid rgba(255,255,255,.1)',
         }}
       >
@@ -178,7 +179,6 @@ const Sidebar = ({ collapsed }: Props) => {
             flexShrink: 0,
           }}
         />
-        {(!collapsed || isMobile) && <span>ECMS</span>}
       </div>
 
       <Menu

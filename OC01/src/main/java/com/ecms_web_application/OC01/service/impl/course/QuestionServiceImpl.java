@@ -1,8 +1,10 @@
 package com.ecms_web_application.OC01.service.impl.course;
 
+import com.ecms_web_application.OC01.config.SecurityUtils;
 import com.ecms_web_application.OC01.dto.request.course.QuestionCreateRequest;
 import com.ecms_web_application.OC01.dto.response.course.QuestionImportResult;
 import com.ecms_web_application.OC01.dto.response.course.QuestionResponse;
+import com.ecms_web_application.OC01.entity.Account;
 import com.ecms_web_application.OC01.entity.course.Course;
 import com.ecms_web_application.OC01.entity.course.CourseResource;
 import com.ecms_web_application.OC01.entity.course.Question;
@@ -55,26 +57,49 @@ public class QuestionServiceImpl implements QuestionService {
     @Transactional(readOnly = true)
     public Page<QuestionResponse> search(Long courseId, Long lessonId, String questionType,
                                          String status, String hashtag, String search, Pageable pageable) {
+        Account current = SecurityUtils.requireCurrentAccount();
         QuestionType qt = StringUtils.hasText(questionType) ? QuestionType.valueOf(questionType.toUpperCase()) : null;
         QuestionStatus st = StringUtils.hasText(status) ? QuestionStatus.valueOf(status.toUpperCase()) : null;
-        return questionRepository.searchQuestions(courseId, lessonId, qt, st,
-                StringUtils.hasText(hashtag) ? hashtag : "",
-                StringUtils.hasText(search) ? search.trim() : "",
-                pageable).map(mapper::toQuestionResponse);
+        String hashtagFilter = StringUtils.hasText(hashtag) ? hashtag : "";
+        String searchFilter = StringUtils.hasText(search) ? search.trim() : "";
+
+        if (courseId != null) {
+            Course course = loadCourse(courseId);
+            assertCanAccessCourse(course, current);
+            return questionRepository.searchQuestions(courseId, lessonId, qt, st,
+                    hashtagFilter, searchFilter, pageable).map(mapper::toQuestionResponse);
+        }
+
+        if (current.isAdmin()) {
+            return questionRepository.searchQuestions(null, lessonId, qt, st,
+                    hashtagFilter, searchFilter, pageable).map(mapper::toQuestionResponse);
+        }
+
+        if (current.getId() == null) {
+            throw new ErrorHandler(HttpStatus.FORBIDDEN, "Không xác định được tài khoản hiện tại");
+        }
+        // Không truyền courseId: chỉ trả câu hỏi thuộc các khóa của giảng viên hiện tại
+        return questionRepository.searchQuestionsByLecturer(
+                current.getId(), null, lessonId, qt, st,
+                hashtagFilter, searchFilter, pageable
+        ).map(mapper::toQuestionResponse);
     }
 
     @Override
     @Transactional(readOnly = true)
     public QuestionResponse getById(Long id) {
-        return mapper.toQuestionResponse(getOrThrow(id));
+        Question q = getOrThrow(id);
+        Account current = SecurityUtils.requireCurrentAccount();
+        assertCanAccessCourse(q.getCourse(), current);
+        return mapper.toQuestionResponse(q);
     }
 
     @Override
     @Transactional
     public QuestionResponse create(Long courseId, QuestionCreateRequest request) {
-        Course course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Course không tồn tại"));
-        assertCourseEditable(course);
+        Course course = loadCourse(courseId);
+        Account current = SecurityUtils.requireCurrentAccount();
+        assertCourseEditable(course, current, false);
 
         CourseResource lesson = resolveLesson(courseId, request.getLessonId());
 
@@ -100,7 +125,8 @@ public class QuestionServiceImpl implements QuestionService {
     @Transactional
     public QuestionResponse update(Long id, QuestionCreateRequest request) {
         Question q = getOrThrow(id);
-        assertCourseEditable(q.getCourse());
+        Account current = SecurityUtils.requireCurrentAccount();
+        assertCourseEditable(q.getCourse(), current, false);
 
         // Cập nhật hoặc gỡ bài học (nếu lessonId == null thì setLesson(null))
         q.setLesson(resolveLesson(q.getCourse().getId(), request.getLessonId()));
@@ -124,9 +150,15 @@ public class QuestionServiceImpl implements QuestionService {
     @Transactional
     public void delete(Long id) {
         Question q = getOrThrow(id);
-        assertCourseEditable(q.getCourse());
+        Account current = SecurityUtils.requireCurrentAccount();
+        assertCourseEditable(q.getCourse(), current, false);
         questionRepository.delete(q);
         auditLogService.log("DELETE", "QUESTION", id, null);
+    }
+
+    private Course loadCourse(Long courseId) {
+        return courseRepository.findById(courseId)
+                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Course không tồn tại"));
     }
 
     private CourseResource resolveLesson(Long courseId, Long lessonId) {
@@ -149,16 +181,45 @@ public class QuestionServiceImpl implements QuestionService {
                 .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Câu hỏi không tồn tại"));
     }
 
-    private void assertCourseEditable(Course course) {
-        if (course.getStatus() != CourseStatus.DRAFT) {
-            String hint = (course.getStatus() == CourseStatus.PENDING_REVIEW)
-                    ? " Vui lòng thu hồi yêu cầu kiểm duyệt (POST /api/courses/" + course.getId() + "/withdraw-review) trước khi sửa."
-                    : "";
-            throw new ErrorHandler(HttpStatus.CONFLICT, "Không thể thay đổi QUESTION khi khóa học ở trạng thái " + course.getStatus() + ". Chỉ DRAFT mới được sửa." + hint);
+    private boolean isInstructorOrAdmin(Account a, Course c) {
+        if (a == null || a.getId() == null) return false;
+        if (a.isAdmin()) return true;
+        if (c == null) return false;
+        boolean isTeacher = c.getTeacher() != null && c.getTeacher().getId() != null
+                && c.getTeacher().getId().equals(a.getId());
+        boolean isCreator = c.getCreatedBy() != null && c.getCreatedBy().getId() != null
+                && c.getCreatedBy().getId().equals(a.getId());
+        return isTeacher || isCreator;
+    }
+
+    private void assertCanAccessCourse(Course course, Account current) {
+        if (!isInstructorOrAdmin(current, course)) {
+            throw new ErrorHandler(HttpStatus.FORBIDDEN,
+                    "Chỉ chủ khóa học hoặc quản trị viên mới có quyền truy cập câu hỏi của khóa học này");
         }
     }
 
-    // Thêm vào QuestionServiceImpl.java
+    private void assertCourseEditable(Course course, Account current, boolean allowOngoing) {
+        // Kiểm tra quyền sở hữu trước để tránh lộ trạng thái khóa học qua lỗi 409
+        assertCanAccessCourse(course, current);
+        if (course == null) {
+            throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Câu hỏi chưa được gắn với khóa học");
+        }
+
+        CourseStatus status = course.getStatus();
+        boolean allowed = status == CourseStatus.DRAFT || (allowOngoing && status == CourseStatus.ONGOING);
+        if (!allowed) {
+            String hint = (status == CourseStatus.PENDING_REVIEW)
+                    ? " Vui lòng thu hồi yêu cầu kiểm duyệt (POST /api/courses/" + course.getId() + "/withdraw-review) trước khi sửa."
+                    : "";
+            String allowedStatuses = allowOngoing ? "DRAFT hoặc ONGOING" : "DRAFT";
+            throw new ErrorHandler(
+                    HttpStatus.CONFLICT,
+                    "Không thể thay đổi QUESTION khi khóa học ở trạng thái " + status + ". Chỉ " + allowedStatuses + " mới được sửa." + hint
+            );
+        }
+    }
+
     @Transactional
     @Override
     public QuestionImportResult importFromExcel(Long courseId, MultipartFile file) {
@@ -170,12 +231,11 @@ public class QuestionServiceImpl implements QuestionService {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Chỉ hỗ trợ định dạng file .xlsx");
         }
 
-        Course course = courseRepository.findById(courseId)
-                .orElseThrow(() -> new ErrorHandler(HttpStatus.NOT_FOUND, "Course không tồn tại"));
-        assertCourseEditable(course);
+        Course course = loadCourse(courseId);
+        Account current = SecurityUtils.requireCurrentAccount();
+        assertCourseEditable(course, current, true);
 
         // Cache sẵn các lesson hợp lệ của course để tránh N+1 query khi import 1000 dòng
-        // Trong QuestionServiceImpl.importFromExcel(...)
         Map<Long, CourseResource> validLessonMap = resourceRepository
                 .findByCourse_IdAndResourceTypeOrderByOrderIndexAsc(courseId, ResourceType.LESSON)
                 .stream()
@@ -377,7 +437,6 @@ public class QuestionServiceImpl implements QuestionService {
                 cell.setCellStyle(headerStyle);
             }
 
-            // Thêm 2 dòng ví dụ mẫu
             Object[][] sampleRows = {
                     {"SINGLE_CHOICE", "Thủ đô của Việt Nam là thành phố nào?", "Hà Nội", "Đà Nẵng", "TP.HCM", "Huế", "A", 1, "dia-ly", "", "Hà Nội là thủ đô của Việt Nam"},
                     {"MULTIPLE_CHOICE", "Những ngôn ngữ nào chạy trên JVM?", "Java", "Kotlin", "Python", "Scala", "A,B,D", 2, "lap-trinh", "", "Java, Kotlin và Scala biên dịch ra bytecode chạy trên JVM"},
@@ -406,6 +465,7 @@ public class QuestionServiceImpl implements QuestionService {
             throw new ErrorHandler(HttpStatus.INTERNAL_SERVER_ERROR, "Không thể tạo file mẫu Excel");
         }
     }
+
     @Override
     @Transactional(readOnly = true)
     public Page<QuestionResponse> searchByLecturer(
@@ -418,6 +478,23 @@ public class QuestionServiceImpl implements QuestionService {
             String search,
             Pageable pageable) {
 
+        Account current = SecurityUtils.requireCurrentAccount();
+        Long effectiveAccountId = accountId;
+
+        if (!current.isAdmin()) {
+            if (current.getId() == null) {
+                throw new ErrorHandler(HttpStatus.FORBIDDEN, "Không xác định được tài khoản hiện tại");
+            }
+            if (accountId != null && !accountId.equals(current.getId())) {
+                throw new ErrorHandler(HttpStatus.FORBIDDEN,
+                        "Bạn không có quyền xem câu hỏi của giảng viên khác");
+            }
+            effectiveAccountId = current.getId();
+            if (courseId != null) {
+                assertCanAccessCourse(loadCourse(courseId), current);
+            }
+        }
+
         QuestionType qt = StringUtils.hasText(questionType)
                 ? QuestionType.valueOf(questionType.toUpperCase())
                 : null;
@@ -426,7 +503,7 @@ public class QuestionServiceImpl implements QuestionService {
                 : null;
 
         return questionRepository.searchQuestionsByLecturer(
-                accountId,
+                effectiveAccountId,
                 courseId,
                 lessonId,
                 qt,

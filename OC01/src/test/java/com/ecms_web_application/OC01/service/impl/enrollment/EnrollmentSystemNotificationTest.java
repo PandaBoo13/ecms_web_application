@@ -24,6 +24,7 @@ import com.ecms_web_application.OC01.repository.RequestRepository;
 import com.ecms_web_application.OC01.repository.SessionRepository;
 import com.ecms_web_application.OC01.repository.StudentRepository;
 import com.ecms_web_application.OC01.service.NotificationService;
+import com.ecms_web_application.OC01.service.ProgressCalculationService;
 import com.ecms_web_application.OC01.service.impl.request.RequestCreatedNotificationListener;
 import com.ecms_web_application.OC01.service.impl.request.RequestReviewedNotificationListener;
 import org.junit.jupiter.api.BeforeEach;
@@ -60,6 +61,7 @@ class EnrollmentSystemNotificationTest {
     @Mock RequestRepository requestRepository;
     @Mock InvoiceRepository invoiceRepository;
     @Mock NotificationService notificationService;
+    @Mock ProgressCalculationService progressCalculationService;
 
     private Course course;
     private Student student;
@@ -129,13 +131,11 @@ class EnrollmentSystemNotificationTest {
         secondEnrollment.setStudentId(3L);
 
         when(sessionRepository.findById(SESSION_ID)).thenReturn(Optional.of(session));
-        when(enrollmentRepository.findById(ENROLLMENT_ID)).thenReturn(Optional.of(enrollment));
-        when(enrollmentRepository.findById(102L)).thenReturn(Optional.of(secondEnrollment));
-        when(studentRepository.findById(STUDENT_ID)).thenReturn(Optional.of(student));
-        when(studentRepository.findById(3L)).thenReturn(Optional.of(secondStudent));
+        when(enrollmentRepository.findAllById(any())).thenReturn(List.of(enrollment, secondEnrollment));
+        when(studentRepository.findAllById(any())).thenReturn(List.of(student, secondStudent));
 
         new SessionAttendanceNotificationListener(
-                sessionRepository, enrollmentRepository, studentRepository, notificationService)
+                sessionRepository, enrollmentRepository, studentRepository, notificationService, progressCalculationService)
                 .notifyStudents(new SessionAttendanceSavedEvent(SESSION_ID, COURSE_ID,
                         Map.of(ENROLLMENT_ID, AttendanceStatus.PRESENT, 102L, AttendanceStatus.ABSENT)));
 
