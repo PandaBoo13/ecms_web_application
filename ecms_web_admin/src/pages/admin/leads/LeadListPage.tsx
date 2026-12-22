@@ -22,7 +22,9 @@ import {
   Divider,
   Badge,
   Dropdown,
+  DatePicker,
 } from 'antd';
+import dayjs from 'dayjs';
 import {
   PlusOutlined,
   EyeOutlined,
@@ -166,6 +168,7 @@ const LeadListPage = () => {
   const [invoiceModalVisible, setInvoiceModalVisible] = useState(false);
   const [invoiceLead, setInvoiceLead] = useState<Lead | null>(null);
   const [importModalVisible, setImportModalVisible] = useState(false);
+  const [followUpModalVisible, setFollowUpModalVisible] = useState(false);
 
   const [selectedLead, setSelectedLead] = useState<Lead | null>(null);
   const [leadDetail, setLeadDetail] = useState<LeadDetail | null>(null);
@@ -178,6 +181,7 @@ const LeadListPage = () => {
   const [interactionForm] = Form.useForm();
   const [placementTestForm] = Form.useForm();
   const [convertForm] = Form.useForm();
+  const [followUpForm] = Form.useForm();
 
   // Watch result for Interaction Form (để bắt buộc lý do từ chối nếu result = REJECTED)
   const interactionResult = Form.useWatch('result', interactionForm);
@@ -467,10 +471,31 @@ const LeadListPage = () => {
     }
   };
 
-  const handleLogInteraction = async (values: LeadInteractionCreatePayload) => {
+  const handleLogInteraction = async (
+    values: Omit<LeadInteractionCreatePayload, 'nextFollowUpAt'> & {
+      nextFollowUpAt?: dayjs.Dayjs | string | null;
+    }
+  ) => {
     if (!selectedLead) return;
     try {
-      await leadApi.logInteraction(selectedLead.id, values);
+      const formattedFollowUp = values.nextFollowUpAt
+        ? dayjs(values.nextFollowUpAt).format('YYYY-MM-DDTHH:mm:ss')
+        : undefined;
+      const payload: LeadInteractionCreatePayload = {
+        interactionType: values.interactionType,
+        result: values.result,
+        rejectReason: values.rejectReason,
+        notes: values.notes,
+        nextFollowUpAt: formattedFollowUp,
+      };
+      await leadApi.logInteraction(selectedLead.id, payload);
+      if (formattedFollowUp) {
+        try {
+          await leadApi.update(selectedLead.id, { nextFollowUpAt: formattedFollowUp });
+        } catch {
+          // Fallback nếu endpoint logInteraction đã tự cập nhật nextFollowUpAt
+        }
+      }
       toast.success('Ghi nhận tương tác thành công');
       setInteractionModalVisible(false);
       interactionForm.resetFields();
@@ -480,6 +505,24 @@ const LeadListPage = () => {
     } catch (err) {
       const e = err as { message?: string };
       toast.error(e?.message || 'Ghi nhận thất bại');
+    }
+  };
+
+  const handleSaveFollowUp = async (values: { nextFollowUpAt?: dayjs.Dayjs | null }) => {
+    if (!selectedLead) return;
+    try {
+      const formatted = values.nextFollowUpAt
+        ? dayjs(values.nextFollowUpAt).format('YYYY-MM-DDTHH:mm:ss')
+        : null;
+      await leadApi.update(selectedLead.id, { nextFollowUpAt: formatted });
+      toast.success(t('lead.followUp.saved'));
+      setFollowUpModalVisible(false);
+      followUpForm.resetFields();
+      fetchData();
+      if (detailDrawerVisible) loadLeadDetail(selectedLead.id);
+    } catch (err) {
+      const e = err as { message?: string };
+      toast.error(e?.message || 'Cập nhật lịch hẹn thất bại');
     }
   };
 
@@ -651,6 +694,24 @@ const LeadListPage = () => {
                     </Tag>
                   </Tooltip>
                 )}
+                {record.nextFollowUpAt && (() => {
+                  const followUpTime = dayjs(record.nextFollowUpAt);
+                  const isOverdue = followUpTime.isBefore(dayjs());
+                  const isSoon = !isOverdue && followUpTime.diff(dayjs(), 'minute') <= 30;
+                  return (
+                    <Tooltip
+                      title={`${t('lead.followUp.label')}: ${followUpTime.format('DD/MM/YYYY HH:mm')}${isOverdue ? ` (${t('lead.followUp.overdue')})` : isSoon ? ` (${t('lead.followUp.upcoming')})` : ''}`}
+                    >
+                      <Tag
+                        color={isOverdue ? 'error' : isSoon ? 'warning' : 'geekblue'}
+                        icon={<ClockCircleOutlined />}
+                        style={{ margin: 0, fontSize: 11, borderRadius: 4, fontWeight: 500 }}
+                      >
+                        {followUpTime.format('DD/MM HH:mm')}
+                      </Tag>
+                    </Tooltip>
+                  );
+                })()}
               </div>
             </div>
           </div>
@@ -939,6 +1000,18 @@ const LeadListPage = () => {
                       setSelectedLead(record);
                       assignForm.setFieldsValue({ consultantId: record.assignedConsultantId });
                       setAssignModalVisible(true);
+                    },
+                  },
+                  {
+                    key: 'followUp',
+                    icon: <ClockCircleOutlined style={{ color: '#2563eb' }} />,
+                    label: t('lead.followUp.setBtn'),
+                    onClick: () => {
+                      setSelectedLead(record);
+                      followUpForm.setFieldsValue({
+                        nextFollowUpAt: record.nextFollowUpAt ? dayjs(record.nextFollowUpAt) : null,
+                      });
+                      setFollowUpModalVisible(true);
                     },
                   },
                   {
@@ -1604,6 +1677,55 @@ const LeadListPage = () => {
               style={{ borderRadius: 8 }}
             />
           </Form.Item>
+
+          <Form.Item
+            name="nextFollowUpAt"
+            label={
+              <Space size={6}>
+                <ClockCircleOutlined style={{ color: '#2563eb' }} />
+                <span>{t('lead.followUp.label')}</span>
+              </Space>
+            }
+            extra={
+              <Space size={6} style={{ marginTop: 6 }} wrap>
+                <Button
+                  size="small"
+                  onClick={() => interactionForm.setFieldValue('nextFollowUpAt', dayjs().add(1, 'hour'))}
+                >
+                  {t('lead.followUp.quick1h')}
+                </Button>
+                <Button
+                  size="small"
+                  onClick={() =>
+                    interactionForm.setFieldValue(
+                      'nextFollowUpAt',
+                      dayjs().add(1, 'day').hour(9).minute(0).second(0)
+                    )
+                  }
+                >
+                  {t('lead.followUp.quickTomorrow')}
+                </Button>
+                <Button
+                  size="small"
+                  onClick={() =>
+                    interactionForm.setFieldValue(
+                      'nextFollowUpAt',
+                      dayjs().add(2, 'day').hour(9).minute(0).second(0)
+                    )
+                  }
+                >
+                  {t('lead.followUp.quick2Days')}
+                </Button>
+              </Space>
+            }
+          >
+            <DatePicker
+              showTime={{ format: 'HH:mm' }}
+              format="DD/MM/YYYY HH:mm"
+              placeholder={t('lead.followUp.placeholder')}
+              style={{ width: '100%', height: 38, borderRadius: 8 }}
+            />
+          </Form.Item>
         </Form>
       </Modal>
 
@@ -2228,6 +2350,47 @@ const LeadListPage = () => {
                         <Descriptions.Item label={<Space><CalendarOutlined /> {t('common.createdAt')}</Space>}>
                           <DateDisplay value={leadDetail.createdAt} format="long" />
                         </Descriptions.Item>
+                        <Descriptions.Item
+                          span={2}
+                          label={<Space><ClockCircleOutlined /> {t('lead.followUp.label')}</Space>}
+                        >
+                          <Space wrap size={8}>
+                            {leadDetail.nextFollowUpAt ? (() => {
+                              const followUpTime = dayjs(leadDetail.nextFollowUpAt);
+                              const isOverdue = followUpTime.isBefore(dayjs());
+                              const isSoon = !isOverdue && followUpTime.diff(dayjs(), 'minute') <= 30;
+                              return (
+                                <Tag
+                                  color={isOverdue ? 'error' : isSoon ? 'warning' : 'geekblue'}
+                                  icon={<ClockCircleOutlined />}
+                                  style={{ margin: 0, fontWeight: 600 }}
+                                >
+                                  {followUpTime.format('DD/MM/YYYY HH:mm')}
+                                  {isOverdue ? ` · ${t('lead.followUp.overdue')}` : ''}
+                                </Tag>
+                              );
+                            })() : (
+                              <Text type="secondary">{t('lead.followUp.none')}</Text>
+                            )}
+                            <Button
+                              size="small"
+                              type="link"
+                              style={{ padding: 0, height: 'auto' }}
+                              onClick={() => {
+                                followUpForm.setFieldsValue({
+                                  nextFollowUpAt: leadDetail.nextFollowUpAt
+                                    ? dayjs(leadDetail.nextFollowUpAt)
+                                    : null,
+                                });
+                                setFollowUpModalVisible(true);
+                              }}
+                            >
+                              {leadDetail.nextFollowUpAt
+                                ? t('lead.followUp.changeBtn')
+                                : t('lead.followUp.setBtn')}
+                            </Button>
+                          </Space>
+                        </Descriptions.Item>
                       </Descriptions>
                     </Card>
 
@@ -2475,6 +2638,90 @@ const LeadListPage = () => {
           fetchStats();
         }}
       />
+
+      {/* ── Modal Đặt lịch hẹn gọi lại (nhắc trước 30 phút) ── */}
+      <Modal
+        title={
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 36,
+                height: 36,
+                borderRadius: 8,
+                background: '#eff6ff',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <ClockCircleOutlined style={{ color: '#2563eb', fontSize: 18 }} />
+            </div>
+            <div>
+              <div style={{ fontSize: 16, fontWeight: 700, color: '#0f172a' }}>
+                {t('lead.followUp.modalTitle')} — {selectedLead?.fullName}
+              </div>
+              <div style={{ fontSize: 12, color: '#64748b', fontWeight: 400 }}>
+                {t('lead.followUp.modalDesc')}
+              </div>
+            </div>
+          </div>
+        }
+        open={followUpModalVisible}
+        onCancel={() => setFollowUpModalVisible(false)}
+        onOk={() => followUpForm.submit()}
+        okText={t('common.save')}
+        cancelText={t('common.cancel')}
+        okButtonProps={{ className: 'btn-primary-gradient', style: { borderRadius: 8, border: 'none' } }}
+        cancelButtonProps={{ style: { borderRadius: 8 } }}
+        destroyOnClose
+      >
+        <Divider style={{ margin: '12px 0 20px' }} />
+        <Form form={followUpForm} layout="vertical" onFinish={handleSaveFollowUp}>
+          <Form.Item
+            name="nextFollowUpAt"
+            label={t('lead.followUp.label')}
+            extra={
+              <Space size={6} style={{ marginTop: 8 }} wrap>
+                <Button
+                  size="small"
+                  onClick={() => followUpForm.setFieldValue('nextFollowUpAt', dayjs().add(1, 'hour'))}
+                >
+                  {t('lead.followUp.quick1h')}
+                </Button>
+                <Button
+                  size="small"
+                  onClick={() =>
+                    followUpForm.setFieldValue(
+                      'nextFollowUpAt',
+                      dayjs().add(1, 'day').hour(9).minute(0).second(0)
+                    )
+                  }
+                >
+                  {t('lead.followUp.quickTomorrow')}
+                </Button>
+                <Button
+                  size="small"
+                  onClick={() =>
+                    followUpForm.setFieldValue(
+                      'nextFollowUpAt',
+                      dayjs().add(2, 'day').hour(9).minute(0).second(0)
+                    )
+                  }
+                >
+                  {t('lead.followUp.quick2Days')}
+                </Button>
+              </Space>
+            }
+          >
+            <DatePicker
+              showTime={{ format: 'HH:mm' }}
+              format="DD/MM/YYYY HH:mm"
+              placeholder={t('lead.followUp.placeholder')}
+              style={{ width: '100%', height: 38, borderRadius: 8 }}
+            />
+          </Form.Item>
+        </Form>
+      </Modal>
     </PageContainer>
   );
 };
