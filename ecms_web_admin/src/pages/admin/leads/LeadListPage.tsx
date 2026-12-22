@@ -118,6 +118,7 @@ const LeadListPage = () => {
   const [courseFilter, setCourseFilter] = useState<string | undefined>();
   const [consultantFilter, setConsultantFilter] = useState<number | undefined>();
   const [inQueueFilter, setInQueueFilter] = useState<boolean | undefined>();
+  const [needContactFilter, setNeedContactFilter] = useState(false);
   const [invoiceFilter, setInvoiceFilter] = useState<boolean | undefined>();
   const [demandFilter, setDemandFilter] = useState<string | undefined>();
   const [courses, setCourses] = useState<CourseResponse[]>([]);
@@ -193,15 +194,18 @@ const LeadListPage = () => {
   const fetchStats = useCallback(async () => {
     try {
       const baseParams = isTvv && user?.accountId ? { consultantId: user.accountId } : {};
-      const [allRes, newRes, queueRes, consultedRes] = await Promise.all([
+      const [allRes, newRes, inProgressRes, queueRes, consultedRes] = await Promise.all([
         leadApi.search({ page: 0, size: 1, ...baseParams }),
         leadApi.search({ page: 0, size: 1, status: 'NEW', ...baseParams }),
+        leadApi.search({ page: 0, size: 1, status: 'IN_PROGRESS', ...baseParams }),
         leadApi.search({ page: 0, size: 1, inQueue: true }),
         leadApi.search({ page: 0, size: 1, status: 'CONSULTED', ...baseParams }),
       ]);
       setStats({
         total: allRes.totalElements,
-        newCount: newRes.totalElements,
+        newCount: isTvv
+          ? newRes.totalElements + inProgressRes.totalElements
+          : newRes.totalElements,
         queueCount: queueRes.totalElements,
         consultedCount: consultedRes.totalElements,
       });
@@ -245,14 +249,31 @@ const LeadListPage = () => {
       };
 
       if (!courseFilter) {
-        const res = await leadApi.search({
-          ...baseParams,
-          page,
-          size: pageSize,
-        });
-        if (reqSeq !== fetchSeqRef.current) return;
-        setData(res.content);
-        setTotal(res.totalElements);
+        if (needContactFilter && !statusFilter) {
+          const [newRes, inProgressRes] = await Promise.all([
+            leadApi.search({ ...baseParams, status: 'NEW', page: 0, size: 500 }),
+            leadApi.search({ ...baseParams, status: 'IN_PROGRESS', page: 0, size: 500 }),
+          ]);
+          if (reqSeq !== fetchSeqRef.current) return;
+          const mergedMap = new Map<number, Lead>();
+          for (const item of [...(newRes.content || []), ...(inProgressRes.content || [])]) {
+            mergedMap.set(item.id, item);
+          }
+          const merged = Array.from(mergedMap.values()).sort(
+            (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
+          );
+          setTotal(merged.length);
+          setData(merged.slice(page * pageSize, (page + 1) * pageSize));
+        } else {
+          const res = await leadApi.search({
+            ...baseParams,
+            page,
+            size: pageSize,
+          });
+          if (reqSeq !== fetchSeqRef.current) return;
+          setData(res.content);
+          setTotal(res.totalElements);
+        }
       } else {
         const matchedCourseIds = courses
           .filter((c) => getCleanCourseName(c.title) === courseFilter)
@@ -308,7 +329,7 @@ const LeadListPage = () => {
         setLoading(false);
       }
     }
-  }, [page, pageSize, keyword, statusFilter, courseFilter, courses, consultantFilter, inQueueFilter, invoiceFilter, isTvv, user?.accountId]);
+  }, [page, pageSize, keyword, statusFilter, needContactFilter, courseFilter, courses, consultantFilter, inQueueFilter, invoiceFilter, isTvv, user?.accountId]);
 
   useEffect(() => {
     fetchData();
@@ -326,6 +347,7 @@ const LeadListPage = () => {
   }, []);
 
   const handleStatusChange = (val?: LeadStatus) => {
+    setNeedContactFilter(false);
     setStatusFilter(val);
     setPage(0);
   };
@@ -381,6 +403,7 @@ const LeadListPage = () => {
   const handleResetFilters = () => {
     setKeyword('');
     setStatusFilter(undefined);
+    setNeedContactFilter(false);
     setCourseFilter(undefined);
     setConsultantFilter(undefined);
     setInQueueFilter(undefined);
@@ -388,19 +411,38 @@ const LeadListPage = () => {
     setPage(0);
   };
 
-  const loadLeadDetail = async (leadId: number) => {
+  const loadLeadDetail = useCallback(async (leadId: number, openDrawerOnSuccess = false) => {
     setDetailLoading(true);
     try {
       const detail = await leadApi.getDetailById(leadId);
+      // Nếu là Tư vấn viên: không mở Drawer nếu Lead đã được TVV khác nhận hoặc chưa được phân công cho mình
+      if (isTvv && user?.accountId && detail.assignedConsultantId !== user.accountId) {
+        setDetailDrawerVisible(false);
+        setLeadDetail(null);
+        setSelectedLead(null);
+        toast(
+          detail.assignedConsultantId
+            ? `Khách hàng #${detail.id} đã được ${detail.assignedConsultantName || 'tư vấn viên khác'} tiếp nhận.`
+            : `Khách hàng #${detail.id} chưa được phân công cho bạn.`,
+          { icon: 'ℹ️' }
+        );
+        return;
+      }
       setLeadDetail(detail);
       setSelectedLead(detail);
+      if (openDrawerOnSuccess) {
+        setDetailDrawerVisible(true);
+      }
     } catch (err) {
       const e = err as { message?: string };
       toast.error(e?.message || 'Không thể tải chi tiết Lead');
+      if (openDrawerOnSuccess) {
+        setDetailDrawerVisible(false);
+      }
     } finally {
       setDetailLoading(false);
     }
-  };
+  }, [isTvv, user?.accountId]);
 
   // Deep-link từ thông báo chuông (?leadId=123 hoặc ?id=123)
   useEffect(() => {
@@ -408,21 +450,20 @@ const LeadListPage = () => {
     if (rawId) {
       const leadIdNum = Number(rawId);
       if (!isNaN(leadIdNum) && leadIdNum > 0) {
-        setDetailDrawerVisible(true);
-        loadLeadDetail(leadIdNum);
+        void loadLeadDetail(leadIdNum, true);
         const newParams = new URLSearchParams(searchParams);
         newParams.delete('leadId');
         newParams.delete('id');
         setSearchParams(newParams, { replace: true });
       }
     }
-  }, [searchParams, setSearchParams]);
+  }, [searchParams, setSearchParams, loadLeadDetail]);
 
   const handleOpenDetail = (lead: Lead) => {
     setSelectedLead(lead);
     setAiInsights(null);
     setDetailDrawerVisible(true);
-    loadLeadDetail(lead.id);
+    void loadLeadDetail(lead.id);
   };
 
   const handleFetchAIInsights = async (leadId: number) => {
@@ -490,10 +531,33 @@ const LeadListPage = () => {
       };
       await leadApi.logInteraction(selectedLead.id, payload);
       if (formattedFollowUp) {
+        // Khi có lịch hẹn gọi lại (chưa từ chối): giữ trạng thái IN_PROGRESS để vẫn nằm trong nhóm "Cần tư vấn / gọi lại"
+        const keepInProgress = values.result !== 'REJECTED';
         try {
-          await leadApi.update(selectedLead.id, { nextFollowUpAt: formattedFollowUp });
+          await leadApi.update(selectedLead.id, {
+            nextFollowUpAt: formattedFollowUp,
+            ...(keepInProgress ? { status: 'IN_PROGRESS' as LeadStatus } : {}),
+          });
         } catch {
-          // Fallback nếu endpoint logInteraction đã tự cập nhật nextFollowUpAt
+          try {
+            await leadApi.update(selectedLead.id, { nextFollowUpAt: formattedFollowUp });
+          } catch {
+            // Fallback nếu endpoint logInteraction đã tự cập nhật nextFollowUpAt
+          }
+        }
+      }
+      // Tự động trả trạng thái TVV từ BUSY về AVAILABLE sau khi lưu ghi tương tác xong
+      if (isTvv) {
+        try {
+          const statusRes = await leadApi.getWorkStatus();
+          if ((statusRes?.workStatus || '').toUpperCase() === 'BUSY') {
+            await leadApi.updateWorkStatus('AVAILABLE');
+            window.dispatchEvent(
+              new CustomEvent('CONSULTANT_WORK_STATUS_CHANGED', { detail: 'AVAILABLE' })
+            );
+          }
+        } catch {
+          // Không chặn luồng chính nếu cập nhật trạng thái gặp lỗi
         }
       }
       toast.success('Ghi nhận tương tác thành công');
@@ -514,11 +578,19 @@ const LeadListPage = () => {
       const formatted = values.nextFollowUpAt
         ? dayjs(values.nextFollowUpAt).format('YYYY-MM-DDTHH:mm:ss')
         : null;
-      await leadApi.update(selectedLead.id, { nextFollowUpAt: formatted });
+      try {
+        await leadApi.update(selectedLead.id, {
+          nextFollowUpAt: formatted,
+          ...(formatted ? { status: 'IN_PROGRESS' as LeadStatus } : {}),
+        });
+      } catch {
+        await leadApi.update(selectedLead.id, { nextFollowUpAt: formatted });
+      }
       toast.success(t('lead.followUp.saved'));
       setFollowUpModalVisible(false);
       followUpForm.resetFields();
       fetchData();
+      fetchStats();
       if (detailDrawerVisible) loadLeadDetail(selectedLead.id);
     } catch (err) {
       const e = err as { message?: string };
@@ -1064,6 +1136,7 @@ const LeadListPage = () => {
   const hasActiveFilters = Boolean(
     keyword ||
       statusFilter ||
+      needContactFilter ||
       courseFilter !== undefined ||
       consultantFilter !== undefined ||
       inQueueFilter !== undefined ||
@@ -1174,9 +1247,10 @@ const LeadListPage = () => {
             icon={<TeamOutlined />}
             color="#2563eb"
             bgColor="#eff6ff"
-            active={!statusFilter && inQueueFilter === undefined && !courseFilter && !consultantFilter}
+            active={!statusFilter && !needContactFilter && inQueueFilter === undefined && !courseFilter && !consultantFilter}
             onClick={() => {
               setStatusFilter(undefined);
+              setNeedContactFilter(false);
               setInQueueFilter(undefined);
               setCourseFilter(undefined);
               if (!isTvv) setConsultantFilter(undefined);
@@ -1192,15 +1266,24 @@ const LeadListPage = () => {
             icon={<ClockCircleOutlined />}
             color="#f59e0b"
             bgColor="#fffbeb"
-            active={statusFilter === 'NEW'}
+            active={isTvv ? needContactFilter : statusFilter === 'NEW'}
             onClick={() => {
-              setStatusFilter(statusFilter === 'NEW' ? undefined : 'NEW');
+              if (isTvv) {
+                setNeedContactFilter((prev) => !prev);
+                setStatusFilter(undefined);
+              } else {
+                setStatusFilter(statusFilter === 'NEW' ? undefined : 'NEW');
+              }
               setInQueueFilter(undefined);
               setPage(0);
             }}
             tagText="Cần liên hệ"
             tagColor="warning"
-            tooltip={isTvv ? 'Lọc khách hàng mới chưa bắt đầu tư vấn' : 'Nhấn để lọc Lead chưa tư vấn'}
+            tooltip={
+              isTvv
+                ? 'Lọc khách mới chưa tư vấn và khách đang hẹn gọi lại (NEW + IN_PROGRESS)'
+                : 'Nhấn để lọc Lead chưa tư vấn'
+            }
           />
         </Col>
         <Col xs={24} sm={12} lg={6}>
@@ -1214,6 +1297,7 @@ const LeadListPage = () => {
             onClick={() => {
               setInQueueFilter(inQueueFilter === true ? undefined : true);
               setStatusFilter(undefined);
+              setNeedContactFilter(false);
               setPage(0);
             }}
             tagText="Chờ TVV"
@@ -1231,6 +1315,7 @@ const LeadListPage = () => {
             active={statusFilter === 'CONSULTED'}
             onClick={() => {
               setStatusFilter(statusFilter === 'CONSULTED' ? undefined : 'CONSULTED');
+              setNeedContactFilter(false);
               setInQueueFilter(undefined);
               setPage(0);
             }}
@@ -1981,7 +2066,7 @@ const LeadListPage = () => {
           </div>
         }
         placement="right"
-        width={780}
+        width="min(780px, 100vw)"
         styles={{
           header: {
             alignItems: 'flex-start',

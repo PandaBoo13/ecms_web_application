@@ -510,6 +510,29 @@ const NotificationDropdown = () => {
   const handleNotificationClick = (item: NotificationResponse) => {
     void handleMarkRead(item);
 
+    // Nếu là Tư vấn viên bấm vào thông báo Lead: chỉ cho mở chi tiết khi Lead đó đã thuộc chính TVV này
+    if (isConsultant) {
+      const leadId = extractLeadId(item);
+      if (leadId !== null) {
+        const claimInfo = leadClaimMapRef.current[leadId];
+        if (!claimInfo?.claimed) {
+          toast('Vui lòng bấm nút "Nhận" để tiếp nhận khách hàng này trước khi xem chi tiết.', {
+            icon: 'ℹ️',
+          });
+          return;
+        }
+        if (claimInfo.claimedById !== user?.accountId) {
+          toast(
+            claimInfo.claimedByName
+              ? `Khách hàng này đã được ${claimInfo.claimedByName} tiếp nhận.`
+              : 'Khách hàng này đã được tư vấn viên khác tiếp nhận.',
+            { icon: 'ℹ️' }
+          );
+          return;
+        }
+      }
+    }
+
     const authUser = user as {
       role?: string;
       roleCode?: string;
