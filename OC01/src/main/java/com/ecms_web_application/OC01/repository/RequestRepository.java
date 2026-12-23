@@ -104,7 +104,8 @@ public interface RequestRepository extends IRepository<Request, Long> {
           AND (:requesterId IS NULL OR r.requesterId = :requesterId)
           AND (:targetEntityType IS NULL OR r.targetEntityType = :targetEntityType)
           AND (:targetEntityId IS NULL OR r.targetEntityId = :targetEntityId)
-          AND (:keyword = '' OR LOWER(r.title) LIKE LOWER(CONCAT('%', :keyword, '%')))
+          AND (:keyword = '' OR LOWER(r.title) LIKE LOWER(CONCAT('%', :keyword, '%'))
+               OR LOWER(r.requestCode) LIKE LOWER(CONCAT('%', :keyword, '%')))
           AND r.createdAt >= :fromDate
           AND r.createdAt <= :toDate
         ORDER BY r.createdAt DESC

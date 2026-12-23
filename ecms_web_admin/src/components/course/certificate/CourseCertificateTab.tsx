@@ -57,11 +57,12 @@ interface Props {
   certificateTypeId?: number | null;
   courseStatus?: CourseStatus;
   showPreviewAction?: boolean;
+  viewOnly?: boolean;
 }
 
-const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showPreviewAction = true }: Props) => {
+const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showPreviewAction = true, viewOnly = false }: Props) => {
   const { isAdmin, hasRole, user } = useAuth();
-  const canRevoke = isAdmin() || hasRole('ACADEMIC_ADMIN');
+  const canRevoke = !viewOnly && (isAdmin() || hasRole('ACADEMIC_ADMIN'));
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedCertificateRequestId = Number(searchParams.get('certificateRequestId'));
   const requestedRevokedDocumentId = Number(searchParams.get('revokedDocumentId'));
@@ -93,7 +94,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
           size: 200,
         }),
         issuedDocumentApi.getByCourse(courseId),
-        requestApi.search({
+        viewOnly ? Promise.resolve(null) : requestApi.search({
           requestType: 'COURSE_CERTIFICATE_APPROVAL',
           status: 'PENDING',
           targetEntityType: 'COURSE',
@@ -102,24 +103,28 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
           size: 1,
           sortBy: 'createdAt',
           sortDirection: 'DESC',
+        }).catch((err: unknown) => {
+          const response = (err as { response?: { status?: number } })?.response;
+          if (hasRole('ACADEMIC_ADMIN') && response?.status === 403) return null;
+          throw err;
         }),
       ]);
       setCompletedEnrollments(enrollPage.content ?? []);
       setDocuments(docs ?? []);
-      setBatchApprovalRequest(approvalRequests.content?.[0] ?? null);
+      setBatchApprovalRequest(approvalRequests?.content?.[0] ?? null);
     } catch (err) {
       showError(err, 'Không tải được dữ liệu danh sách cấp chứng chỉ');
     } finally {
       setLoading(false);
     }
-  }, [courseId]);
+  }, [courseId, viewOnly, hasRole]);
 
   useEffect(() => {
     void loadData();
   }, [loadData]);
 
   useEffect(() => {
-    if (!Number.isFinite(requestedCertificateRequestId) || requestedCertificateRequestId <= 0) return;
+    if (viewOnly || !Number.isFinite(requestedCertificateRequestId) || requestedCertificateRequestId <= 0) return;
     let active = true;
     void requestApi.getById(requestedCertificateRequestId).then(async (request) => {
       if (!active) return;
@@ -138,7 +143,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
       setSearchParams(nextParams, { replace: true });
     });
     return () => { active = false; };
-  }, [loadData, requestedCertificateRequestId, searchParams, setSearchParams]);
+  }, [loadData, requestedCertificateRequestId, searchParams, setSearchParams, viewOnly]);
 
   useEffect(() => {
     if (!Number.isFinite(requestedRevokedDocumentId) || requestedRevokedDocumentId <= 0) return;
@@ -308,7 +313,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
     }
   };
 
-  if (!certificateTypeId) {
+  if (!certificateTypeId && !viewOnly) {
     return (
       <Alert
         type="info"
@@ -399,7 +404,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
         const busy = actionDocId === row.id;
         return (
           <Space size={4}>
-            {row.status === 'DRAFT' && (
+            {!viewOnly && row.status === 'DRAFT' && (
               <Popconfirm
                 title="Xóa bản nháp này?"
                 okText="Xóa"
@@ -461,7 +466,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
           type="info"
           showIcon
           message="Khóa học chỉ cấp bảng điểm"
-          description="Bảng điểm sẽ tự động được công bố cho học viên sau khi xét hoàn thành. Nút bên phải dùng để công bố bổ sung cho các kết quả đã hoàn thành trước đây."
+          description={viewOnly ? 'Danh sách bảng điểm đã công bố cho học viên.' : 'Bảng điểm sẽ tự động được công bố cho học viên sau khi xét hoàn thành.'}
         />
       ) : !isCourseFinished && (
         <Alert
@@ -520,7 +525,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
         </Space>
 
         <Space wrap>
-          <Tooltip
+          {!viewOnly && <Tooltip
             title={expectedKind === 'CERTIFICATE'
               ? !isCourseFinished
                 ? 'Chỉ tạo danh sách cấp chứng chỉ sau khi khóa học kết thúc'
@@ -546,7 +551,7 @@ const CourseCertificateTab = ({ courseId, certificateTypeId, courseStatus, showP
                 ? 'Tạo bản nháp cho học viên Đạt chưa có chứng chỉ'
                 : 'Công bố bảng điểm chưa phát hành'}
             </Button>
-          </Tooltip>
+          </Tooltip>}
 
           {expectedKind === 'CERTIFICATE' && draftDocs.length > 0 && !batchApprovalPending && (
             <Popconfirm

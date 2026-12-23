@@ -34,6 +34,7 @@ interface BatchCertPayload {
   documentKind?: string;
   totalCount?: number;
   items?: BatchCertItem[];
+  issuedDocumentIds?: number[];
 }
 
 interface Props {
@@ -130,8 +131,12 @@ const resolveCefr = (
  * Panel hiển thị danh sách chứng chỉ chờ duyệt / đã duyệt cho COURSE_CERTIFICATE_APPROVAL.
  */
 const CourseCertificateApprovalPanel = ({ request }: Props) => {
-  const payload = request.payload as BatchCertPayload | undefined;
-  const items = payload?.items ?? [];
+  const submitted = request.payload as BatchCertPayload | undefined;
+  const published = request.responseData as BatchCertPayload | undefined;
+  const payload = submitted?.items?.length ? submitted : published?.items?.length ? published : submitted ?? published;
+  const [fallbackItems, setFallbackItems] = useState<BatchCertItem[]>([]);
+  const [loadingItems, setLoadingItems] = useState(false);
+  const items = payload?.items?.length ? payload.items : fallbackItems;
   const courseId = Number(payload?.courseId);
   const [cefrMapping, setCefrMapping] = useState<unknown>(payload?.cefrMapping);
   const [configuredScoreColumns, setConfiguredScoreColumns] = useState<string[]>([]);
@@ -139,6 +144,29 @@ const CourseCertificateApprovalPanel = ({ request }: Props) => {
   const [previewingId, setPreviewingId] = useState<number | null>(null);
   const [participationByEnrollmentId, setParticipationByEnrollmentId] = useState<Record<number, number>>({});
   const [conductedSessionCount, setConductedSessionCount] = useState<number | null>(null);
+
+  useEffect(() => {
+    const ids = submitted?.issuedDocumentIds ?? published?.issuedDocumentIds;
+    if (submitted?.items?.length || published?.items?.length || !Array.isArray(ids) || !ids.length) {
+      setFallbackItems([]);
+      setLoadingItems(false);
+      return;
+    }
+    let active = true;
+    setLoadingItems(true);
+    void Promise.all(ids.filter((id) => Number.isFinite(id) && id > 0)
+      .map((id) => issuedDocumentApi.getById(id)))
+      .then((docs) => {
+        if (active) setFallbackItems(docs.filter((doc) => !courseId || doc.courseId === courseId).map((doc) => ({
+          issuedDocumentId: doc.id, documentNo: doc.documentNo, documentKind: doc.documentKind,
+          enrollmentId: doc.enrollmentId, studentCode: doc.studentCode, studentName: doc.studentName,
+          scores: doc.scores as BatchCertItem['scores'], cefrLevel: doc.cefrLevel, overallResult: doc.overallResult,
+        })));
+      }).catch((err) => {
+        if (active) showError(err, 'Không tải được danh sách chứng chỉ của yêu cầu');
+      }).finally(() => { if (active) setLoadingItems(false); });
+    return () => { active = false; };
+  }, [request.id, submitted, published, courseId]);
 
   useEffect(() => {
     if (!Number.isFinite(courseId) || courseId <= 0) return;
@@ -370,6 +398,7 @@ const CourseCertificateApprovalPanel = ({ request }: Props) => {
       </Descriptions>
 
       <Table<BatchCertItem>
+        loading={loadingItems}
         rowKey="issuedDocumentId"
         size="small"
         columns={columns}

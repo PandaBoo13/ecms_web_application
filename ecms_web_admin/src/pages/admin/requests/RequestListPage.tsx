@@ -182,7 +182,6 @@ const RequestListPage = () => {
       const targetGroup = REQUEST_GROUPS.find((group) =>
         group.types.includes(detail.requestType as RequestType))?.key ?? 'all';
       setActiveTab(targetGroup);
-      setKeyword(detail.requestCode);
       setSelected(detail);
       setDrawerOpen(true);
       const nextParams = new URLSearchParams(searchParams);
@@ -541,6 +540,7 @@ const RequestListPage = () => {
       <RequestDetailDrawer
         open={drawerOpen}
         request={selected}
+        onReviewed={setSelected}
         onClose={() => {
           setDrawerOpen(false);
           setSelected(null);

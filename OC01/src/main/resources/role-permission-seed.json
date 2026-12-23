@@ -76,6 +76,8 @@
     "POST:/api/issued-documents/courses/{courseId}/issue-bulk",
     "GET:/api/issued-documents/courses/{courseId}/score-template",
     "POST:/api/issued-documents/courses/{courseId}/submit-approval",
+    "GET:/api/issued-documents/{id}",
+    "GET:/api/issued-documents/courses/{courseId}",
     "GET:/api/issued-documents/{id}/download",
     "DELETE:/api/issued-documents/{id}/draft",
     "GET:/api/issued-documents/{id}/preview",

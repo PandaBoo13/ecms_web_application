@@ -307,7 +307,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
         Long ownerAccountId = null;
         Long ownerStudentId = null;
         Long ownerTeacherId = null;
-        if (!SecurityUtils.hasRole("ADMIN")) {
+        if (!SecurityUtils.hasRole("ADMIN") && !SecurityUtils.hasRole("ACADEMIC_ADMIN")) {
             Long currentAccountId = SecurityUtils.requireCurrentAccountId();
             if (SecurityUtils.hasRole("INSTRUCTOR")) {
                 // Giảng viên chỉ được xem ghi danh thuộc các khóa mình phụ trách.
@@ -451,7 +451,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     @Override
     @Transactional(readOnly = true)
     public EnrollmentSummaryResponse getSummary() {
-        requireAdmin();
+        if (!SecurityUtils.hasRole("ACADEMIC_ADMIN")) requireAdmin();
         Map<EnrollmentStatus, Long> counts = new EnumMap<>(EnrollmentStatus.class);
         for (EnrollmentStatus status : EnrollmentStatus.values())
             counts.put(status, 0L);
@@ -761,8 +761,10 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     @Override
     @Transactional(readOnly = true)
     public byte[] exportCourseRoster(Long courseId) {
-        Course course = requireCourseManager(courseId,
-                "Bạn không có quyền xuất danh sách học viên của khóa này");
+        Course course = SecurityUtils.hasRole("ACADEMIC_ADMIN")
+                ? courseRepository.findById(courseId).orElseThrow(() ->
+                        new ErrorHandler(HttpStatus.NOT_FOUND, "Khóa học không tồn tại"))
+                : requireCourseManager(courseId, "Bạn không có quyền xuất danh sách học viên của khóa này");
         if (course.getCourseType() != CourseType.OFFLINE) {
             throw new ErrorHandler(HttpStatus.BAD_REQUEST, "Bảng điểm chỉ áp dụng cho khóa OFFLINE");
         }
@@ -1008,7 +1010,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     @Transactional(readOnly = true)
     public SessionAttendanceResponse getSessionAttendance(Long courseId, Long sessionId) {
         Session session = getSession(courseId, sessionId);
-        requireCanManageSession(session);
+        if (!SecurityUtils.hasRole("ACADEMIC_ADMIN")) requireCanManageSession(session);
         requireOfflineCourse(session);
         return buildSessionAttendance(session);
     }
@@ -1395,7 +1397,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     @Transactional(readOnly = true)
     public List<AttendanceAuditLogResponse> getSessionAttendanceHistory(Long courseId, Long sessionId) {
         Session session = getSession(courseId, sessionId);
-        requireCanManageSession(session);
+        if (!SecurityUtils.hasRole("ACADEMIC_ADMIN")) requireCanManageSession(session);
         requireOfflineCourse(session);
         List<AuditLog> logs = auditLogRepository
                 .findByEntityTypeAndEntityIdOrderByCreatedAtDesc(ATTENDANCE_AUDIT_ENTITY, sessionId);
@@ -2139,7 +2141,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
     }
 
     private void requireCanView(Enrollment enrollment) {
-        if (SecurityUtils.hasRole("ADMIN"))
+        if (SecurityUtils.hasRole("ADMIN") || SecurityUtils.hasRole("ACADEMIC_ADMIN"))
             return;
         Long accountId = SecurityUtils.requireCurrentAccountId();
         boolean ownsAsStudent = enrollment.getStudentId() != null
@@ -2210,7 +2212,7 @@ public class EnrollmentServiceImpl implements EnrollmentService {
             throw new ErrorHandler(HttpStatus.CONFLICT,
                     "Khóa học chưa được công bố lịch nên chưa có dữ liệu điểm danh");
         }
-        if (SecurityUtils.hasRole("ADMIN")) {
+        if (SecurityUtils.hasRole("ADMIN") || SecurityUtils.hasRole("ACADEMIC_ADMIN")) {
             return course;
         }
         Long accountId = SecurityUtils.requireCurrentAccountId();

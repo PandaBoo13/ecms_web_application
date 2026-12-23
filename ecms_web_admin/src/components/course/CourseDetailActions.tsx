@@ -21,7 +21,7 @@ import toast from 'react-hot-toast';
 
 import { courseApi, sessionApi } from '@/services/api/course';
 import { adminUserApi } from '@/services/api/admin';
-import type { CourseDetailResponse } from '@/services/types/course';
+import type { CourseDetailResponse } from '@/services/types/course/course';
 import type { AccountResponse } from '@/services/types/user';
 import { useAuth } from '@/hooks/useAuth';
 

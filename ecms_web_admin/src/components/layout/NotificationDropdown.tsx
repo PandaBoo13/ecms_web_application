@@ -584,12 +584,16 @@ const NotificationDropdown = () => {
 
     const isCertificateApprovalNotification = item.notificationType?.toUpperCase() === 'COURSE_CERTIFICATE_SUBMITTED'
       || item.title === 'Yêu cầu phê duyệt danh sách cấp chứng chỉ';
+    const isGradeApprovalNotification = item.referenceType?.toUpperCase() === 'REQUEST'
+      && (String(extra.url ?? '').includes('tab=grade_review')
+        || item.title === 'Bảng điểm chứng chỉ chờ phê duyệt');
 
-    if (isAcademicStaff && isCertificateApprovalNotification) {
-      const requestId = Number(item.referenceId ?? extra.requestId);
+    if (isAcademicStaff && (isCertificateApprovalNotification || isGradeApprovalNotification)) {
+      const requestId = Number(extra.requestId ?? item.referenceId);
       if (Number.isFinite(requestId) && requestId > 0) {
         setOpen(false);
-        navigate(`/admin/requests?tab=certificate_approval&requestId=${requestId}`);
+        const tab = isCertificateApprovalNotification ? 'certificate_approval' : 'grade_review';
+        navigate(`/admin/requests?tab=${tab}&requestId=${requestId}`);
         return;
       }
     }

@@ -1255,8 +1255,8 @@ export default function CourseEnrollmentList({
             {hasCertificateType && (canSubmitGradeReview ? (
                 <Popconfirm
                   title={gradeReviewStatus?.status === 'REJECTED'
-                    ? 'Gửi lại bảng điểm này để Admin duyệt?'
-                    : 'Đồng ý gửi duyệt bảng điểm đến Admin?'}
+                    ? 'Gửi lại bảng điểm này để Admin/Quản lý học vụ duyệt?'
+                    : 'Đồng ý gửi duyệt bảng điểm đến Admin/Quản lý học vụ?'}
                   onConfirm={() => void handleSubmitGradeReview()}
                   okText="Gửi duyệt"
                   cancelText="Hủy"

@@ -27,6 +27,7 @@ import {
   InfoCircleOutlined,
 } from '@ant-design/icons';
 import toast from 'react-hot-toast';
+import { useAuth } from '@/hooks/useAuth';
 
 import PageContainer from '@/components/common/PageContainer';
 import PageLoading from '@/components/feedback/PageLoading';
@@ -48,7 +49,7 @@ import CourseEnrollmentList from '@/components/course/CourseEnrollmentList';
 import CourseCertificateTab from '@/components/course/certificate/CourseCertificateTab';
 
 import { courseApi } from '@/services/api/course';
-import type { CourseDetailResponse } from '@/services/types/course';
+import type { CourseDetailResponse } from '@/services/types/course/course';
 import { resolveMaxCertificateScore } from '@/utils/courseScore';
 
 const { Text } = Typography;
@@ -88,6 +89,7 @@ const extractErrorMessage = (err: unknown, fallback: string): string => {
 const CourseDetailPage = () => {
   const { id } = useParams<{ id: string }>();
   const [searchParams] = useSearchParams();
+  const { hasRole } = useAuth();
   const courseId = Number(id);
 
   const [course, setCourse] = useState<CourseDetailResponse | null>(null);
@@ -95,9 +97,11 @@ const CourseDetailPage = () => {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [isPublishing, setIsPublishing] = useState(false);
-  const [activeTab, setActiveTab] = useState<string>(
-    searchParams.get('tab') === 'enrollments' ? 'enrollments' : 'info',
-  );
+  const [activeTab, setActiveTab] = useState<string>(() => {
+    const tab = searchParams.get('tab');
+    return tab && ['info', 'resources', 'questions', 'quizzes', 'enrollments',
+      'certificates', 'sessions', 'attendance'].includes(tab) ? tab : 'info';
+  });
 
   const fetchCourse = useCallback(
     async (isSilent = false) => {
@@ -453,7 +457,7 @@ const CourseDetailPage = () => {
     },
     {
       key: 'enrollments',
-      label:
+      label: hasRole('ACADEMIC_ADMIN') ? 'Danh sách ghi danh' :
         course.courseType === 'ONLINE'
           ? 'Người đã mua khóa'
           : 'Danh sách học viên',
@@ -477,7 +481,8 @@ const CourseDetailPage = () => {
           courseId={courseId}
           certificateTypeId={course.certificateTypeId}
           courseStatus={course.status}
-          showPreviewAction={false}
+          showPreviewAction={hasRole('ACADEMIC_ADMIN')}
+          viewOnly={!course.certificateTypeId}
         />
       ),
     },
@@ -501,7 +506,7 @@ const CourseDetailPage = () => {
     });
     tabItems.splice(3, 0, {
       key: 'attendance',
-      label: 'Điểm danh',
+      label: hasRole('ACADEMIC_ADMIN') ? 'Danh sách điểm danh' : 'Điểm danh',
       children: (
         <CourseAttendanceMatrix
           courseId={courseId}

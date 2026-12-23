@@ -19,6 +19,7 @@ interface Props {
   request: RequestDetailResponse | null;
   onClose: () => void;
   onRefresh: () => void;
+  onReviewed: (request: RequestDetailResponse) => void;
 }
 
 const resolveCourseId = (request: RequestDetailResponse): number | null => {
@@ -44,7 +45,7 @@ const displayActorName = (name?: string | null): string | null => {
   return name.trim().toLowerCase() === 'quản trị viên' ? 'Admin' : name;
 };
 
-const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
+const RequestDetailDrawer = ({ open, request, onClose, onRefresh, onReviewed }: Props) => {
   const { t } = useTranslation();
   const navigate = useNavigate();
   const [hasConflict, setHasConflict] = useState(false);
@@ -316,9 +317,13 @@ const RequestDetailDrawer = ({ open, request, onClose, onRefresh }: Props) => {
       <RequestReviewActions
         request={request}
         hasConflict={hasConflict}
-        onSuccess={() => {
+        onSuccess={(reviewed) => {
           onRefresh();
-          onClose();
+          if (request.requestType === 'COURSE_GRADE_APPROVAL' || request.requestType === 'COURSE_CERTIFICATE_APPROVAL') {
+            onReviewed({ ...request, ...reviewed, payload: reviewed.payload ?? request.payload });
+          } else {
+            onClose();
+          }
         }}
       />
     </Drawer>

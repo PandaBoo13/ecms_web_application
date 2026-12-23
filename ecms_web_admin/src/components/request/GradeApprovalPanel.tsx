@@ -50,7 +50,9 @@ const SCORE_LABELS: Record<string, string> = {
  * Panel hiển thị chi tiết bảng điểm trong Drawer khi loại yêu cầu là COURSE_GRADE_APPROVAL.
  */
 const GradeApprovalPanel = ({ request }: Props) => {
-  const payload = request.payload as GradeApprovalPayload | undefined;
+  const submitted = request.payload as GradeApprovalPayload | undefined;
+  const published = request.responseData as GradeApprovalPayload | undefined;
+  const payload = submitted?.grades?.length ? submitted : published?.grades?.length ? published : submitted ?? published;
 
   const grades: GradeSnapshot[] = useMemo(
     () => payload?.grades ?? [],

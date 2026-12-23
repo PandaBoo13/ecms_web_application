@@ -9,7 +9,7 @@ import type { RequestDetailResponse } from '@/services/types/request/request';
 interface Props {
   request: RequestDetailResponse;
   hasConflict: boolean;
-  onSuccess: () => void;
+  onSuccess: (request: RequestDetailResponse) => void;
 }
 
 const RequestReviewActions = ({ request, hasConflict, onSuccess }: Props) => {
@@ -62,9 +62,9 @@ const RequestReviewActions = ({ request, hasConflict, onSuccess }: Props) => {
   const handleApprove = async () => {
     setSubmitting(true);
     try {
-      await requestApi.review(request.id, { approved: true });
+      const reviewed = await requestApi.review(request.id, { approved: true });
       toast.success(t('request.review.approveSuccess', 'Đã duyệt yêu cầu'));
-      onSuccess();
+      onSuccess(reviewed);
     } catch (err: unknown) {
       const e = err as { message?: string };
       toast.error(e?.message || 'Duyệt yêu cầu thất bại');
@@ -82,14 +82,14 @@ const RequestReviewActions = ({ request, hasConflict, onSuccess }: Props) => {
     }
     setSubmitting(true);
     try {
-      await requestApi.review(request.id, {
+      const reviewed = await requestApi.review(request.id, {
         approved: false,
         note: rejectReason.trim(),
       });
       toast.success(t('request.review.rejectSuccess', 'Đã từ chối yêu cầu'));
       setRejectOpen(false);
       setRejectReason('');
-      onSuccess();
+      onSuccess(reviewed);
     } catch (err: unknown) {
       const e = err as { message?: string };
       toast.error(e?.message || 'Từ chối yêu cầu thất bại');

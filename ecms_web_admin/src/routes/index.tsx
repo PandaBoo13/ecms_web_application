@@ -111,7 +111,6 @@ export default function AppRouter() {
             <Route path="/admin/users" element={<UserListPage />} />
             <Route path="/admin/users/create" element={<UserCreatePage />} />
             <Route path="/admin/users/:id" element={<UserDetailPage />} />
-            <Route path="/admin/enrollments" element={<EnrollmentPage />} />
             <Route path="/admin/roles" element={<RoleManagePage />} />
             <Route path="/admin/permissions" element={<PermissionListPage />} />
             <Route path="/admin/audit-logs" element={<SystemLogPage />} />
@@ -120,6 +119,7 @@ export default function AppRouter() {
 
           {/* ── Dành cho ADMIN & ACADEMIC_ADMIN (phải đứng TRƯỚC /:id) ── */}
           <Route element={<ProtectedRoute allowedRoles={[ROLE.ADMIN, ROLE.ACADEMIC_ADMIN]} />}>
+            <Route path="/admin/enrollments" element={<EnrollmentPage />} />
             <Route path="/admin/courses/create" element={<AdminCourseCreatePage />} />
             <Route path="/admin/requests" element={<RequestListPage />} />
             <Route path="/admin/rooms" element={<RoomListPage />} />

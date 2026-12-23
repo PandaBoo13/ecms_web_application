@@ -60,9 +60,9 @@ export const ADMIN_MENU: MenuItem[] = [
     key: 'enrollment',
     label: 'Ghi danh',
     icon: 'SolutionOutlined',
-    roles: [ROLE.ADMIN],
+    roles: [ROLE.ADMIN, ROLE.ACADEMIC_ADMIN],
     children: [
-      { key: '/admin/enrollments', label: 'Quản lý ghi danh', path: '/admin/enrollments', roles: [ROLE.ADMIN] },
+      { key: '/admin/enrollments', label: 'Quản lý ghi danh', path: '/admin/enrollments', roles: [ROLE.ADMIN, ROLE.ACADEMIC_ADMIN] },
     ],
   },
   {
